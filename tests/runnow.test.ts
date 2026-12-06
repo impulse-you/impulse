@@ -7,7 +7,7 @@ import { after, afterEach, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q, tx } from '../src/db/pool.ts'
 import { users, type Job } from '../src/db/repo.ts'
-import { handlerOf, onJob, queueOrRun, runsInline } from '../src/runnow.ts'
+import { handlerOf, inlineIdle, onJob, queueOrRun, runsInline } from '../src/runnow.ts'
 import { decideLater, setModelClient } from '../src/agent/claude.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
@@ -123,6 +123,30 @@ test('inline, a new kind queued in a transaction runs once it has committed, and
   }
   assert.match(String(logged[0]), /\[inline\] test_failing_kind failed:.*the handler failed/)
   assert.deepEqual(await q(`SELECT 1 FROM jobs`), [])
+})
+
+test('inlineIdle waits for the jobs run in place after a commit, and for what they start', opts, async () => {
+  inline(true)
+  const u = await someone()
+  const done: string[] = []
+  onJob('test_slow_kind', async (job) => {
+    await new Promise((r) => setTimeout(r, 40))
+    done.push(String((job.payload as { n: number }).n))
+    if ((job.payload as { n: number }).n === 1) await tx(async (c) => void (await queueOrRun('test_slow_kind', u, { n: 2 }, { c })))
+  })
+  await inlineIdle()
+  await tx(async (c) => void (await queueOrRun('test_slow_kind', u, { n: 1 }, { c })))
+  assert.deepEqual(done, [], 'the caller is not kept waiting')
+  await inlineIdle()
+  assert.deepEqual(done, ['1', '2'])
+  await tx(async (c) => void (await queueOrRun('test_failing_kind', u, {}, { c })))
+  const was = console.error
+  console.error = () => {}
+  try {
+    await inlineIdle()
+  } finally {
+    console.error = was
+  }
 })
 
 test('in place, decideLater hands the answer to its job, with the payload, once, as JSON', opts, async () => {

@@ -46,6 +46,17 @@ export async function runHandler(kind: string, userId: string | null, payload: R
   await h({ id: `inline:${randomUUID()}`, kind, userId, payload, attempts: 0 }, async () => {})
 }
 
+/** The jobs run in place after a commit that have not finished: no caller awaits them. */
+const running = new Set<Promise<void>>()
+
+/**
+ * Resolves once every job run in place after a commit has finished, those they started among them. For a script
+ * that must not close the database under them, and for a test that reads what they wrote.
+ */
+export async function inlineIdle(): Promise<void> {
+  while (running.size) await Promise.allSettled([...running])
+}
+
 export interface QueueOptions {
   /** When it is due (ignored when run in place). */
   runAt?: Date
@@ -73,6 +84,9 @@ export async function queueOrRun(kind: string, userId: string | null, payload: R
     await runHandler(kind, userId, payload)
     return undefined
   }
-  afterCommit(o.c, () => void runHandler(kind, userId, payload).catch((err) => console.error(`[inline] ${kind} failed:`, err)))
+  afterCommit(o.c, () => {
+    const run = runHandler(kind, userId, payload).catch((err) => console.error(`[inline] ${kind} failed:`, err)).finally(() => running.delete(run))
+    running.add(run)
+  })
   return undefined
 }
