@@ -150,7 +150,8 @@ test('a first profile is written at once only for someone new and within their a
 })
 
 test('what they said wins over what was noticed: the rule says so, and the input marks which is which', opts, async () => {
-  assert.match(PROFILE_RULE, /What they said themselves wins over what was noticed in their accounts\. Something noticed that what they said contradicts or rules out is left out, never written as an unconfirmed claim\./)
+  assert.match(PROFILE_RULE, /What they said themselves wins over what was noticed in their accounts\./)
+  assert.match(PROFILE_RULE, /Something noticed that what they said contradicts or rules out is left out, never written as an unconfirmed claim\./)
   const u = await person()
   await memory.add(u, 'preference', 'Is not buying property and does not want flat listings', 'property', 'said')
   await memory.add(u, 'fact', 'Works from home', 'work', 'inferred')
@@ -162,4 +163,24 @@ test('what they said wins over what was noticed: the rule says so, and the input
   assert.match(shown, /About them, from what they said or what the assistant concluded:\n[^]*- \[property\] Is not buying property and does not want flat listings \(they said\)/)
   assert.match(shown, /- \[work\] Works from home \(inferred\)/)
   assert.match(shown, /Noticed lately in their mail and calendar:\n- A mail from a property site listed flats for sale \(unconfirmed\)/)
+})
+
+test('a note from before bases were kept counts as their own words, and what they said they do not want is left out', opts, async () => {
+  assert.match(PROFILE_RULE, /Every note marked \(they said\) is the person's own word, from chat, and outranks anything noticed in their accounts\./)
+  assert.match(PROFILE_RULE, /When they said they do not want something \(not interested, do not bring it up, stop sending it\), leave out everything noticed about it, and do not restate it as something in their mail\./)
+  const u = await person()
+  // Kept before notes had a basis: still theirs.
+  await memory.add(u, 'preference', 'Not interested in buying property for now. Do not surface property listings.', 'property')
+  await memory.add(u, 'pattern', 'Orders groceries on Sunday evenings', 'groceries')
+  await memory.add(u, 'observation', 'Several mails listed flats for sale', 'google')
+  // A note left by the old read, not yet cleaned up: not theirs.
+  await q(`INSERT INTO memory_notes (id, user_id, kind, subject, text, source) VALUES (gen_random_uuid()::text, $1, 'fact', 'travel', 'Flies to Lisbon most months', 'google:mail:tom@gmail.com')`, [u])
+  const m = new ScriptedModel([], [{ profile: 'Tom is not buying property for now (in their words).' }]).install()
+  await writeProfile(u)
+  m.done()
+  const shown = input(m)
+  assert.match(shown, /- \[property\] Not interested in buying property for now\. Do not surface property listings\. \(they said\)/)
+  assert.match(shown, /- \[groceries\] Orders groceries on Sunday evenings\n/, 'a habit is not marked as their words')
+  assert.match(shown, /- \[travel\] Flies to Lisbon most months\n/, 'nor a note read from an account')
+  assert.doesNotMatch(shown, /Lisbon most months \(they said\)|Sunday evenings \(they said\)/)
 })
