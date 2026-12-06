@@ -15,6 +15,7 @@ import { drain } from '../passes.ts'
 import { connectors } from '../db/schema.ts'
 import { gapi, searchMail } from './google.ts'
 import { accountsOf, currentAccount } from './oauth.ts'
+import { bulkTurn } from './quota.ts'
 import { fromMail, ledgerFor, localDate, overdueRefunds, refundReason, SEEN_ASK, SEEN_SCHEMA, type Seen } from '../orders/ledger.ts'
 import { firstLook, resumeReads } from './read.ts'
 import { mayRaise, prefsOf } from '../agent/pace.ts'
@@ -103,9 +104,18 @@ async function raiseLateRefunds(user: { id: string; timeZone: string; proactive?
   if (late.length && mayRaise('mail', prefsOf(user))) await events.add(user.id, 'initiative', { reason: refundReason(late), kind: 'mail' })
 }
 
+/** About what one daily read of every account costs: 60 messages' headers, the list, and the calendar. */
+const READ_UNITS = 60 * 20 + 5
+
 export async function observeJob(job: Job) {
-  const { provider, announce, account } = job.payload as { provider: string; announce?: boolean; account?: string }
+  const { provider, announce, account, bulk } = job.payload as { provider: string; announce?: boolean; account?: string; bulk?: boolean }
   if (!job.userId) return
+  // A daily read (someone not really active, or a safety read beside push) is bulk work and waits its turn.
+  if (bulk && provider === 'google') {
+    const n = (await accountsOf(job.userId, 'google', { working: true })).length
+    await bulkTurn('gmail', READ_UNITS * n)
+    await bulkTurn('calendar', n)
+  }
   // On a new Google connection the quick steps of its first read run first (connect/read.ts), so what the agent is
   // told can already say a couple of concrete things learned; the rest of the read is queued as its own job.
   const learned = announce && provider === 'google' ? await firstLook(job.userId, account ?? '') : []

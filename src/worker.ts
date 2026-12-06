@@ -20,6 +20,7 @@ import { closePassLocks, deadlineFor, drain, inParallel, runPass } from './passe
 import * as liveness from './liveness.ts'
 import { tx } from './db/pool.ts'
 import { handlerOf } from './runnow.ts'
+import { slowDown } from './connect/quota.ts'
 
 const WORKER = REPLICA
 export const NUDGE_AFTER_MS = 30 * 60_000
@@ -43,7 +44,11 @@ export function busyFor(err: unknown): number | undefined {
   // Only real signals: an HTTP status of 429 or 529 (on the error, or as our adapters write it, "<api> 429:"),
   // the Claude API's error types, WhatsApp's rate-limit codes, Telegram's flood reply. Not any "429" in a
   // message (a total of ₹429 is not a rate limit) and not a database's "concurrent update".
-  const busy = status === 429 || status === 529 || /\s(429|529):|rate_limit_error|overloaded_error|\(#130429\)|\(#131056\)|too many requests/i.test(text)
+  // Bulk Google work told to wait its turn (connect/quota.ts) says for how long.
+  if (typeof (err as { waitMs?: unknown })?.waitMs === 'number') return (err as { waitMs: number }).waitMs
+  // Google's 403 that means a quota was used up (not one that refuses for good, such as a missing permission).
+  const googleQuota = /^Google 403:/.test(text) && slowDown(403, text)
+  const busy = status === 429 || status === 529 || googleQuota || /\s(429|529):|rate_limit_error|overloaded_error|\(#130429\)|\(#131056\)|too many requests/i.test(text)
   if (!busy) return undefined
   const h = e?.headers
   const header = h && typeof (h as { get?: unknown }).get === 'function' ? (h as { get: (k: string) => string | null }).get('retry-after') : (h as Record<string, string> | undefined)?.['retry-after']

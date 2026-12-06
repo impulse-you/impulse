@@ -14,6 +14,8 @@ import { onJob, onTick } from '../worker.ts'
 import { observeJob, OBSERVE_PASS_MS, queueObservations } from './observe.ts'
 import { queueRead, queueReads, READ_JOB, readJob, READS_PASS_MS } from './read.ts'
 import { checkMailWaits, MAIL_WAITS_PASS_MS, queueMailWaits } from './mailwait.ts'
+import { flushCalls } from './quota.ts'
+import { onCopyTick } from '../ticks.ts'
 
 const connectTool = (userId: string, channel?: string): Tool => ({
   name: 'connect_account',
@@ -64,6 +66,8 @@ onJob('observe_backfill', async (job) => {
   if (job.userId) await queueRead(job.userId, String((job.payload as { account?: string }).account ?? '').toLowerCase(), { ran: true })
 })
 onTick('observations', OBSERVE_PASS_MS, () => queueObservations())
+// Each copy writes the Google calls it counted into the shared rows once a minute (quota.ts).
+onCopyTick('google-calls', 60_000, () => flushCalls())
 // Mail Impulse is waiting on is looked for hourly; the tick only queues a look for whoever has one due.
 onJob('mail_wait', async (job) => {
   if (job.userId) await checkMailWaits(job.userId)

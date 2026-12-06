@@ -18,6 +18,7 @@ import { jobsQueued } from '../db/wake.ts'
 import { drain } from '../passes.ts'
 import { GoogleError, slowDown } from './google.ts'
 import { currentAccount } from './oauth.ts'
+import { bulkPaused, bulkTurn, type Api } from './quota.ts'
 import { planOccasions } from './birthdays.ts'
 import { keepOrders, readCalendar, readContacts, readDrive, readMail, readSent, readTasks, type Found, type Reader } from './readsteps.ts'
 
@@ -52,6 +53,10 @@ export const granted = (scopes: string[] | null, step: ReadStep) => !scopes?.len
 
 /** Where the notes of one step of one account come from (memory_notes.source). */
 export const sourceOf = (step: ReadStep | 'summary', account?: string) => `google:${step}${account !== undefined ? `:${account}` : ''}`
+
+/** Which counted Google API each step reads, and about how much of it (Gmail units, Calendar requests). */
+const STEP_API: Record<ReadStep, Api | null> = { mail: 'gmail', sent: 'gmail', calendar: 'calendar', contacts: null, tasks: null, drive: null }
+const STEP_UNITS: Record<ReadStep, number> = { mail: 8_000, sent: 4_000, calendar: 5, contacts: 1, tasks: 1, drive: 1 }
 
 /** The job that reads one account, a step at a time. */
 export const READ_JOB = 'google_read'
@@ -176,6 +181,8 @@ export async function readJob(job: Job) {
   const v = await versionsOf(c.id)
   const next = STEP_ORDER.find((s) => !skip.includes(s) && (v.get(s) ?? 0) < READ_STEPS[s])
   if (next) {
+    // A rerun waits its turn in the Google budget (quota.ts): a year of mail is many thousand Gmail units.
+    if (p.rerun) await bulkTurn(STEP_API[next], STEP_UNITS[next])
     let out: StepOutcome
     try {
       out = await runStep(job.userId, account, next)
@@ -318,6 +325,9 @@ export async function resumeReads(userId: string): Promise<number> {
 
 /** Queues read jobs for one batch of accounts behind. Returns how many accounts it took. */
 export async function queueReads(now = new Date(), batch = readsBatch()) {
+  // Reruns are bulk work: none are taken while Google has asked to slow down (quota.ts). First reads start at
+  // connection (firstLook) and do not wait for the pass.
+  if (await bulkPaused()) return 0
   return (await drain('first-reads', (limit) => claimReads(now, limit), batch, 0)).taken
 }
 
