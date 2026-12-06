@@ -165,6 +165,42 @@ test('a storage failure during an erase keeps its job, with nothing of the perso
   assert.deepEqual([...r2.keys()].filter((k) => k.includes(a.u.id)), [])
 })
 
+test('a file someone shared with the erased person is removed with the erase, retried like the rest when storage fails', opts, async () => {
+  const a = await person({ name: 'Asha Rao' })
+  const b = await person({ name: 'Vikram Rao' })
+  await lived(a)
+  // Vikram sent Asha a file: it is kept under Vikram's folder, found only by the message that carried it.
+  const key = `shared/${b.u.id}/${a.u.id}/menu`
+  r2.set(key, { data: new Uint8Array([9]), type: 'application/octet-stream', meta: {} })
+  await q(`INSERT INTO agent_messages (id, from_user_id, to_user_id, body, file_key) VALUES (gen_random_uuid()::text, $1, $2, 'The menu', $3)`, [b.u.id, a.u.id, key])
+  failingDeletes.add(key)
+  const r = await api('/api/me/delete', { cookie: a.cookie, body: { confirm: 'DELETE' } })
+  assert.equal(r.status, 200)
+  assert.equal(await rows('agent_messages', a.u.id, 'to_user_id'), 0, 'the message that named it is gone')
+  assert.ok(r2.has(key), 'storage refused this time')
+  const [erase] = await q<{ payload: { shared?: string[] } }>(`SELECT payload FROM jobs WHERE kind = 'erase_account' AND done_at IS NULL AND run_at < now() + interval '30 minutes'`)
+  assert.deepEqual(erase!.payload.shared, [key], 'its key rides in the job, since no row names it any more')
+  failingDeletes.clear()
+  await eraseJob(erase!.payload, 2)
+  assert.ok(!r2.has(key))
+})
+
+test('an erase is run again an hour and a day later, so what a turn or task wrote after it is swept too', opts, async () => {
+  const a = await person({ name: 'Asha Rao' })
+  await lived(a)
+  const r = await api('/api/me/delete', { cookie: a.cookie, body: { confirm: 'DELETE' } })
+  assert.equal(r.status, 200)
+  const later = await q<{ id: string; payload: { userId: string }; minutes: number }>(`SELECT id, payload, round(extract(epoch from run_at - now()) / 60)::int AS minutes FROM jobs WHERE kind = 'erase_account' AND done_at IS NULL ORDER BY run_at`)
+  assert.deepEqual(later.map((j) => [j.id, j.minutes]), [[`erase:${a.u.id}:hour`, 60], [`erase:${a.u.id}:day`, 1440]])
+  // A reply that was running writes a note after the erase.
+  await q(`INSERT INTO memory_notes (id, user_id, kind, text) VALUES (gen_random_uuid()::text, $1, 'fact', 'Said while the erase ran')`, [a.u.id])
+  await eraseJob(later[0]!.payload, 1)
+  assert.equal(await rows('memory_notes', a.u.id), 0)
+  // With nothing left, a rerun finds nothing and changes nothing.
+  await eraseJob(later[1]!.payload, 1)
+  assert.equal(await rows('memory_notes', a.u.id), 0)
+})
+
 test('an account whose erase never finished is found and erased by the clean-up', opts, async () => {
   const a = await person({ name: 'Asha Rao' })
   await lived(a)

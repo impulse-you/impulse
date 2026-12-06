@@ -53,6 +53,9 @@ export async function deleteImportedData(userId: string) {
  */
 export const PERSON_FOLDERS = [...OWN_PREFIXES, 'previews', 'shared', EXPORTS_FOLDER]
 
+/** When the erase is run once more after an account is deleted, to sweep late writes: an hour, and a day. */
+const ERASE_AGAIN: Array<[string, number]> = [['hour', 3600_000], ['day', 86400_000]]
+
 /** How long an erase job waits before a worker takes it: the deletion first erases in place, and the job is the retry. */
 const ERASE_RETRY_MS = 10 * 60_000
 
@@ -69,6 +72,7 @@ export async function deleteAccount(userId: string) {
   const [person] = await orm().select({ phone: t.users.phone }).from(t.users).where(eq(t.users.id, userId))
   const threads = threadsOf(await identities.forUser(userId), person?.phone)
   let pageIds: string[] = []
+  let sharedKeys: string[] = []
   const job = await tx(async (c) => {
     await c.query(`UPDATE users SET status = 'deleted', phone = 'deleted:' || id, name = NULL, email = NULL, birth_date = NULL, gender = NULL, agent_email = NULL WHERE id = $1`, [userId])
     await c.query(`DELETE FROM sessions WHERE user_id = $1`, [userId])
@@ -78,14 +82,23 @@ export async function deleteAccount(userId: string) {
     // whose files are kept under the page's id: a run after the page rows went still finds them.
     const { rows: owned } = await c.query<{ id: string }>(`SELECT id FROM pages WHERE user_id = $1`, [userId])
     pageIds = owned.map((r) => r.id)
-    const r = await c.query<{ id: string }>(`INSERT INTO jobs (id, kind, user_id, payload, run_at) VALUES (gen_random_uuid()::text, 'erase_account', NULL, $1, now() + $2 * interval '1 millisecond') RETURNING id`, [JSON.stringify({ userId, pages: pageIds }), ERASE_RETRY_MS])
+    // Files shared with them or by them are kept under the sender's folder, found only by the message that carried
+    // them: their keys ride in the job too.
+    const { rows: files } = await c.query<{ key: string }>(`SELECT file_key AS key FROM agent_messages WHERE (from_user_id = $1 OR to_user_id = $1) AND file_key IS NOT NULL`, [userId])
+    sharedKeys = files.map((f) => f.key)
+    const payload = { userId, pages: pageIds, shared: sharedKeys }
+    const r = await c.query<{ id: string }>(`INSERT INTO jobs (id, kind, user_id, payload, run_at) VALUES (gen_random_uuid()::text, 'erase_account', NULL, $1, now() + $2 * interval '1 millisecond') RETURNING id`, [JSON.stringify(payload), ERASE_RETRY_MS])
+    // The same erase, once an hour later and once a day later: a reply or task still running when the account went
+    // may write after the erase, and an outage longer than the first job's tries is caught then. With nothing left,
+    // each is a few indexed deletes that find nothing and a few storage listings.
+    for (const [name, ms] of ERASE_AGAIN) await jobs.addOnce(`erase:${userId}:${name}`, 'erase_account', null, payload, new Date(Date.now() + ms), 0, c)
     jobsQueued(Date.now() + ERASE_RETRY_MS, c)
     return r.rows[0]!.id
   })
   // Its live Chat streams end on whichever copy holds them (web/live.ts).
   changed.ended({ userId })
   try {
-    await eraseAccount(userId, { pages: pageIds })
+    await eraseAccount(userId, { pages: pageIds, shared: sharedKeys })
     await orm().delete(t.jobs).where(and(eq(t.jobs.id, job), isNull(t.jobs.lockedAt)))
   } catch (err) {
     console.error('[delete] erase left for its job', String(err).slice(0, 200))
@@ -102,12 +115,15 @@ export class EraseLeft extends Error {
 }
 
 /**
- * Removes a person's stored files: their pages' files, their browser profile and every folder kept under their id.
+ * Removes a person's stored files: files shared with them, their pages' files, their browser profile and every
+ * folder kept under their id.
  * Past a folder that fails it goes on with the rest. Returns how many could not be cleared.
  */
-async function eraseStored(userId: string, pageIds: string[]): Promise<number> {
+async function eraseStored(userId: string, pageIds: string[], sharedKeys: string[] = []): Promise<number> {
   if (!config.r2.bucket) return 0
   let left = 0
+  // Files someone shared with them sit under the sender's folder, found only by keys (from the job, or the messages).
+  for (const key of sharedKeys) await deleteObject(key).catch(() => void left++)
   const clear = (p: string) => deletePrefix(p).then(() => undefined, () => void left++)
   // A page's HTML or data (pages/<id>.html), its pictures (pages/<id>-photo-…) and what a guide keeps (pages/<id>/).
   for (const id of pageIds) for (const p of [`pages/${id}.`, `pages/${id}-`, `pages/${id}/`]) await clear(p)
@@ -121,14 +137,15 @@ async function eraseStored(userId: string, pageIds: string[]): Promise<number> {
  * throws, so the worker tries again; after its last try the owner is told how many folders are left, never which.
  */
 export async function eraseJob(payload: unknown, attempts = 1) {
-  const p = (payload ?? {}) as { userId?: unknown; pages?: unknown }
+  const p = (payload ?? {}) as { userId?: unknown; pages?: unknown; shared?: unknown }
   const userId = p.userId
   if (typeof userId !== 'string') return
   const [u] = await orm().select({ status: t.users.status }).from(t.users).where(eq(t.users.id, userId))
   // Only ever an account that is deleted: a job made by mistake erases nothing.
   if (u?.status !== 'deleted') return
   try {
-    await eraseAccount(userId, { pages: Array.isArray(p.pages) ? p.pages.filter((x): x is string => typeof x === 'string') : [] })
+    const strings = (x: unknown) => (Array.isArray(x) ? x.filter((v): v is string => typeof v === 'string') : [])
+    await eraseAccount(userId, { pages: strings(p.pages), shared: strings(p.shared) })
   } catch (err) {
     if (err instanceof EraseLeft && attempts >= TRIES) {
       const { alertOwner } = await import('../safety/alerts.ts')
@@ -142,7 +159,7 @@ export async function eraseJob(payload: unknown, attempts = 1) {
  * Everything deleting an account erases, short of making its row a tombstone. It can be run again on an account
  * already deleted, and finds nothing more the second time (scripts/cleanup-deleted-accounts.ts does that).
  */
-export async function eraseAccount(userId: string, o: { pages?: string[] } = {}) {
+export async function eraseAccount(userId: string, o: { pages?: string[]; shared?: string[] } = {}) {
   // Their pages' ids, read before the rows go: a page's files are kept under its id, not the person's (pages.ts).
   // Those the deletion noted (the erase job's payload) are added, so a run after the rows went still finds them.
   const pageIds = [...new Set([...(o.pages ?? []), ...(await pages.ids(userId))])]
@@ -154,7 +171,7 @@ export async function eraseAccount(userId: string, o: { pages?: string[] } = {})
   const alive = hasMachines() ? await e2b().destroyAll(userId, known).catch((err) => (console.error('[delete] sandboxes', err), known)) : []
   for (const id of alive) await registry.remember(id, userId)
   const db = orm()
-  await forgetBetween(userId)
+  const sharedKeys = [...new Set([...(o.shared ?? []), ...(await forgetBetween(userId))])]
   await db.delete(t.messages).where(eq(t.messages.userId, userId))
   await db.delete(t.questions).where(eq(t.questions.userId, userId))
   await db.delete(t.events).where(eq(t.events.userId, userId))
@@ -213,7 +230,7 @@ export async function eraseAccount(userId: string, o: { pages?: string[] } = {})
   await eraseCases(userId)
   // Their stored files last, once no row of theirs is left to read. A folder that could not be cleared fails the
   // erase, so its job runs it again; everything above finds nothing the second time.
-  const left = await eraseStored(userId, pageIds)
+  const left = await eraseStored(userId, pageIds, sharedKeys)
   if (left) throw new EraseLeft(left)
 }
 
@@ -223,16 +240,16 @@ const GONE = 'Deleted account'
 /**
  * Trusted people (R10). A connection and a message between two assistants are shared rows, so both directions
  * go: the other person's row would otherwise point at a number that is free to sign up again, and a pending
- * request would reach whoever takes it. A file sent either way is sealed for the pair, so it goes as well.
+ * request would reach whoever takes it. A file sent either way is sealed for the pair, so it goes as well: its key
+ * is returned, to be removed with their other stored files.
  * What the other person's assistant was told is their own record and stays, without this person's id or number.
  */
-async function forgetBetween(userId: string) {
+async function forgetBetween(userId: string): Promise<string[]> {
   const db = orm()
   const said = or(eq(t.agentMessages.fromUserId, userId), eq(t.agentMessages.toUserId, userId))
   const linked = or(eq(t.connections.fromUserId, userId), eq(t.connections.toUserId, userId))
   const messages = await db.select({ from: t.agentMessages.fromUserId, to: t.agentMessages.toUserId, fileKey: t.agentMessages.fileKey }).from(t.agentMessages).where(said)
   const connections = await db.select({ id: t.connections.id, from: t.connections.fromUserId, to: t.connections.toUserId }).from(t.connections).where(linked)
-  for (const m of messages) if (m.fileKey) await deleteObject(m.fileKey).catch((err) => console.error('[delete] shared file', err))
   const others = [...new Set([...messages, ...connections].flatMap((r) => [r.from, r.to]))].filter((id): id is string => !!id && id !== userId)
   if (others.length) {
     const theirs = inArray(t.events.userId, others)
@@ -247,6 +264,8 @@ async function forgetBetween(userId: string) {
   }
   await db.delete(t.agentMessages).where(said)
   await db.delete(t.connections).where(linked)
+  // A file sent either way, removed with the rest of their stored files once no row is left (eraseStored).
+  return messages.flatMap((m) => (m.fileKey ? [m.fileKey] : []))
 }
 
 export async function updateAccount(userId: string, f: { name?: string; trainingOptIn?: boolean; connectionsOn?: boolean; timeZone?: string; autopayLimit?: number }) {
