@@ -2,92 +2,92 @@
 
 Prepared <long>. Every time in these files is in your own time zone, Asia/Kolkata. The lists write a time as the date and then the time on a 24-hour clock.
 
-The files ending in .md are text and open in any text editor. The files ending in .csv are lists and open in Excel, Numbers, Google Sheets or any spreadsheet app.
+The folder to-read holds what reads as text, and each file there opens in any text editor. The folder lists holds everything that comes as a list, and each list opens in Excel, Numbers, Google Sheets or any spreadsheet app. The folder files holds the photos, documents and voice notes from your conversation, and the pages Impulse made for you.
 
 ## Your conversation
 
 Every message between you and Impulse on every channel, oldest first, with your calls and what was said on them. Then what you wrote in group chats and what Impulse said there.
 
-- [`conversation.md`](<conversation.md>)
+- [`to-read/conversation.md`](<to-read/conversation.md>)
 
 ## Files from your conversation
 
 The photos, documents and voice notes you sent or received, in a folder for each month, with the words of each voice note beside it.
 
-- [`attachments/2026-11/image-<id>.jpg`](<attachments/2026-11/image-<id>.jpg>)
-- [`attachments/2026-12/audio-<id>.ogg`](<attachments/2026-12/audio-<id>.ogg>)
-- [`attachments/2026-12/audio-<id>.transcript.txt`](<attachments/2026-12/audio-<id>.transcript.txt>)
+- [`files/from-your-conversation/2026-11/image-<id>.jpg`](<files/from-your-conversation/2026-11/image-<id>.jpg>)
+- [`files/from-your-conversation/2026-12/audio-<id>.ogg`](<files/from-your-conversation/2026-12/audio-<id>.ogg>)
+- [`files/from-your-conversation/2026-12/audio-<id>.transcript.txt`](<files/from-your-conversation/2026-12/audio-<id>.transcript.txt>)
 
 ## About you
 
 The short profile Impulse keeps of you, and what your trusted people can ask for.
 
-- [`about-you.md`](<about-you.md>)
+- [`to-read/about-you.md`](<to-read/about-you.md>)
 
 ## Your timeline
 
 What Impulse wrote down about each day you used it, one file for each month.
 
-- [`timeline/2026-11.md`](<timeline/2026-11.md>)
-- [`timeline/2026-12.md`](<timeline/2026-12.md>)
+- [`to-read/timeline/2026-11.md`](<to-read/timeline/2026-11.md>)
+- [`to-read/timeline/2026-12.md`](<to-read/timeline/2026-12.md>)
 
 ## What Impulse remembers
 
 Every note Impulse keeps about you, the people in your life and how you like things done, newest first. Each says how Impulse knows it and when it last changed.
 
-- [`what-impulse-remembers.csv`](<what-impulse-remembers.csv>)
+- [`lists/what-impulse-remembers.csv`](<lists/what-impulse-remembers.csv>)
 
 ## Your account
 
 Your profile and settings, the channels you reach Impulse on, every sign-in, the choices you made about your data, your invite links, and the items in your vault by name only.
 
-- [`account.md`](<account.md>)
-- [`invite-links.csv`](<invite-links.csv>)
-- [`privacy-choices.csv`](<privacy-choices.csv>)
-- [`sign-ins.csv`](<sign-ins.csv>)
-- [`vault.csv`](<vault.csv>)
-- [`ways-you-reach-impulse.csv`](<ways-you-reach-impulse.csv>)
+- [`lists/invite-links.csv`](<lists/invite-links.csv>)
+- [`lists/privacy-choices.csv`](<lists/privacy-choices.csv>)
+- [`lists/sign-ins.csv`](<lists/sign-ins.csv>)
+- [`lists/vault.csv`](<lists/vault.csv>)
+- [`lists/ways-you-reach-impulse.csv`](<lists/ways-you-reach-impulse.csv>)
+- [`to-read/account.md`](<to-read/account.md>)
 
 ## What Impulse did for you, and your reminders
 
 Everything you asked Impulse to do, with how it went and how it ended, and every reminder, routine and check-in, running or stopped.
 
-- [`reminders-and-routines.csv`](<reminders-and-routines.csv>)
-- [`things-impulse-did-for-you.csv`](<things-impulse-did-for-you.csv>)
+- [`lists/reminders-and-routines.csv`](<lists/reminders-and-routines.csv>)
+- [`lists/things-impulse-did-for-you.csv`](<lists/things-impulse-did-for-you.csv>)
 
 ## Orders and bookings
 
 What Impulse placed for you, and what it read in your order emails.
 
-- [`purchases-and-bookings.csv`](<purchases-and-bookings.csv>)
+- [`lists/purchases-and-bookings.csv`](<lists/purchases-and-bookings.csv>)
 
 ## Trusted people
 
 The people whose Impulse yours is connected with, by name, what each side may share, and what the two wrote to each other for you.
 
-- [`messages-between-impulses.csv`](<messages-between-impulses.csv>)
-- [`trusted-people.csv`](<trusted-people.csv>)
+- [`lists/messages-between-impulses.csv`](<lists/messages-between-impulses.csv>)
+- [`lists/trusted-people.csv`](<lists/trusted-people.csv>)
 
 ## Activity
 
 Each time Impulse used your browser for a task, and how much you used Impulse each month.
 
-- [`browser-use.csv`](<browser-use.csv>)
-- [`monthly-summary.csv`](<monthly-summary.csv>)
+- [`lists/browser-use.csv`](<lists/browser-use.csv>)
+- [`lists/monthly-summary.csv`](<lists/monthly-summary.csv>)
 
 ## Your pages
 
-Every page Impulse made for you, in a folder named after its title. Open index.html in a browser. What people entered on a page is beside it, and your-pages.csv lists them all.
+Every page Impulse made for you, in a folder named after its title. Open index.html in a browser. What people entered on a page is beside it, and lists/your-pages.csv names them all.
 
-- [`your-pages.csv`](<your-pages.csv>)
-- and 2 more files in `your-pages/`
+- [`lists/your-pages.csv`](<lists/your-pages.csv>)
+- and 2 more files in `files/your-pages/`
 
 ## Connected accounts
 
 The accounts you connected and what each lets Impulse use, and an index of the copies of your mail and calendar Impulse keeps, with dates, subjects and titles only.
 
-- [`connected-accounts.csv`](<connected-accounts.csv>)
-- [`mail-and-calendar-index.csv`](<mail-and-calendar-index.csv>)
+- [`lists/connected-accounts.csv`](<lists/connected-accounts.csv>)
+- [`lists/mail-and-calendar-index.csv`](<lists/mail-and-calendar-index.csv>)
 
 ## Not included
 

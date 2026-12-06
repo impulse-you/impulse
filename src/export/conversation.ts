@@ -97,7 +97,7 @@ export class Conversation {
       const mime = String(f.mime ?? '')
       const ext = typeof f.name === 'string' ? extOf(f.name, MIME_EXT[mime] ?? 'bin') : (MIME_EXT[mime] ?? extOf(key))
       const name = `${kindOf(mime)}-${createHash('sha1').update(key).digest('hex').slice(0, 8)}.${ext}`
-      i = this.atts.push({ key, path: `attachments/${this.c.month(at)}/${name}`, at, ...(transcript ? { transcript } : {}) }) - 1
+      i = this.atts.push({ key, path: `files/from-your-conversation/${this.c.month(at)}/${name}`, at, ...(transcript ? { transcript } : {}) }) - 1
       this.byKey.set(key, i)
     }
     return hole(i)
@@ -228,7 +228,8 @@ export function fill(text: string, atts: Att[], fate: (i: number) => FileFate): 
     const a = atts[i]!
     const name = a.path.split('/').at(-1)!
     const f = fate(i)
-    if (f === 'in') return `- ${fileLink(name, a.path)}`
+    // The conversation is in to-read/, so its links to the files go up a folder first.
+    if (f === 'in') return `- ${fileLink(name, `../${a.path}`)}`
     return `- ${inline(name)} *(${f === 'left' ? 'left out of this export for its size' : 'no longer kept'})*`
   })
 }

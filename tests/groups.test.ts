@@ -212,7 +212,7 @@ test('a group sets a time for itself: it comes as a turn in that group with what
   const { listSchedules } = await import('../src/schedule/list.ts')
   assert.deepEqual(await listSchedules((await users.byId(u.id))!), [])
   const { exportOf } = await import('./helpers/export.ts')
-  const kept = (await exportOf(u.id)).table('reminders-and-routines.csv').rows.find((r) => r.Reminder === 'Ticket sale (group chat time)')
+  const kept = (await exportOf(u.id)).table('lists/reminders-and-routines.csv').rows.find((r) => r.Reminder === 'Ticket sale (group chat time)')
   assert.deepEqual([kept?.['When it goes off'], kept?.['Where it stands']], [kept?.['When it goes off'], 'Waiting to go off'], 'only in their export')
   assert.match(kept!['When it goes off'], /^Once, on 2030-01-04 /)
   assert.match(kept!['What Impulse does'], /^Tickets are on sale now\./)

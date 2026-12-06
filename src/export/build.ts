@@ -49,6 +49,15 @@ export interface BuildOptions {
   room?: number
 }
 
+/**
+ * Where a file goes in the zip: the README at the top, the lists (CSV) in lists/, what is read as text in to-read/,
+ * and the files themselves (from the conversation, the pages) in files/, as named where they are made.
+ */
+export function place(name: string): string {
+  if (name === 'README.md' || name.startsWith('files/')) return name
+  return name.endsWith('.csv') ? `lists/${name}` : `to-read/${name}`
+}
+
 /** Room kept for the README and the zip's directory once the files are in. */
 const README_ROOM = 256 * 1024
 
@@ -64,7 +73,8 @@ export async function buildExport(userId: string, exportId: string, now = new Da
     const c = clock(u.timeZone)
     const zip = await ZipWriter.open(path, o.caps)
     const files: string[] = []
-    const put = async (p: string, content: string) => {
+    const put = async (name: string, content: string) => {
+      const p = place(name)
       await zip.add(p, content, { must: true, at: now })
       files.push(p)
     }

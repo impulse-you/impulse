@@ -223,7 +223,7 @@ export async function activityFiles(u: User, c: Clock, monthly: Monthly, callMin
 
 // ---- your-pages/ and your-pages.csv ----------------------------------------------------------------------------
 
-/** Each page as your-pages/<title>/index.html (and what people entered on it beside it), and your-pages.csv. */
+/** Each page as files/your-pages/<title>/index.html (and what people entered on it beside it), and your-pages.csv. */
 export async function pageFiles(u: User, c: Clock): Promise<File[]> {
   const db = orm()
   const made = await db.select().from(t.pages).where(eq(t.pages.userId, u.id)).orderBy(asc(t.pages.createdAt))
@@ -232,7 +232,7 @@ export async function pageFiles(u: User, c: Clock): Promise<File[]> {
   const files: File[] = []
   const rows: unknown[][] = []
   for (const p of made) {
-    const folder = `your-pages/${entryName(p.title, taken)}`
+    const folder = `files/your-pages/${entryName(p.title, taken)}`
     const html = await pageHtml(p, u.timeZone)
     if (html) files.push({ path: `${folder}/index.html`, content: html })
     if (entered.has(p.id)) files.push({ path: `${folder}/entered.json`, content: JSON.stringify(entered.get(p.id), null, 2) + '\n' })

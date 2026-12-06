@@ -15,18 +15,18 @@ export interface ReadmeFacts {
 
 /** Each part of the export in the order it is listed: a heading, a sentence on what it holds, and its files. */
 const SECTIONS: Array<{ title: string; about: string; match: (p: string) => boolean; list?: number; folder?: string }> = [
-  { title: 'Your conversation', about: 'Every message between you and Impulse on every channel, oldest first, with your calls and what was said on them. Then what you wrote in group chats and what Impulse said there.', match: (p) => p === 'conversation.md' },
-  { title: 'Files from your conversation', about: 'The photos, documents and voice notes you sent or received, in a folder for each month, with the words of each voice note beside it.', match: (p) => p.startsWith('attachments/'), list: 50, folder: 'attachments/' },
-  { title: 'About you', about: 'The short profile Impulse keeps of you, and what your trusted people can ask for.', match: (p) => p === 'about-you.md' },
-  { title: 'Your timeline', about: 'What Impulse wrote down about each day you used it, one file for each month.', match: (p) => p.startsWith('timeline/') },
-  { title: 'What Impulse remembers', about: 'Every note Impulse keeps about you, the people in your life and how you like things done, newest first. Each says how Impulse knows it and when it last changed.', match: (p) => p === 'what-impulse-remembers.csv' },
-  { title: 'Your account', about: 'Your profile and settings, the channels you reach Impulse on, every sign-in, the choices you made about your data, your invite links, and the items in your vault by name only.', match: (p) => ['account.md', 'ways-you-reach-impulse.csv', 'sign-ins.csv', 'privacy-choices.csv', 'invite-links.csv', 'vault.csv'].includes(p) },
-  { title: 'What Impulse did for you, and your reminders', about: 'Everything you asked Impulse to do, with how it went and how it ended, and every reminder, routine and check-in, running or stopped.', match: (p) => p === 'things-impulse-did-for-you.csv' || p === 'reminders-and-routines.csv' },
-  { title: 'Orders and bookings', about: 'What Impulse placed for you, and what it read in your order emails.', match: (p) => p === 'purchases-and-bookings.csv' },
-  { title: 'Trusted people', about: 'The people whose Impulse yours is connected with, by name, what each side may share, and what the two wrote to each other for you.', match: (p) => p === 'trusted-people.csv' || p === 'messages-between-impulses.csv' },
-  { title: 'Activity', about: 'Each time Impulse used your browser for a task, and how much you used Impulse each month.', match: (p) => p === 'browser-use.csv' || p === 'monthly-summary.csv' },
-  { title: 'Your pages', about: 'Every page Impulse made for you, in a folder named after its title. Open index.html in a browser. What people entered on a page is beside it, and your-pages.csv lists them all.', match: (p) => p === 'your-pages.csv' || p.startsWith('your-pages/'), list: 1, folder: 'your-pages/' },
-  { title: 'Connected accounts', about: 'The accounts you connected and what each lets Impulse use, and an index of the copies of your mail and calendar Impulse keeps, with dates, subjects and titles only.', match: (p) => p === 'connected-accounts.csv' || p === 'mail-and-calendar-index.csv' },
+  { title: 'Your conversation', about: 'Every message between you and Impulse on every channel, oldest first, with your calls and what was said on them. Then what you wrote in group chats and what Impulse said there.', match: (p) => p === 'to-read/conversation.md' },
+  { title: 'Files from your conversation', about: 'The photos, documents and voice notes you sent or received, in a folder for each month, with the words of each voice note beside it.', match: (p) => p.startsWith('files/from-your-conversation/'), list: 50, folder: 'files/from-your-conversation/' },
+  { title: 'About you', about: 'The short profile Impulse keeps of you, and what your trusted people can ask for.', match: (p) => p === 'to-read/about-you.md' },
+  { title: 'Your timeline', about: 'What Impulse wrote down about each day you used it, one file for each month.', match: (p) => p.startsWith('to-read/timeline/') },
+  { title: 'What Impulse remembers', about: 'Every note Impulse keeps about you, the people in your life and how you like things done, newest first. Each says how Impulse knows it and when it last changed.', match: (p) => p === 'lists/what-impulse-remembers.csv' },
+  { title: 'Your account', about: 'Your profile and settings, the channels you reach Impulse on, every sign-in, the choices you made about your data, your invite links, and the items in your vault by name only.', match: (p) => ['to-read/account.md', 'lists/ways-you-reach-impulse.csv', 'lists/sign-ins.csv', 'lists/privacy-choices.csv', 'lists/invite-links.csv', 'lists/vault.csv'].includes(p) },
+  { title: 'What Impulse did for you, and your reminders', about: 'Everything you asked Impulse to do, with how it went and how it ended, and every reminder, routine and check-in, running or stopped.', match: (p) => p === 'lists/things-impulse-did-for-you.csv' || p === 'lists/reminders-and-routines.csv' },
+  { title: 'Orders and bookings', about: 'What Impulse placed for you, and what it read in your order emails.', match: (p) => p === 'lists/purchases-and-bookings.csv' },
+  { title: 'Trusted people', about: 'The people whose Impulse yours is connected with, by name, what each side may share, and what the two wrote to each other for you.', match: (p) => p === 'lists/trusted-people.csv' || p === 'lists/messages-between-impulses.csv' },
+  { title: 'Activity', about: 'Each time Impulse used your browser for a task, and how much you used Impulse each month.', match: (p) => p === 'lists/browser-use.csv' || p === 'lists/monthly-summary.csv' },
+  { title: 'Your pages', about: 'Every page Impulse made for you, in a folder named after its title. Open index.html in a browser. What people entered on a page is beside it, and lists/your-pages.csv names them all.', match: (p) => p === 'lists/your-pages.csv' || p.startsWith('files/your-pages/'), list: 1, folder: 'files/your-pages/' },
+  { title: 'Connected accounts', about: 'The accounts you connected and what each lets Impulse use, and an index of the copies of your mail and calendar Impulse keeps, with dates, subjects and titles only.', match: (p) => p === 'lists/connected-accounts.csv' || p === 'lists/mail-and-calendar-index.csv' },
 ]
 
 const link = (p: string) => `- [\`${p}\`](<${p.replace(/</g, '%3C').replace(/>/g, '%3E')}>)`
@@ -37,12 +37,12 @@ export function readmeMd(f: ReadmeFacts): string {
     '',
     `Prepared ${f.c.long(f.now)}. Every time in these files is in your own time zone, ${f.c.zone}. The lists write a time as the date and then the time on a 24-hour clock.`,
     '',
-    'The files ending in .md are text and open in any text editor. The files ending in .csv are lists and open in Excel, Numbers, Google Sheets or any spreadsheet app.',
+    'The folder to-read holds what reads as text, and each file there opens in any text editor. The folder lists holds everything that comes as a list, and each list opens in Excel, Numbers, Google Sheets or any spreadsheet app. The folder files holds the photos, documents and voice notes from your conversation, and the pages Impulse made for you.',
     '',
   ]
   for (const s of SECTIONS) {
     // An index file first: it is what to open.
-    const files = f.files.filter(s.match).sort((a, b) => Number(b === 'your-pages.csv') - Number(a === 'your-pages.csv') || a.localeCompare(b))
+    const files = f.files.filter(s.match).sort((a, b) => Number(b === 'lists/your-pages.csv') - Number(a === 'lists/your-pages.csv') || a.localeCompare(b))
     out.push(`## ${s.title}`, '', s.about, '')
     if (s.title === 'Your timeline' && !files.length) out.push('Your timeline starts once Impulse has written down a day with you.', '')
     if (s.title === 'Files from your conversation' && !files.length && !f.left && !f.gone) out.push('There are no files in your conversation yet.', '')

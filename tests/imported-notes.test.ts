@@ -70,13 +70,13 @@ test('Delete imported data removes every note that came from an account and the 
   }
   await q(`INSERT INTO schedules (id, user_id, kind, title, cron, next_run_at, payload) VALUES (gen_random_uuid()::text, $1, 'birthday', 'Anjali''s birthday tomorrow', '0 10 13 3 *', now() + interval '90 days', '{}'), (gen_random_uuid()::text, $1, 'reminder', 'Call mum', NULL, now() + interval '1 day', '{}')`, [u.id])
   const file = await exportOf(u.id)
-  const memo = file.table('what-impulse-remembers.csv').rows
+  const memo = file.table('lists/what-impulse-remembers.csv').rows
   const row = (words: string) => memo.find((r) => r['What Impulse remembers'].includes(words))
   assert.deepEqual([row('Aisle seats')!.About, row('Aisle seats')!['How Impulse knows it']], ['Flights, a preference', 'From your chats with Impulse'])
   assert.equal(row('Something read by the sent step')!['How Impulse knows it'], 'Read from your Google account me@gmail.com')
   for (const step of ['mail', 'sent', 'calendar', 'contacts', 'tasks', 'drive']) assert.ok(row(`Something read by the ${step} step`), `the ${step} note is listed`)
   assert.ok(!row('Something read by the summary step'), 'an old summary of a read is not listed')
-  assert.doesNotMatch(file.text('about-you.md'), /Something read by the summary step/, 'and is no profile')
+  assert.doesNotMatch(file.text('to-read/about-you.md'), /Something read by the summary step/, 'and is no profile')
   assert.equal(row('Netflix renews on the 3rd')!['How Impulse knows it'], 'Noticed in your Google account', 'an observation says it was noticed in a connected account, not said in chat')
   await deleteImportedData(u.id)
   assert.deepEqual((await notes(u.id)).map((x) => x.text), ['Aisle seats'])
