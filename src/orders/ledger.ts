@@ -419,6 +419,9 @@ export async function pastOrdersText(user: User, query: string, limit = 6, now =
   ].join('\n')
 }
 
+/** What past_orders says when the ledger has nothing and their Google account is connected. */
+const MAIL_FIRST = 'Before asking them, search their mail with gmail_search for past orders or bookings {what} or from that seller. Ask them only if the mail has nothing.'
+
 /** The past_orders tool, for the main agent and for tasks: it reads only this person's own ledger. */
 export function pastOrdersTool(user: User) {
   return {
@@ -426,9 +429,16 @@ export function pastOrdersTool(user: User) {
     description: 'What the person has bought and booked before (from orders you placed and their order emails): each thing with its size, seller, price, how many times and when last, the most bought first. Use it for "my usual", "the same as last time" or "reorder", and before choosing a brand, size or store they did not name.',
     input_schema: { type: 'object', properties: { query: { type: 'string', description: 'What to look for ("butter", "Blinkit", "shoes"), or "" for everything.' } }, required: ['query'], additionalProperties: false },
     async run(i: Record<string, unknown>) {
-      const found = await usuals(user.id, String(i.query ?? ''), 15)
-      if (!found.length) return String(i.query ?? '').trim() ? `Nothing they bought matches "${i.query}". If they asked for their usual, ask which one they mean.` : 'No past orders on record yet.'
-      return found.map((u) => usualLine(u, user)).join('\n')
+      const query = String(i.query ?? '')
+      const found = await usuals(user.id, query, 15)
+      if (found.length) return found.map((u) => usualLine(u, user)).join('\n')
+      // Nothing is read up front, so a person's past orders are often only in their mail: looked up there when asked,
+      // as Instinct does, before asking them.
+      const { connected } = await import('../connect/oauth.ts')
+      if (await connected(user.id, 'google')) return query.trim()
+        ? `Nothing they bought matches "${query}" in their orders on record. ${MAIL_FIRST.replace('{what}', 'of it')}`
+        : `No past orders on record yet. ${MAIL_FIRST.replace('{what}', 'of what they want')}`
+      return query.trim() ? `Nothing they bought matches "${query}". If they asked for their usual, ask which one they mean.` : 'No past orders on record yet.'
     },
   }
 }
