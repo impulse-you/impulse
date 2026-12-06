@@ -103,24 +103,26 @@ export class Conversation {
     return hole(i)
   }
 
-  private message(m: Row, who: string, showChannel: boolean): string {
+  /**
+   * One message, as Instinct writes it: a rule, "**<time>** · **You**" (or **Impulse**), a blank line, then what
+   * was said. A file is a link on its own line; a voice note is its file with "> Transcript: …" under it; a
+   * reaction is "*Reacted: 👍*".
+   */
+  private message(m: Row, who: string): string {
     const meta = (m.meta ?? {}) as Record<string, unknown>
     const text = hideBankCodes(m.body ?? '')
-    const lines: string[] = ['---', `**${this.c.stamp(m.createdAt)}** · **${who}**${showChannel ? ` · ${CHANNEL_WORDS[m.channel] ?? inline(m.channel)}` : ''}`]
-    lines.push('')
-    if (m.kind === 'reaction') lines.push(`*Reacted ${inline(text)}*`)
+    const lines: string[] = ['---', `**${this.c.stamp(m.createdAt)}** · **${who}**`, '']
+    const audio = m.kind === 'voice_note' && meta.audio && typeof meta.audio === 'object' ? this.file(meta.audio as Record<string, unknown>, m.createdAt, text || undefined) : undefined
+    if (m.kind === 'reaction') lines.push(`*Reacted: ${inline(text)}*`)
     else if (m.kind === 'location') {
       const place = [meta.label, meta.address].filter((x) => typeof x === 'string' && x).map(inline).join(', ')
-      lines.push(`*Shared a location${place ? ` · ${place}` : ''}${typeof meta.lat === 'number' && typeof meta.lon === 'number' ? ` · ${meta.lat}, ${meta.lon}` : ''}*`)
+      lines.push(`*Shared a location: ${[place, typeof meta.lat === 'number' && typeof meta.lon === 'number' ? `${meta.lat}, ${meta.lon}` : ''].filter(Boolean).join(' · ')}*`)
     } else if (m.kind === 'voice_note') {
-      lines.push('*Voice note*')
-      if (text) lines.push('', block(text))
+      if (audio) lines.push(audio, ...(text ? [`  > Transcript: ${inline(text)}`] : []))
+      else if (text) lines.push(`*Voice note* ${inline(text)}`)
     } else if (text) lines.push(block(text))
     else if (m.kind !== 'text') lines.push(`*${inline(m.kind.replace(/_/g, ' '))}*`)
-    const files = [
-      ...(m.kind === 'voice_note' && meta.audio && typeof meta.audio === 'object' ? [this.file(meta.audio as Record<string, unknown>, m.createdAt, text || undefined)] : []),
-      ...(Array.isArray(meta.attachments) ? (meta.attachments as Array<Record<string, unknown>>).map((a) => (a && typeof a === 'object' ? this.file(a, m.createdAt) : undefined)) : []),
-    ].filter((x): x is string => !!x)
+    const files = (Array.isArray(meta.attachments) ? (meta.attachments as Array<Record<string, unknown>>).map((a) => (a && typeof a === 'object' ? this.file(a, m.createdAt) : undefined)) : []).filter((x): x is string => !!x)
     if (files.length) lines.push(...(lines.at(-1) === '' ? [] : ['']), ...files)
     lines.push('')
     return lines.join('\n')
@@ -136,10 +138,13 @@ export class Conversation {
     })()
     const who = k.direction === 'in' ? 'You called Impulse' : p.person ? 'Impulse called you' : `Impulse called ${inline(k.peer)} for you`
     const mins = k.endedAt ? Math.max(0, Math.round((k.endedAt.getTime() - k.startedAt.getTime()) / 60_000)) : undefined
-    const lines = ['---', `**${this.c.stamp(k.startedAt)}** · **Call** · ${k.medium === 'pstn' ? 'Phone' : (CHANNEL_WORDS[k.medium] ?? inline(k.medium))}`, '', `*${who}${mins !== undefined ? `, for ${mins} ${mins === 1 ? 'minute' : 'minutes'}` : ''}.*`]
+    // A call is an entry of the transcript like a message, from whoever rang: its line in italics, as Instinct
+    // writes what is not a message's own words, then why, then what was said as its transcript.
+    const how = k.medium === 'pstn' ? 'by phone' : `on ${CHANNEL_WORDS[k.medium] ?? inline(k.medium)}`
+    const lines = ['---', `**${this.c.stamp(k.startedAt)}** · **${k.direction === 'in' ? 'You' : 'Impulse'}**`, '', `*Call: ${who} ${how}${mins !== undefined ? `, for ${mins} ${mins === 1 ? 'minute' : 'minutes'}` : ''}.*`]
     const why = p.purpose ?? p.reason
     if (why) lines.push('', block(hideBankCodes(why)))
-    if (k.summary) lines.push('', '**What was said**', '', block(hideBankCodes(k.summary)))
+    if (k.summary) lines.push('', `> Transcript: ${inline(hideBankCodes(k.summary))}`)
     lines.push('')
     return lines.join('\n')
   }
@@ -147,7 +152,7 @@ export class Conversation {
   /** The whole conversation, with placeholders for the files. */
   async history(beat: () => Promise<void>): Promise<string> {
     const u = this.u
-    const out: string[] = ['# Conversation history', '', `All times in ${this.c.zone}.`, '', '## Direct conversation', '']
+    const out: string[] = ['# Conversation History', '', `All times in ${this.c.zone}.`, '', '## Direct conversation', '']
     const calls = await orm().select().from(t.calls).where(eq(t.calls.userId, u.id)).orderBy(asc(t.calls.startedAt))
     for (const k of calls) {
       const month = this.c.month(k.startedAt)
@@ -155,7 +160,6 @@ export class Conversation {
       if (k.endedAt) this.callMinutes.set(month, (this.callMinutes.get(month) ?? 0) + Math.max(0, k.endedAt.getTime() - k.startedAt.getTime()) / 60_000)
     }
     let ci = 0
-    let lastChannel = ''
     let any = false
     for await (const page of this.pages(and(eq(t.messages.userId, u.id), isNull(t.messages.groupId))!)) {
       for (const m of page) {
@@ -167,8 +171,7 @@ export class Conversation {
           if (!use.lastIn || use.lastIn < m.createdAt) use.lastIn = m.createdAt
           this.use.set(m.channel, use)
         }
-        out.push(this.message(m, m.direction === 'in' ? 'You' : 'Impulse', m.channel !== lastChannel))
-        lastChannel = m.channel
+        out.push(this.message(m, m.direction === 'in' ? 'You' : 'Impulse'))
         any = true
       }
       await beat()
@@ -182,13 +185,15 @@ export class Conversation {
     const byGroup = new Map<string, { name: string | null; channel: string; as: string[] }>()
     for (const g of groups) byGroup.set(g.id, { name: g.name, channel: g.channel, as: [...(byGroup.get(g.id)?.as ?? []), g.as] })
     for (const [id, g] of byGroup) {
-      out.push(`## ${g.name ? inline(g.name) : 'A group chat'} · ${CHANNEL_WORDS[g.channel] ?? inline(g.channel)}`, '', 'Only what you wrote and what Impulse said. Other members’ messages are theirs.', '')
+      // A section of its own, as Instinct gives a conversation outside the direct one. Only what they wrote there
+      // and what Impulse said: other members' messages are theirs (the README says so).
+      out.push(`## ${g.name ? inline(g.name) : `A group chat on ${CHANNEL_WORDS[g.channel] ?? inline(g.channel)}`}`, '')
       let none = true
       const mine = or(eq(t.messages.direction, 'out'), inArray(sql`${t.messages.meta}->>'from'`, g.as))!
       for await (const page of this.pages(and(eq(t.messages.groupId, id), mine)!)) {
         for (const m of page) {
           tally(this.monthly, this.c.month(m.createdAt), `group:${m.channel}`, this.c.ymd(m.createdAt))
-          out.push(this.message(m, m.direction === 'in' ? 'You' : 'Impulse', false))
+          out.push(this.message(m, m.direction === 'in' ? 'You' : 'Impulse'))
           none = false
         }
         await beat()

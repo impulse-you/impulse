@@ -1,0 +1,90 @@
+# Your Impulse data
+
+Prepared <long>. Most files are Markdown (`.md`) and open in any text editor. The `.csv` files open in standard apps.
+
+## Your account
+
+Your profile, settings, linked channels, sign-ins, devices, consents and invites, and your vault by item name only.
+
+- [`account.md`](<account.md>)
+
+## Your conversations
+
+Every message between you and Impulse on every channel, oldest first, in one transcript, with your calls and what you wrote in group chats.
+
+- [`conversation-history.md`](<conversation-history.md>)
+
+## Files from your conversations
+
+The photos, documents and voice notes you sent or received, in a folder for each month, with voice note transcripts beside the audio.
+
+- [`conversations/attachments/2026-11/image-<id>.jpg`](<conversations/attachments/2026-11/image-<id>.jpg>)
+- [`conversations/attachments/2026-12/audio-<id>.ogg`](<conversations/attachments/2026-12/audio-<id>.ogg>)
+- [`conversations/attachments/2026-12/audio-<id>.transcript.txt`](<conversations/attachments/2026-12/audio-<id>.transcript.txt>)
+
+## What Impulse knows about you
+
+The short profile Impulse keeps of you, and what your trusted people can ask for.
+
+- [`what-impulse-knows/about-you.md`](<what-impulse-knows/about-you.md>)
+
+## What Impulse remembers
+
+The notes Impulse keeps about you, newest first, each with the date it last changed.
+
+- [`what-impulse-knows/memory.md`](<what-impulse-knows/memory.md>)
+
+## Impulse's timeline
+
+The summaries Impulse wrote of your days, one file per month.
+
+- [`what-impulse-knows/timeline/2026-11.md`](<what-impulse-knows/timeline/2026-11.md>)
+- [`what-impulse-knows/timeline/2026-12.md`](<what-impulse-knows/timeline/2026-12.md>)
+
+## Tasks and reminders
+
+Your to-dos, progress notes, reminders and check-ins.
+
+- [`tasks.md`](<tasks.md>)
+
+## Connected accounts
+
+The accounts you connected and an index of the mail and calendar copies Impulse keeps (dates, subjects and titles only).
+
+- [`connections/accounts.md`](<connections/accounts.md>)
+- [`connections/calendar-index.csv`](<connections/calendar-index.csv>)
+- [`connections/gmail-index.csv`](<connections/gmail-index.csv>)
+
+## Your Files
+
+Every page Impulse made for you, in a folder named after its title (open index.html in a browser), with what people entered on it beside it, plus a summary in files/index.md.
+
+- [`files/index.md`](<files/index.md>)
+- and 2 more files in `files/`
+
+## Impulse to Impulse
+
+The people whose Impulse yours is connected with, by name, and what the two wrote to each other for you.
+
+- [`peers.md`](<peers.md>)
+
+## Activity
+
+Impulse's sessions in your browser, and a summary of your use each month.
+
+- [`activity.md`](<activity.md>)
+
+## Orders and bookings
+
+What Impulse placed for you, and what it read in your order emails.
+
+- [`orders.md`](<orders.md>)
+
+## Not included
+
+- Secrets you saved in your vault, such as passwords and full card numbers. Your account file lists the items you saved, by name only.
+- How Impulse organizes and indexes what it knows about you. What it knows is included as text.
+- Other people's messages and contact details in group chats, beyond what you wrote.
+- Recordings of your calls. What was said on them is included.
+- Impulse's internal records of how it ran, such as model calls and system logs.
+- Codes a bank sent you to approve a payment. Where one was in a message, it is hidden.

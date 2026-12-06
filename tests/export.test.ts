@@ -17,7 +17,7 @@ import { putObject } from '../src/storage/r2.ts'
 import { runHandler } from '../src/runnow.ts'
 import { decode } from '../src/db/changes.ts'
 import { readyText } from '../src/export/flow.ts'
-import { exportOf, unzip } from './helpers/export.ts'
+import { exportOf, shape, unzip } from './helpers/export.ts'
 
 const saved = { template: config.whatsapp.signinTemplate, limits: process.env.IMPULSE_LIMITS, inline: process.env.IMPULSE_RUN_INLINE, worker: process.env.IMPULSE_WORKER }
 before(async () => {
@@ -79,6 +79,8 @@ async function seed() {
   await memory.add(u.id, 'style', 'Checks the total before any payment', 'payments', 'inferred')
   await q(`INSERT INTO events (id, user_id, kind, payload, consumed_at) VALUES (gen_random_uuid()::text, $1, 'memory_forgotten', $2, now())`, [u.id, JSON.stringify({ kind: 'pattern', key: 'gym', text: 'Goes to the gym on Mondays' })])
   await q(`INSERT INTO events (id, user_id, kind, payload, consumed_at) VALUES (gen_random_uuid()::text, $1, 'consent', '{"setting":"trainingOptIn","value":false}', now())`, [u.id])
+  await q(`INSERT INTO events (id, user_id, kind, payload, consumed_at) VALUES (gen_random_uuid()::text, $1, 'sign_in', $2, now())`, [u.id, JSON.stringify({ method: 'code', network: '203.0.113.9', agent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)', country: 'IN', city: 'Pune' })])
+  await q(`INSERT INTO sessions (id, user_id, expires_at, method, network) VALUES ('sess-code-hash', $1, now() + interval '30 days', 'code', '203.0.113.9')`, [u.id])
   await q(`INSERT INTO days (user_id, day, text) VALUES ($1, '2026-11-20', '- 10:00 (WhatsApp) Booked a table for two.'), ($1, '2026-12-01', '- Asked what Impulse can do.')`, [u.id])
   await q(`INSERT INTO tasks (id, user_id, title, status, instructions, notes, result) VALUES ('task-sam', $1, 'Book a table', 'done', 'A table for two at 8', E'Called the restaurant\\n[paused at site] waiting for: nothing\\n[the person added] make it 8.30', 'Booked for 8.30')`, [u.id])
   await schedules.add({ userId: u.id, kind: 'cron', title: 'Market recap', cron: '15 19 * * 1-5', nextRunAt: new Date('2026-12-07T13:45:00Z'), instructions: 'Send a market recap' })
@@ -107,7 +109,7 @@ async function seed() {
   await q(`INSERT INTO agent_messages (id, from_user_id, to_user_id, body) VALUES (gen_random_uuid()::text, $1, $2, 'Hi, this is the Impulse for Kim.')`, [kim.u.id, u.id])
   await q(`INSERT INTO groups (id, channel, external_id, name) VALUES ('grp-1', 'whatsapp', 'g1', 'Goa gang')`)
   await q(`INSERT INTO group_members (group_id, external_id, user_id) VALUES ('grp-1', $1, $2), ('grp-1', $3, $4)`, [u.phone, u.id, kim.u.phone, kim.u.id])
-  await q(`INSERT INTO messages (id, group_id, channel, direction, kind, body, meta) VALUES (gen_random_uuid()::text, 'grp-1', 'whatsapp', 'in', 'text', 'sam-in-the-group', $1), (gen_random_uuid()::text, 'grp-1', 'whatsapp', 'in', 'text', 'kim-in-the-group-giraffe', $2), (gen_random_uuid()::text, 'grp-1', 'whatsapp', 'out', 'text', 'impulse-in-the-group', NULL)`, [JSON.stringify({ from: u.phone }), JSON.stringify({ from: kim.u.phone })])
+  await q(`INSERT INTO messages (id, group_id, channel, direction, kind, body, meta, created_at) VALUES (gen_random_uuid()::text, 'grp-1', 'whatsapp', 'in', 'text', 'sam-in-the-group', $1, '2026-12-03T10:00:00Z'), (gen_random_uuid()::text, 'grp-1', 'whatsapp', 'in', 'text', 'kim-in-the-group-giraffe', $2, '2026-12-03T10:01:00Z'), (gen_random_uuid()::text, 'grp-1', 'whatsapp', 'out', 'text', 'impulse-in-the-group', NULL, '2026-12-03T10:02:00Z')`, [JSON.stringify({ from: u.phone }), JSON.stringify({ from: kim.u.phone })])
   return { sam, kim }
 }
 
@@ -141,53 +143,55 @@ test("nothing of another person's, no vault value and no bank code is anywhere i
     assert.ok(!x.all.includes(secret), `the export never holds "${secret}"`)
   }
   // Kim's name is Sam's to see (a trusted person), and what the two assistants wrote; Kim's number is not.
-  assert.match(x.text('peers.md'), /\*\*Kim Lee\*\* · connected/)
-  assert.match(x.text('peers.md'), /What your Impulse may share with them · Free or busy only/)
+  assert.match(x.text('peers.md'), /\*\*Kim Lee\*\* — connected /)
+  assert.match(x.text('peers.md'), /What your Impulse may share: Free or busy only/)
   assert.match(x.text('peers.md'), /Kim Lee’s Impulse\*\*\n\nHi, this is the Impulse for Kim\./)
   const history = x.text('conversation-history.md')
-  const group = history.slice(history.indexOf('## Goa gang · WhatsApp'))
+  const group = history.slice(history.indexOf('## Goa gang'))
   assert.ok(group.includes('sam-in-the-group') && group.includes('impulse-in-the-group'), 'their own words in the group, and Impulse\'s')
   // And Kim's export has nothing of Sam's.
   const theirs = await exportOf(kim.u.id)
   for (const mine of ['Ryanair', 'Market recap', 'Goa trip', 'Travel card', 'Book a table', 'sam-in-the-group', sam.u.phone]) assert.ok(!theirs.all.includes(mine), `Kim's export has no "${mine}"`)
 })
 
-test('everything the old download held is in it, in words: account, rules, notes with where each came from, schedules, pages, vault names, accounts, orders, forgotten habits', opts, async () => {
+test('everything the old download held is in it: account, rules, notes with how each is known, schedules, pages, vault names, accounts, orders, forgotten habits', opts, async () => {
   const { sam } = await seed()
   const x = await exportOf(sam.u.id)
   const account = x.text('account.md')
-  for (const line of ['- **Name** · Sam Rao', `- **Phone number** · ${sam.u.phone}`, '- **Email** · ', '- **Impulse email address** · ', '- **Time zone** · Asia/Kolkata', '- **Language** · en', '- **Birthday** · 1990-04-14', '- **Help improve Impulse** · No', '- Signed up · Pune, Maharashtra, IN', '- **Blinkit** · Login · added', '- **Travel card** · Card · added', '2 people joined', '- **Age check** · birthday 1990-04-14, minimum age 18']) assert.ok(account.includes(line), `account.md has "${line}"`)
-  assert.match(account, /- \*\*Help improve Impulse\*\* · No\n {2}- [^\n]+ · turned off/, 'the consent and its history')
-  assert.match(account, /\n- Signed in [A-Z][a-z]{2} \d+, \d{4} at \d+:\d\d [AP]M\. How was not recorded then\. Expires [A-Z][a-z]{2} \d+, \d{4} at \d+:\d\d [AP]M\.\n/, 'a sign-in from before the way was kept, in plain sentences')
+  for (const line of ['- **Name:** Sam Rao', `- **Phone numbers:** ${sam.u.phone}`, '- **Email:** ', '- **Impulse email address:** ', '- **Timezone:** Asia/Kolkata', '- **Language:** en', '- **Birthday:** 1990-04-14', '- **Opted out of training data:** Yes', '- Signed up — Pune, Maharashtra, IN', '- **Blinkit** — Login · added', '- **Travel card** — Card · added', '- active · 2 joined · created', '- **Age check:** birthday 1990-04-14 (minimum age 18)']) assert.ok(account.includes(line), `account.md has "${line}"`)
+  assert.match(account, /- \*\*Training data opt-out:\*\* Yes\n {2}- [^\n]+: opted out/, 'the consent and its history')
+  assert.match(account, /\n- Phone code — signed in [^\n]+ · expires /, 'a sign-in by code, as Instinct lists a session')
+  assert.match(account, /\n- Signed in with a phone code — [^\n]+ · IP 203\.0\.113\.9 · Pune, IN · Mozilla\/5\.0 \(iPhone/, 'a sign-in from the record kept of it')
   assert.ok(!/Invites left/.test(account), 'no count of invites left: an invite link has no limit')
   const memo = x.text('what-impulse-knows/memory.md')
-  assert.match(memo, /## Priya \(wife\)\n\n\*Person\* · \[\[priya-wife\]\]\n\n- Allergic to peanuts \*\(you said so · you or Impulse in chat\)\*\n- Works at Infosys and knows Rahul Mehta \*\(inferred · you or Impulse in chat\)\*\n\nMentions \[\[rahul-mehta\]\]\n\nLast updated /, 'one entry for Priya, whatever case or "(wife)" a note used, with its basis and a link')
-  for (const part of ['# House rules', '- Never book Ryanair', '# Preferences', '**Flights** · Prefers aisle seats', '# How Impulse gets around websites', 'Log in with the OTP', '# Habits you asked Impulse to forget', 'Goes to the gym on Mondays', '# Observations', 'Flight 6E 204 on 12 Dec *(noticed in your Google account', 'Dated things Impulse noticed in the mail and calendar of your connected accounts.', '# How you deal with Impulse', '**Payments** · Checks the total before any payment *(inferred']) assert.ok(memo.includes(part), `memory.md has "${part}"`)
-  assert.ok(memo.indexOf('# Observations') > memo.indexOf('# Habits you asked'), 'observations last')
+  assert.match(memo, /## Priya \(wife\)\n\n- Allergic to peanuts \(in your words\)\n- Works at Infosys and knows Rahul Mehta \(inferred\) \(see \[\[rahul-mehta\]\]\)\n\nLast updated /, 'one entry for Priya, whatever case or "(wife)" a note used, with its basis and a link')
+  for (const part of ['## House rules\n\n- Never book Ryanair', '## Preferences\n\n- Flights: Prefers aisle seats', '## How Impulse gets around websites\n\n- Swiggy.com: Log in with the OTP', '## Habits you asked Impulse to forget\n\n- Goes to the gym on Mondays (forgotten ', '## Observations\n\n- Flight 6E 204 on 12 Dec (noticed in your Google account, ', '## How you deal with Impulse\n\n- Payments: Checks the total before any payment (inferred)']) assert.ok(memo.includes(part), `memory.md has "${part}"`)
+  assert.equal(memo.match(/^# /gm)?.length, 1, 'one title, and every entry under it')
   const projects = memo.slice(memo.indexOf('## Projects'), memo.indexOf('---', memo.indexOf('## Projects')))
   assert.ok(projects.includes('Renewing the home insurance'), projects)
   assert.ok(!projects.includes('[[home]]'), 'a common word in the text is no link to the "home" entry')
   assert.ok(!projects.includes('[[rahul-mehta]]'), 'a first name alone is not the whole name')
-  assert.ok(!/Mentions \[\[(home|projects)\]\]/.test(memo), 'links go only to people')
-  assert.match(x.text('what-impulse-knows/about-you.md'), /Sam runs a bakery in Pune, in their words\./)
+  assert.ok(!/\[\[(home|projects)\]\]/.test(memo), 'links go only to people')
+  assert.match(x.text('what-impulse-knows/about-you.md'), /## Your life\n\nSam runs a bakery in Pune, in their words\.\n\n## What trusted people can ask for\n\n- Kim Lee: Free or busy only\n/)
   assert.ok(!memo.includes('Sam runs a bakery'), 'the profile is about-you.md, not a note in memory.md')
-  assert.match(x.text('what-impulse-knows/timeline/2026-11.md'), /## Friday, Nov 20, 2026\n\n- 10:00 \(WhatsApp\) Booked a table for two\./)
+  assert.match(x.text('what-impulse-knows/timeline/2026-11.md'), /^# Impulse's timeline: November 2026\n\nThe summaries Impulse wrote of your days, newest first\.\n\n## Friday, Nov 20, 2026\n\n- 10:00 \(WhatsApp\) Booked a table for two\.\n$/)
   const tasks = x.text('tasks.md')
-  assert.match(tasks, /## Book a table\n\n\*Done · started [^*]+\*\n\n\*\*What was asked\*\*\n\nA table for two at 8\n\n\*\*Progress\*\*\n\n- Called the restaurant\n- You added this · make it 8\.30\n\n\*\*Result\*\*\n\nBooked for 8\.30/)
+  assert.match(tasks, /## Book a table\n\nA table for two at 8\n\nCalled the restaurant\n\nYou added this\. Make it 8\.30\n\nBooked for 8\.30\n\n---/)
   assert.ok(!tasks.includes('[paused'), "the app's own lines are left out")
-  assert.match(tasks, /## Market recap\n\n\*Routine · Running · [^*]+\*\n\nEvery weekday at 19:15\./)
-  assert.match(tasks, /## Call mum\n\n\*Reminder · Stopped or done · /, 'a stopped one too')
-  assert.match(x.text('files/index.md'), /\*\*\[Goa trip\]\(<Goa trip\/index\.html>\)\*\* · private · created [^·]+· updated [^·]+· http[^\n]+\/p\/pg-trip\n {2}- Three days in Goa/)
+  assert.match(tasks, /## Every Monday, Tuesday, Wednesday, Thursday and Friday at 7:15 PM\n\nSend a market recap\n\n---/)
+  assert.match(tasks, /## Once on Dec 6, 2026 at 6 PM\n\n\*Deleted\*\n\nRemind them to call mum\n\n---/, 'a stopped one too')
+  assert.match(x.text('files/index.md'), /^# Your Files\n\n- \*\*\[Goa trip\]\(<Goa trip\/index\.html>\)\*\* — private · published · created [^·]+· updated [^·]+· http[^\n]+\/p\/pg-trip\n {2}- Three days in Goa\n/)
   assert.match(x.text('files/Goa trip/index.html'), /Three days in Goa\./)
   assert.deepEqual(JSON.parse(x.text('files/Goa trip/entered.json')), { 'e-1': { what: 'Boat', amount: 40 } })
-  assert.match(x.text('connections/accounts.md'), /\*\*GitHub\*\* · samrao · working/, 'each connector by the name Settings gives it')
-  assert.doesNotMatch(x.text('connections/accounts.md'), /last read/, 'no time it was last read: Impulse reads nothing of the past')
+  const accounts = x.text('connections/accounts.md')
+  assert.match(accounts, /- \*\*GitHub\*\* — samrao · connected · connected /, 'each connector by the name Settings gives it')
+  assert.match(accounts, /- \*\*Gmail\*\* — sam@gmail\.com · connected · connected [^\n]+\n {2}- Permissions: https:\/\/www\.googleapis\.com\/auth\/gmail\.readonly\n- \*\*Google Calendar\*\* — sam@gmail\.com/, 'a line for each part of the Google account, as Instinct lists them')
+  assert.doesNotMatch(accounts, /last read/, 'no time it was last read: Impulse reads nothing of the past')
   assert.doesNotMatch(x.text('README.md'), /read in your connected accounts/)
-  assert.match(x.text('connections/accounts.md'), /\*\*Google Workspace\*\* · sam@gmail\.com · working · connected [^\n]+\n {2}- Impulse may use Gmail and Calendar\./)
   assert.match(x.text('orders.md'), /## Masala wafers\n\n\*Placed · ordered [^·]+· from QuickMart · total ₹55 · placed by Impulse\*/)
   const activity = x.text('activity.md')
-  assert.match(activity, /- \*\*Nov 26, 2026 at 10:39 AM\*\* \(ended Nov 26, 2026 at 10:42 AM\) · Order wafers/)
-  assert.match(activity, /## 2026-11\n\n- \*\*Browser sessions\*\* · 1 session \(1 day active\)\n- \*\*Browser time\*\* · 3 minutes \(1 day active\)\n- \*\*Calls\*\* · 1 call \(1 day active\)\n- \*\*Call time\*\* · 3 minutes \(1 day active\)\n- \*\*Messages on iMessage\*\* · 1 message \(1 day active\)\n- \*\*Messages on WhatsApp\*\* · 3 messages \(2 days active\)/)
+  assert.match(activity, /^# Browser sessions\n\n- \*\*Nov 26, 2026 at 10:39 AM\*\* \(ended Nov 26, 2026 at 10:42 AM\): Order wafers\n/)
+  assert.match(activity, /## 2026-11\n\n- \*\*Cloud browser sessions:\*\* 1 session \(1 day active\)\n- \*\*Cloud browser time:\*\* 180 seconds \(1 day active\)\n- \*\*Calls:\*\* 1 call \(1 day active\)\n- \*\*Call time:\*\* 180 seconds \(1 day active\)\n- \*\*Text messages:\*\* 1 message \(1 day active\)\n- \*\*Messages on WhatsApp:\*\* 3 messages \(2 days active\)\n/)
 })
 
 test('what someone wrote cannot change the structure of a file, and CSV cells never run as formulas', opts, async () => {
@@ -196,9 +200,9 @@ test('what someone wrote cannot change the structure of a file, and CSV cells ne
   const history = x.text('conversation-history.md')
   assert.ok(history.includes('\\# Not a heading\n\\---\n\\<script\\>alert(1)\\</script\\>\n=SUM(A1)'), 'a heading, a rule and HTML are escaped')
   assert.ok(!/^# Not a heading/m.test(history) && !/^---\n<script>/m.test(history))
-  assert.match(history, /\*\*Nov 20, 2026, 3:30 PM\*\* · \*\*Call\*\* · Phone\n\n\*Impulse called \+912222333444 for you, for 3 minutes\.\*\n\nBook a table for two\n\n\*\*What was said\*\*\n\nThey have a table at 8 for two\./, 'a call, with what was said on it, in its place')
-  assert.equal(x.text('connections/gmail-index.csv'), 'date,subject,account\r\n2026-12-02T08:00:00.000Z,"Plain, with a comma",sam@gmail.com\r\n2026-12-01T08:00:00.000Z,"\'=HYPERLINK(""http://evil""), ""quoted""",sam@gmail.com\r\n')
-  assert.equal(x.text('connections/calendar-index.csv'), "start,end,all_day,title,status\r\n2026-12-10T00:00:00.000Z,2026-12-11T00:00:00.000Z,yes,'+cmd|calc,confirmed\r\n2026-12-12T09:00:00.000Z,2026-12-12T10:00:00.000Z,no,'@mention -minus,tentative\r\n")
+  assert.match(history, /---\n\*\*Nov 20, 2026, 3:30 PM\*\* · \*\*Impulse\*\*\n\n\*Call: Impulse called \+912222333444 for you by phone, for 3 minutes\.\*\n\nBook a table for two\n\n> Transcript: They have a table at 8 for two\.\n/, 'a call, with what was said on it, in its place')
+  assert.equal(x.text('connections/gmail-index.csv'), 'date,subject,account\n2026-12-01T08:00:00Z,"\'=HYPERLINK(""http://evil""), ""quoted""",sam@gmail.com\n2026-12-02T08:00:00Z,"Plain, with a comma",sam@gmail.com\n')
+  assert.equal(x.text('connections/calendar-index.csv'), "start,end,all_day,title,status\n2026-12-10T00:00:00Z,2026-12-11T00:00:00Z,yes,'+cmd|calc,confirmed\n2026-12-12T09:00:00Z,2026-12-12T10:00:00Z,no,'@mention -minus,tentative\n")
   const { csvCell } = await import('../src/export/md.ts')
   assert.deepEqual(['-1+2', '@x', '\tx', 'ok', 'a\nb'].map(csvCell), ["'-1+2", "'@x", "'\tx", 'ok', '"a\nb"'])
 })
@@ -231,7 +235,7 @@ test('a person with nothing yet gets every file, each saying so, and a README th
   const x = await exportOf(sam.u.id)
   for (const f of LAYOUT.filter((f) => !f.includes('timeline') && !f.includes('Goa'))) assert.ok(x.files.has(f), f)
   assert.match(x.text('README.md'), /Your timeline starts once Impulse has written a summary of a day with you\./)
-  assert.equal(x.text('what-impulse-knows/about-you.md'), '# What Impulse knows about you\n\nImpulse has not written a profile of you yet. It writes one after you have used it for a day or so.\n')
+  assert.equal(x.text('what-impulse-knows/about-you.md'), '# What Impulse knows about you\n\n## Your life\n\nImpulse has not written a profile of you yet. It writes one after you have used it for a day or so.\n\n## What trusted people can ask for\n\nNo trusted people are connected yet.\n')
   assert.match(x.text('conversation-history.md'), /No messages yet\./)
 })
 
@@ -394,4 +398,41 @@ test('the old one-file JSON download is gone, and the page hears of a change to 
   const sam = await person()
   assert.equal((await api('/api/me/export', { cookie: sam.cookie, body: {} })).status, 404)
   assert.deepEqual(decode(`e|u|${sam.u.id}|`), { what: 'e', scope: 'u', id: sam.u.id })
+})
+
+
+
+// ---- The format, file by file --------------------------------------------------------------------------------
+
+/**
+ * Every text file of a seeded person's export, its shape held in tests/fixtures/export-shape/ (Instinct's layout,
+ * with Impulse's name). A change that drifts from the format fails here, line by line. UPDATE_SHAPES=1 writes
+ * the copies again after a change to the format that was meant.
+ */
+test('every file keeps the format: headings, labels, separators and line patterns, file by file', opts, async () => {
+  const { sam } = await seed()
+  // Notes written a millisecond apart would swap places from run to run: one time for all, so entries go by title.
+  await q(`UPDATE memory_notes SET updated_at = '2026-12-05T10:00:00Z' WHERE user_id = $1`, [sam.u.id])
+  const x = await exportOf(sam.u.id)
+  const { mkdir, readFile } = await import('node:fs/promises')
+  const { dirname } = await import('node:path')
+  const dir = new URL('./fixtures/export-shape/', import.meta.url).pathname
+  const mask = { [sam.u.phone]: '<phone>', [sam.u.email!]: '<email>', [sam.u.agentEmail!]: '<impulse-email>' }
+  const texts = [...x.files.keys()].filter((k) => /\.(md|csv|txt|json)$/.test(k)).sort()
+  assert.deepEqual(texts.map((k) => shape(k)), [
+    'README.md', 'account.md', 'activity.md', 'connections/accounts.md', 'connections/calendar-index.csv', 'connections/gmail-index.csv',
+    'conversation-history.md', 'conversations/attachments/2026-12/audio-<id>.transcript.txt', 'files/Goa trip/entered.json', 'files/index.md',
+    'orders.md', 'peers.md', 'tasks.md', 'what-impulse-knows/about-you.md', 'what-impulse-knows/memory.md',
+    'what-impulse-knows/timeline/2026-11.md', 'what-impulse-knows/timeline/2026-12.md',
+  ])
+  for (const k of texts) {
+    const got = shape(x.text(k), mask)
+    const file = dir + shape(k).replace(/[<>]/g, '_') + '.shape'
+    if (process.env.UPDATE_SHAPES === '1') {
+      await mkdir(dirname(file), { recursive: true })
+      await writeFile(file, got)
+      continue
+    }
+    assert.equal(got, await readFile(file, 'utf8'), `${k} keeps its format`)
+  }
 })

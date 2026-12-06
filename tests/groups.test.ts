@@ -212,7 +212,7 @@ test('a group sets a time for itself: it comes as a turn in that group with what
   const { listSchedules } = await import('../src/schedule/list.ts')
   assert.deepEqual(await listSchedules((await users.byId(u.id))!), [])
   const { exportOf } = await import('./helpers/export.ts')
-  assert.match((await exportOf(u.id)).text('tasks.md'), /## Ticket sale\n\n\*Group chat time · Running/, 'only in their export')
+  assert.match((await exportOf(u.id)).text('tasks.md'), /## Once on Jan 4, 2030 at [^\n]+\n\nTickets are on sale now\./, 'only in their export')
   await orm().delete(t.jobs)
   await events.take(u.id)
   await fireSchedules(new Date('2030-01-04T05:00:00Z'))
