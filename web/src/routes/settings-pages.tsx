@@ -208,7 +208,7 @@ export function PrivacyPage() {
   return (
     <SettingsPage title="Data and privacy">
       <Card className="divide-y divide-line/70">
-        <LinkRow to="/settings/export" state={{ fromSettings: true }} icon={<Download />} title="Download my data" detail="A zip of everything Impulse keeps for you" />
+        <LinkRow to="/settings/export" state={{ fromSettings: true }} icon={<Download />} title="Download my data" detail="A copy of all your data" />
         <DeleteImportedRow />
         <Row title="Help improve Impulse" detail="Impulse learns from tasks that went wrong to get better for everyone. Names, numbers and anything personal are removed first, and what is kept is deleted after 90 days. Turning this off applies from now on.">
           <Switch checked={me.data.user.trainingOptIn} onCheckedChange={(v) => void change({ trainingOptIn: v })} aria-label="Help improve Impulse" />
