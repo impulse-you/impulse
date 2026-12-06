@@ -26,6 +26,7 @@ import { createLink } from './links.ts'
 import { mediaUrl } from '../storage/media.ts'
 import { randomUUID } from 'node:crypto'
 import { recallTool } from '../memory/recall.ts'
+import { inventory } from '../memory/inventory.ts'
 import { AHEAD, aheadTool, bindAhead } from './ahead.ts'
 
 export interface TurnState {
@@ -390,6 +391,12 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       },
     },
     recallTool(user.id),
+    {
+      name: 'what_i_know',
+      description: 'Everything you hold about the person, in groups: what they told you, what came from each connected account (with counts), what you inferred or have not confirmed, what you do not hold, what trusted people\'s Impulses can get, and where they manage it. Call it whenever they ask what you know about them. full: true when they ask for every detail.',
+      input_schema: { type: 'object', properties: { full: { type: 'boolean' } }, additionalProperties: false },
+      run: (i) => inventory(user, { full: i.full === true }),
+    },
     // A yes in advance to buy something later, recorded the way a purchase's yes is (ahead.ts).
     aheadTool(user, { origin: state.origin, channel: state.channel ?? null, ...(state.userScheduled ? { userScheduled: true } : {}), sent: () => { state.sent++ } }),
     {
