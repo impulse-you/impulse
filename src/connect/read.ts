@@ -202,12 +202,15 @@ export async function readJob(job: Job) {
 /** The most words of the summary of what was read, shown in every reply's context. */
 export const SUMMARY_CHARS = 600
 
-/** Once an account is read: its habits learned and offers planned from it, and a short summary for the agent. */
+/** Once an account is read: its habits learned and offers planned from it, a short summary, and the profile. */
 export async function learnFromRead(userId: string) {
   const { learnPatterns, anticipate } = await import('../memory/patterns.ts')
   await learnPatterns(userId)
   await anticipate(userId)
   await summarise(userId)
+  // The first read writes the first profile at once; a later one changed what it is written from, so it is due.
+  const { profileChanged } = await import('../memory/profile.ts')
+  await profileChanged(userId)
 }
 
 /**

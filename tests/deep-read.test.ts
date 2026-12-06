@@ -78,6 +78,7 @@ function model(over: Record<string, unknown> = {}) {
     if (/study what a person actually did/.test(system)) return { patterns: [] }
     if (/planning helpful offers/.test(system)) return { offers: [] }
     if (/recent email and calendar/.test(system)) return { observations: [], highlight: '' }
+    if (/the profile a personal assistant keeps/.test(system)) return pick('profile', { profile: 'Close to Anjali (from their sent mail).' })
     throw new Error(`no answer for ${system.slice(0, 80)}`)
   }
   return new ScriptedModel([], Array.from({ length: 400 }, () => answer)).install()

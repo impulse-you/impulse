@@ -62,6 +62,7 @@ export function thresholds() {
     poolWaitS: n('IMPULSE_ALERT_POOL_WAIT_S', 10),
     /** Days the first-reads pass would take to bring every Google account up to the current version of each step. */
     readsDays: n('IMPULSE_ALERT_READS_DAYS', 7),
+    dayHours: n('IMPULSE_ALERT_DAY_HOURS', 6),
     /** The database's size, and its largest table's, in MB: warned at 70% and 90%, as a ceiling. */
     dbMb: n('IMPULSE_ALERT_DB_MB', 10_240),
     tableMb: n('IMPULSE_ALERT_TABLE_MB', 2_048),
@@ -169,6 +170,17 @@ export const gauges: Gauge[] = [
       const behind = await readsBehind()
       const perDay = readsBatch() * (86400_000 / READS_PASS_MS)
       return { used: Math.round((behind / perDay) * 10) / 10, limit: thresholds().readsDays, unit: 'days to read every account behind', raise: 'Raise IMPULSE_READS_BATCH (accounts the first-reads pass takes a minute), within Gmail\'s per-project quota, and look for google_read errors in the log.', note: `${behind} account(s) behind` }
+    },
+  },
+  {
+    // The nightly day pass (memory/day.ts): everyone whose 03:00 has come waits for it, a batch a minute. What alerts
+    // is how long it would take at that pace to reach everyone already due, since a day is kept for the morning.
+    name: 'Nightly day pass',
+    async read() {
+      const { daysBehind, dayBatch, DAY_PASS_MS } = await import('./memory/day.ts')
+      const behind = await daysBehind()
+      const perHour = dayBatch() * (3600_000 / DAY_PASS_MS)
+      return { used: Math.round((behind / perHour) * 10) / 10, limit: thresholds().dayHours, unit: 'hours to reach everyone due', raise: 'Raise IMPULSE_DAY_BATCH (people the day pass takes a minute), and look for day job errors in the log.', note: `${behind} person(s) due` }
     },
   },
   {
