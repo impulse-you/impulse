@@ -50,8 +50,14 @@ export const RECENT_WITHIN_DAYS = 30
 /** The really-active rule as SQL, over the users row aliased `u`, as of `now` (a timestamp expression). */
 export const reallyActiveSql = (u: string, now: string) =>
   `(${u}.last_user_msg_at > ${now}::timestamp - interval '${ACTIVE_WITHIN_DAYS} days' AND (${u}.active_at IS NULL OR ${u}.active_days >= ${ACTIVE_DAYS} OR ${u}.created_at > ${now}::timestamp - interval '30 days'))`
-/** Whether the person wrote within RECENT_WITHIN_DAYS, as SQL over the users row aliased `u`. */
-export const recentSql = (u: string, now: string) => `(${u}.last_user_msg_at > ${now}::timestamp - interval '${RECENT_WITHIN_DAYS} days')`
+/**
+ * Whether the person wrote within RECENT_WITHIN_DAYS, as SQL over the users row aliased `u`: false, never null, for
+ * someone who never wrote. Impulse's own background work (habits, check-ins, the evening look, the regular look) is
+ * for these people only, so a dormant account costs nothing; users.touch brings someone back the moment they write.
+ */
+export const recentSql = (u: string, now: string) => `coalesce(${u}.last_user_msg_at > ${now}::timestamp - interval '${RECENT_WITHIN_DAYS} days', false)`
+/** How far a pass moves someone who has not written this month: they are read again about once a week, for nothing. */
+const DORMANT_WAIT = `interval '7 days'`
 /** Whether this person is really active (see reallyActiveSql). One read by primary key. */
 export async function reallyActive(userId: string, now = new Date()): Promise<boolean> {
   return !!(await one(`SELECT 1 FROM users u WHERE u.id = $1 AND ${reallyActiveSql('u', '$2')}`, [userId, now]))
@@ -113,13 +119,19 @@ export const users = {
   /**
    * Notes when the person (or Impulse) last wrote. A person's message after a quiet week also puts their Google
    * accounts first in line for the background read (connect/observe.ts), in the same statement: someone dormant is
-   * not read at all, and someone quiet for a week may have just become really active again. The check is on the
-   * value before this message, so for everyone who wrote this week it is a constant false and touches nothing more.
+   * not read at all, and someone quiet for a week may have just become really active again. Someone who had not
+   * written this month is brought back at once in the habits, check-in and evening passes too, which had moved
+   * them a week at a time (recentSql), so nobody waits for Impulse to be itself again. The check is on the value
+   * before this message, so for everyone who wrote this week it is a constant false and touches nothing more.
    */
   async touch(id: string, who: 'user' | 'agent') {
     if (who === 'agent') return void (await orm().update(t.users).set({ lastAgentMsgAt: new Date() }).where(eq(t.users.id, id)))
     await q(`WITH was AS (SELECT last_user_msg_at AS at FROM users WHERE id = $1),
-        wrote AS (UPDATE users SET last_user_msg_at = $2 WHERE id = $1)
+        wrote AS (UPDATE users SET last_user_msg_at = $2,
+            next_habits_at = CASE WHEN ${recentSql('users', '$2')} THEN next_habits_at ELSE least(next_habits_at, $2) END,
+            next_initiative_at = CASE WHEN ${recentSql('users', '$2')} THEN next_initiative_at ELSE least(next_initiative_at, $2) END,
+            next_evening_at = CASE WHEN ${recentSql('users', '$2')} THEN next_evening_at ELSE least(next_evening_at, $2) END
+          WHERE id = $1)
       UPDATE connectors SET indexed_at = NULL WHERE user_id = $1 AND provider = 'google'
         AND (SELECT coalesce(at, '-infinity'::timestamp) FROM was) < $2::timestamp - interval '${ACTIVE_WITHIN_DAYS} days'`, [id, new Date()])
   },
@@ -1333,13 +1345,16 @@ async function claimPeople(claim: string, params: unknown[], o?: { kind: string;
  * tonight's look (evening_at, twelve hours) are the ones to look at. Anyone taken late (a backlog that ran past
  * their hour) is moved on with nothing done, as before: the evening note belongs to the evening.
  */
+// Served by users_next_evening. Someone who has not written this month is moved a week on with nothing queued.
 const EVENING = `due AS (
       SELECT u.id, ${ZONE} AS zone,
+        ${recentSql('u', '$1')} AS recent,
         extract(hour from ($1::timestamptz at time zone ${ZONE})) = 20
-          AND u.last_user_msg_at IS NOT NULL AND (u.evening_at IS NULL OR u.evening_at < $1::timestamp - interval '12 hours') AS take
+          AND ${recentSql('u', '$1')} AND (u.evening_at IS NULL OR u.evening_at < $1::timestamp - interval '12 hours') AS take
       FROM users u WHERE u.status = 'active' AND u.next_evening_at <= $1
       ORDER BY u.next_evening_at LIMIT $2 FOR UPDATE SKIP LOCKED),
-    taken AS (UPDATE users u SET evening_at = CASE WHEN d.take THEN $1 ELSE u.evening_at END, next_evening_at = ${nextLocal('$1', 'd.zone', 20)}
+    taken AS (UPDATE users u SET evening_at = CASE WHEN d.take THEN $1 ELSE u.evening_at END,
+        next_evening_at = CASE WHEN d.recent THEN ${nextLocal('$1', 'd.zone', 20)} ELSE ${nextLocal(`($1::timestamp + ${DORMANT_WAIT})`, 'd.zone', 20)} END
       FROM due d WHERE u.id = d.id RETURNING u.id, u.time_zone, d.take)`
 
 /** People whose evening it is and who have not had tonight's pass, taken and marked (see EVENING). */
@@ -1393,21 +1408,24 @@ export async function queueProfiles(now: Date, limit: number, leaseMs: number) {
  * on: those taken are marked considered and come round again a quiet spell later. Someone at night comes round
  * at their next 09:00, and someone who has spoken since comes round a quiet spell after they last did.
  */
+// Served by users_next_initiative. Someone who has not written this month is moved a week on with nothing queued.
 const QUIET = `due AS (
       SELECT u.id, ${ZONE} AS zone,
         extract(hour from ($2::timestamptz at time zone ${ZONE})) between 9 and 20 AS day,
+        ${recentSql('u', '$2')} AS recent,
         u.last_user_msg_at IS NOT NULL AND u.last_user_msg_at < $1 AND coalesce(u.last_agent_msg_at, u.last_user_msg_at) < $1
           AND (u.initiative_at IS NULL OR u.initiative_at < $1) AS quiet
       FROM users u WHERE u.status = 'active' AND u.next_initiative_at <= $2
       ORDER BY u.next_initiative_at LIMIT $3 FOR UPDATE SKIP LOCKED),
     taken AS (UPDATE users u SET
-        initiative_at = CASE WHEN d.day AND d.quiet THEN $2 ELSE u.initiative_at END,
+        initiative_at = CASE WHEN d.day AND d.quiet AND d.recent THEN $2 ELSE u.initiative_at END,
         next_initiative_at = CASE
+          WHEN NOT d.recent THEN $2::timestamp + ${DORMANT_WAIT}
           WHEN NOT d.day THEN ${nextLocal('$2', 'd.zone', 9)}
           WHEN d.quiet OR u.last_user_msg_at IS NULL THEN $2::timestamp + ($2::timestamp - $1::timestamp)
           ELSE greatest(u.last_user_msg_at, u.last_agent_msg_at, u.initiative_at) + ($2::timestamp - $1::timestamp)
         END
-      FROM due d WHERE u.id = d.id RETURNING u.id, u.time_zone, d.day AND d.quiet AS take)`
+      FROM due d WHERE u.id = d.id RETURNING u.id, u.time_zone, d.day AND d.quiet AND d.recent AS take)`
 
 /**
  * The next people to consider for an unprompted message (see QUIET), taken and marked so two copies never take
@@ -1424,11 +1442,12 @@ export async function queueQuiet(before: Date, now: Date, limit: number) {
 
 /**
  * The habits pass's claim: people whose next look has come, at most `limit`, each moved on by `everyMs` and
- * queued a `habits` job in the same statement.
+ * queued a `habits` job in the same statement. Someone who has not written this month is moved a week on and gets
+ * no job. Served by users_next_habits.
  */
 export async function queueHabits(now: Date, limit: number, everyMs: number) {
-  return claimPeople(`taken AS (UPDATE users u SET next_habits_at = $1::timestamp + $3 * interval '1 millisecond' WHERE u.id IN (
-      SELECT id FROM users WHERE status = 'active' AND next_habits_at <= $1
-      ORDER BY next_habits_at LIMIT $2 FOR UPDATE SKIP LOCKED)
-    RETURNING u.id, u.time_zone, true AS take)`, [now, limit, everyMs], { kind: 'habits', at: now, priority: BULK })
+  return claimPeople(`due AS (SELECT u.id, ${recentSql('u', '$1')} AS recent FROM users u WHERE u.status = 'active' AND u.next_habits_at <= $1
+      ORDER BY u.next_habits_at LIMIT $2 FOR UPDATE SKIP LOCKED),
+    taken AS (UPDATE users u SET next_habits_at = CASE WHEN d.recent THEN $1::timestamp + $3 * interval '1 millisecond' ELSE $1::timestamp + ${DORMANT_WAIT} END
+      FROM due d WHERE u.id = d.id RETURNING u.id, u.time_zone, d.recent AS take)`, [now, limit, everyMs], { kind: 'habits', at: now, priority: BULK })
 }
