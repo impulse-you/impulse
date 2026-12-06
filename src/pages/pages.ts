@@ -10,7 +10,7 @@ import { PNG } from 'pngjs'
 import { config } from '../config.ts'
 import { orm } from '../db/pool.ts'
 import { pages as table } from '../db/schema.ts'
-import { deleteObject, getObject, listKeys, putObject } from '../storage/r2.ts'
+import { deleteObject, getObject, headObject, listKeys, putObject } from '../storage/r2.ts'
 import { mediaSignature, mediaUrl } from '../storage/media.ts'
 import { appLink } from '../agent/outbox.ts'
 import { pageLink } from '../web/hosts.ts'
@@ -302,13 +302,32 @@ export function lightJpeg(data: Uint8Array, width = PICTURE_WIDTH): Uint8Array {
   return jpeg.encode(shrink(pixels, width), 82).data
 }
 
+/**
+ * The mark an image Impulse made from one of the person's photos carries (edit_image), so it is still known as
+ * their photo: a retouched picture of them is as private as the original.
+ */
+export const FROM_PHOTO = { from: 'photo' }
+
+/** Whether a stored file is the person's own photo: one they sent, a screenshot or file of theirs, or one changed from those. */
+const photoFrom = (key: string, meta: Record<string, string> | undefined) => !key.startsWith('images/') || meta?.from === FROM_PHOTO.from
+
+/** Whether a picture given to make_page or edit_page (a stored file id) is one of the person's own photos. */
+export async function isOwnPhoto(fileId: string): Promise<boolean> {
+  const key = fileId.replace(/^r2:/, '')
+  return !key.startsWith('images/') || photoFrom(key, (await headObject(key).catch(() => undefined))?.meta)
+}
+
+/** Whether a page's kept picture is one of the person's own photos (the name keepPicture gave it says so). */
+export const ownPhotoOn = (imageKey: string | null | undefined): boolean => !!imageKey && /-photo-[0-9a-f]{8}\.jpg$/.test(imageKey)
+
 async function keepPicture(userId: string, pageId: string, fileId: string): Promise<string> {
   const from = fileId.replace(/^r2:/, '')
   if (!PICTURE_FROM.some((p) => from.startsWith(`${p}/${userId}/`))) throw new Error(`${fileId} is not one of their pictures.`)
   const o = await getObject(from)
   if (!o) throw new Error(`${fileId} is no longer stored.`)
-  // "-made-" marks a picture Impulse drew, which the page says under it; a photo of theirs gets no such line.
-  const key = `pages/${pageId}-${from.startsWith('images/') ? 'made' : 'photo'}-${randomBytes(4).toString('hex')}.jpg`
+  // "-made-" marks a picture Impulse drew, which the page says under it; a photo of theirs gets no such line, and
+  // is kept off a public page without their yes (agent/tools.ts make_page).
+  const key = `pages/${pageId}-${photoFrom(from, o.meta) ? 'photo' : 'made'}-${randomBytes(4).toString('hex')}.jpg`
   await putObject(key, lightJpeg(o.data), 'image/jpeg')
   return key
 }
@@ -365,15 +384,15 @@ export type PageOptions = {
 }
 
 export const pages = {
-  async create(userId: string, title: string, html: string, o: PageOptions = {}): Promise<{ id: string; url: string }> {
+  async create(userId: string, title: string, html: string, o: PageOptions = {}): Promise<{ id: string; url: string; imageKey: string | null }> {
     const id = randomBytes(6).toString('base64url')
     const r2Key = `pages/${id}.html`
     const imageKey = o.image ? await keepPicture(userId, id, o.image) : null
     await putObject(r2Key, html, 'text/html; charset=utf-8')
     await orm().insert(table).values({ id, userId, title, isPublic: !!o.isPublic, r2Key, summary: o.summary?.trim() || null, imageKey, madeFor: o.madeFor?.trim() || null })
-    return { id, url: pageLink({ id, title }) }
+    return { id, url: pageLink({ id, title }), imageKey }
   },
-  async update(userId: string, id: string, f: { title?: string; html?: string; dataLocked?: boolean } & PageOptions): Promise<{ url: string }> {
+  async update(userId: string, id: string, f: { title?: string; html?: string; dataLocked?: boolean } & PageOptions): Promise<{ url: string; imageKey: string | null; title: string }> {
     const [page] = await orm().select().from(table).where(and(eq(table.id, id), eq(table.userId, userId)))
     if (!page) throw new Error(`no page ${id}`)
     // A guide is data drawn by its own renderer: HTML written over it would lose its prices, times and Book links.
@@ -395,7 +414,7 @@ export const pages = {
     if (imageKey && page.imageKey) await deleteObject(page.imageKey).catch(() => {})
     // Who may open it or change what is entered on it changed: its open streams hear at once.
     if (f.isPublic !== undefined || f.dataLocked !== undefined) pageChanged(id)
-    return { url: pageLink({ id, title: f.title ?? page.title }) }
+    return { url: pageLink({ id, title: f.title ?? page.title }), imageKey: imageKey ?? page.imageKey, title: f.title ?? page.title }
   },
   /**
    * Makes a hotel guide, or replaces one in place (same link) when `id` is given. The options are put in the

@@ -13,6 +13,7 @@ import { mainTools, type TurnState } from './tools.ts'
 import { GAVE_UP, sendToUser } from './outbox.ts'
 export { GAVE_UP }
 import { ON_ITS_OWN, type Origin } from './policy.ts'
+import { speaksFirst } from './discreet.ts'
 import { config } from '../config.ts'
 import { getObject } from '../storage/r2.ts'
 import { and, desc, eq, gte, inArray } from 'drizzle-orm'
@@ -307,10 +308,15 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   const channel = (lastMsg?.payload as { channel?: string } | undefined)?.channel ?? (grNow?.channel === 'app' ? 'app' : undefined)
   // The outcome of a task they started may go by email when no chat app reaches them (byEmail in outbox.ts);
   // that of one Impulse began by itself may not.
-  const results = evs.filter((e) => e.kind === 'task_done' || e.kind === 'task_failed').map((e) => String((e.payload as { taskId?: string }).taskId ?? ''))
-  const asked = (await Promise.all(results.map(async (id) => { const task = await tasks.byId(id).catch(() => undefined); return !!task && !String(task.instructions ?? '').includes(ON_ITS_OWN) }))).some(Boolean)
+  const work = await Promise.all(evs.filter((e) => e.kind === 'task_done' || e.kind === 'task_failed' || e.kind === 'task_waiting').map(async (e) => {
+    const task = await tasks.byId(String((e.payload as { taskId?: string }).taskId ?? '')).catch(() => undefined)
+    return { result: e.kind !== 'task_waiting', itself: !!task && String(task.instructions ?? '').includes(ON_ITS_OWN), known: !!task }
+  }))
+  const asked = work.some((w) => w.result && w.known && !w.itself)
+  // Whether this wake is Impulse speaking first, so what it says must be fit for a locked screen (discreet.ts).
+  const first = speaksFirst(evs, origin, userScheduled, work.length > 0 && work.every((w) => w.itself))
   const fired = evs.filter((e) => e.kind === 'timer').map((e) => String((e.payload as { scheduleId?: string }).scheduleId ?? '')).filter(Boolean)
-  const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel, links, ...(fired.length ? { fired } : {}), ...(asked ? { asked } : {}), ...(gr ? { groupRequest: { groupId: gr.groupId, askedAt: gr.askedAt, groupName: gr.groupName } } : {}) }
+  const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel, links, ...(first ? { speaksFirst: true, ...(origin === 'brief' ? { requested: true } : {}) } : {}), ...(fired.length ? { fired } : {}), ...(asked ? { asked } : {}), ...(gr ? { groupRequest: { groupId: gr.groupId, askedAt: gr.askedAt, groupName: gr.groupName } } : {}) }
   // What this wake has already done, so a second attempt never does it twice (an email sent, an event made).
   const did: string[] = []
   const QUIET = new Set([...NO_STEER, 'end_turn', 'react'])

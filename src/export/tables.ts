@@ -82,7 +82,7 @@ export async function memoryCsv(userId: string, notes: Note[], c: Clock): Promis
 // ---- things-impulse-did-for-you.csv and reminders-and-routines.csv ---------------------------------------------
 
 /** What a question asked them for, by its kind. */
-const QUESTION_WORDS: Record<string, string> = { confirm: 'A yes or no', purchase: 'Your yes to pay', email: 'Your yes to send an email', mail_cleanup: 'Your yes to clean up your mail' }
+const QUESTION_WORDS: Record<string, string> = { confirm: 'A yes or no', purchase: 'Your yes to pay', email: 'Your yes to send an email', mail_cleanup: 'Your yes to clean up your mail', share_file: 'Your yes to send a file to a contact', public_photo: 'Your yes to make a page with your photo public' }
 
 const TASK_ENDED: Record<string, string> = { running: 'Still under way', waiting_on_user: 'Waiting for you', done: 'Finished', cancelled: 'Stopped', failed: 'Could not be finished', interrupted: 'Cut short' }
 

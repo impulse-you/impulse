@@ -164,7 +164,8 @@ export async function fireDue(ids: string[], now = new Date()) {
       userId: s.userId,
       kind: 'timer',
       // When it was due, so a timer fired late is not presented as on time (schedule/late.ts).
-      payload: { scheduleId: s.id, kind: s.kind, title: s.title, instructions: (s.payload as { instructions?: string } | null)?.instructions, dueAt: s.nextRunAt!.toISOString() },
+      // `planned`: Impulse set it itself (one keyed to a booking or a habit), so what it says is its own words.
+      payload: { scheduleId: s.id, kind: s.kind, title: s.title, instructions: (s.payload as { instructions?: string } | null)?.instructions, dueAt: s.nextRunAt!.toISOString(), ...((s.payload as { key?: string } | null)?.key ? { planned: true } : {}) },
     })), c)
     // A group's set time belongs to the group: it comes as a turn in that chat, not as a word to the member it is
     // kept under. Queued in the same transaction, so a firing whose turn could not be queued is not moved on.
@@ -544,7 +545,7 @@ In reason, say in one line exactly what to do or raise, most pressing first.`
  */
 export const EVENING_RULE = `It is evening for the person a personal assistant works for. You decide whether it should send them one of its two light check-ins tonight. There are only these two.
 
-- night_before: tomorrow has something on it they would want to walk into prepared: an appointment, a booking, a flight or a train, a meeting with someone, something due. A short note: what it is and when, and the one thing you could take off their plate for it if there is one (a cab, directions, a document to have ready). Not for the routine things of every day or every week (a daily stand-up, the gym), not for something you already spoke about today, and not when tomorrow is empty.
+- night_before: tomorrow has something on it they would want to walk into prepared: an appointment, a booking, a flight or a train, a meeting with someone, something due. A short note: what it is and when, and the one thing you could take off their plate for it if there is one (a cab, directions, a document to have ready). Name it the way a lock screen can show it: anything medical, mental-health, legal, intimate or about money trouble is only "an appointment" or "a meeting" with its time, never what it is for. Not for the routine things of every day or every week (a daily stand-up, the gym), not for something you already spoke about today, and not when tomorrow is empty.
 - weekend: only when today is Thursday. One line asking about their weekend, with one concrete suggestion that fits what is known about them. Not if the weekend has already come up in the conversation this week, and not if they have something booked for it that you know of (then there is nothing to ask).
 
 If both fit, choose night_before. Say worth=false (kind none) otherwise. In reason, say in one line exactly what to say or raise.`
