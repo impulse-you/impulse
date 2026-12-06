@@ -225,3 +225,17 @@ test('the profile as it stands is handed back to be corrected, not kept: what th
   const input = (await profileInput(u))!
   assert.match(input, /The profile as it stands \(keep what still holds and change what the notes now say differently\. Drop any sentence the notes now rule out, or that rests only on something noticed that they have turned down\):\nTom is looking at flats/)
 })
+
+test('the profile pass falling behind shows on its capacity gauge, as passes to reach everyone due', opts, async () => {
+  const { gauges } = await import('../src/capacity.ts')
+  const gauge = gauges.find((g) => g.name === 'Profile rewrites')!
+  for (let i = 0; i < 3; i++) await users.update(await person(), { profileDueAt: new Date(Date.now() - 60_000) })
+  process.env.IMPULSE_PROFILE_BATCH = '1'
+  try {
+    const r = (await gauge.read({ since: new Date(), now: new Date() } as never))!
+    // Three people due at one a pass, a pass every five minutes: a quarter of an hour.
+    assert.deepEqual([r.used, r.limit, r.unit, r.note], [0.3, 6, 'hours to rewrite every profile due', '3 person(s) due'])
+  } finally {
+    delete process.env.IMPULSE_PROFILE_BATCH
+  }
+})
