@@ -2,7 +2,7 @@
 // remembers, schedules, makes pages and hands real work to tasks.
 import { OWN_PREFIXES } from '../storage/keys.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
-import { INVITE_OFFERED, progressOf } from './context.ts'
+import { INVITE_OFFERED, ONBOARDING, ONBOARDING_ASKED, isTimeNote, progressOf } from './context.ts'
 import { ACCENT_NAMES } from '../voice/accent.ts'
 import { chooseVoice, personaFor, voices } from '../voice/voices.ts'
 import { sendVoiceNote } from '../voice/notes.ts'
@@ -27,6 +27,7 @@ import { mediaUrl } from '../storage/media.ts'
 import { randomUUID } from 'node:crypto'
 import { recallTool } from '../memory/recall.ts'
 import { inventory } from '../memory/inventory.ts'
+import { markProfileDue } from '../memory/profile.ts'
 import { AHEAD, aheadTool, bindAhead } from './ahead.ts'
 
 export interface TurnState {
@@ -155,6 +156,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
             additionalProperties: false,
           },
           effect: { type: 'string', enum: ['confetti', 'loud'], description: 'iMessage effect, rarely, for real celebrations.' },
+          getting_to_know: { type: 'string', enum: Object.keys(ONBOARDING), description: 'Set when this message asks one of the Getting to know them questions, which are asked once ever.' },
         },
         required: ['text'],
         additionalProperties: false,
@@ -173,6 +175,8 @@ export function mainTools(user: User, state: TurnState): Tool[] {
           const from = str(i.reply_to) ?? (r.channel ? await messages.lastInboundProviderId(user.id, r.channel) : undefined)
           await loops.open(user.id, str(w.about)!, str(w.need)!, { replyTo: from ?? null, channel: r.channel ?? null })
         }
+        // Asked once ever, answered or not (agent/context.ts).
+        if (r.sent && typeof i.getting_to_know === 'string' && i.getting_to_know in ONBOARDING) await events.note(user.id, ONBOARDING_ASKED, { question: i.getting_to_know })
         return sentText(r)
       },
     },
@@ -373,6 +377,8 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       async run(i) {
         const { id, added } = await memory.keep(user.id, String(i.kind), String(i.text), str(i.subject), i.basis === 'inferred' ? 'inferred' : 'said')
         if (!added) return `Already remembered (id ${id}).`
+        // What they want done and where their time goes are what the profile leads with.
+        if (i.kind === 'goal' || isTimeNote({ kind: String(i.kind), subject: str(i.subject) })) await markProfileDue(user.id)
         // Memory stays useful when it stays small: past a point, tidy before adding more.
         const n = await memory.count(user.id, String(i.kind))
         return n > MEMORY_TIDY_AT
