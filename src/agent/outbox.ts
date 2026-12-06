@@ -56,6 +56,18 @@ async function unpromptedCounts(user: User, now: Date) {
   }
 }
 
+/**
+ * Why the send would hold back a message Impulse starts itself to this person now (their day's share used, or two
+ * still unanswered), or undefined. The check-in and evening looks ask it first, so neither wakes a reply turn, on
+ * the main model, whose message mayDeliver would only block at the end. The same rule as the send, from the same
+ * counts. Quiet hours and channel windows are left to the send: the looks run only in the person's day.
+ */
+export async function heldBack(user: User, now = new Date()): Promise<'daily_cap' | 'back_off' | undefined> {
+  const counts = await unpromptedCounts(user, now)
+  const verdict = mayDeliver({ origin: 'checkin', channel: 'app', now, timeZone: user.timeZone, lastUserMsgAt: user.lastUserMsgAt, unpromptedToday: counts.today, cap: dailyCap(prefsOf(user)), unansweredUnprompted: counts.unanswered, hasLink: false, userScheduled: true })
+  return !verdict.ok && (verdict.reason === 'daily_cap' || verdict.reason === 'back_off') ? verdict.reason : undefined
+}
+
 export interface SendResult {
   sent: boolean
   messageId?: string

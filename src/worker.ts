@@ -339,10 +339,16 @@ export const EVENING_BATCH = 5_000
  * is the main agent woken (and the send policy still caps how often it may speak first). True when it woke them.
  */
 export async function considerInitiative(userId: string, now: Date, check: Check = initiativeCheck): Promise<boolean> {
+  // A message the send would hold back is not worth deciding on, nor a reply turn to write it.
+  const held = await heldBackNow(userId, now)
+  if (held) {
+    await events.note(userId, 'initiative_check', { reason: `held back (${held})` }, now)
+    return false
+  }
   const verdict = await check(userId, now)
   // What they have chosen to hear decides, not the model: a kind they turned down is noted and not sent.
-  const held = verdict.worth && !mayRaise(verdict.kind, prefsOf(await users.byId(userId)))
-  if (verdict.worth && !held) {
+  const turnedDown = verdict.worth && !mayRaise(verdict.kind, prefsOf(await users.byId(userId)))
+  if (verdict.worth && !turnedDown) {
     await events.add(userId, 'initiative', { reason: verdict.reason, ...(verdict.kind ? { kind: verdict.kind } : {}) })
     return true
   }
@@ -354,8 +360,14 @@ export async function considerInitiative(userId: string, now: Date, check: Check
     await events.add(userId, 'initiative', { reason: people, kind: 'people' })
     return true
   }
-  await events.note(userId, 'initiative_check', { reason: verdict.reason, ...(held ? { held: verdict.kind } : {}) }, now)
+  await events.note(userId, 'initiative_check', { reason: verdict.reason, ...(turnedDown ? { held: verdict.kind } : {}) }, now)
   return false
+}
+
+/** Why a message Impulse starts would be held back for this person now (outbox.ts heldBack), or undefined. */
+async function heldBackNow(userId: string, now: Date) {
+  const u = await users.byId(userId)
+  return u ? (await import('./agent/outbox.ts')).heldBack(u, now) : undefined
 }
 
 /** Queues a check-in job for each person due one (see INITIATIVE_EVERY_MS). Returns how many it queued. */
@@ -410,6 +422,7 @@ export async function considerEvening(u: { id: string; timeZone: string }, now: 
   const prefs = prefsOf(await users.byId(u.id))
   // Nobody is asked to decide about check-ins they have turned off.
   if (!mayRaise('night_before', prefs) && !mayRaise('weekend', prefs)) return false
+  if (await heldBackNow(u.id, now)) return false
   const verdict = await check(u.id, now)
   const thursday = new Intl.DateTimeFormat('en-US', { timeZone: u.timeZone, weekday: 'long' }).format(now) === 'Thursday'
   const ok = verdict.worth && !!verdict.kind && mayRaise(verdict.kind, prefs) && (verdict.kind !== 'weekend' || thursday)

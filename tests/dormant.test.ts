@@ -6,6 +6,7 @@ import { after, afterEach, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
 import { queueEvening, queueHabits, queueQuiet, users } from '../src/db/repo.ts'
+import { considerInitiative } from '../src/worker.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
 beforeEach(async () => {
@@ -85,4 +86,22 @@ test('a dormant person who writes again is back at once in every pass', opts, as
   await q(`UPDATE users SET next_habits_at = $2 WHERE id = $1`, [recent, new Date(T.getTime() + 3 * 3600_000)])
   await users.touch(recent, 'user')
   assert.equal((await row(recent)).next_habits_at.getTime(), T.getTime() + 3 * 3600_000)
+})
+
+test('a check-in the send would hold back (two unanswered already) wakes nobody and asks no model', opts, async () => {
+  const id = await person(0)
+  const lastWrote = (await users.byId(id))!.lastUserMsgAt!
+  for (const m of [1, 2]) await q(`INSERT INTO messages (id, user_id, direction, channel, kind, body, meta, created_at) VALUES (gen_random_uuid(), $1, 'out', 'whatsapp', 'text', $2, '{"origin":"checkin"}', $3)`, [id, `Check-in ${m}`, new Date(lastWrote.getTime() + m * 60_000)])
+  let asked = 0
+  const check = async () => {
+    asked++
+    return { worth: true, reason: 'their flight is tomorrow', kind: 'night_before' as const }
+  }
+  assert.equal(await considerInitiative(id, T, check), false)
+  assert.equal(asked, 0, 'the check is not even made')
+  assert.deepEqual(await q(`SELECT 1 FROM events WHERE user_id = $1 AND kind = 'initiative'`, [id]), [], 'no turn is woken')
+  // Once they answer, it goes on as before.
+  await q(`UPDATE users SET last_user_msg_at = now() WHERE id = $1`, [id])
+  assert.equal(await considerInitiative(id, T, check), true)
+  assert.equal(asked, 1)
 })
