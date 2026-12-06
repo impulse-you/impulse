@@ -88,12 +88,15 @@ export async function inventory(user: User, o: { full?: boolean } = {}): Promise
     }
     const STEP: Record<string, string> = { mail: 'from a year of receipts, bookings and orders in their mail', sent: 'from who they write to and how', calendar: 'from their calendar', contacts: 'from their contacts', tasks: 'from their Google Tasks', drive: 'from the names of their Drive files' }
     const steps = [...bySteps].map(([s, k]) => `${plural(k, 'note')} ${STEP[s] ?? `from ${s}`}`)
-    out.push(`  ${name}: ${steps.length ? steps.join(', ') : 'no notes yet'}. Also held: ${plural(held!.mail, 'recent email', 'recent emails')} (sender, subject and date, kept 90 days) and ${plural(held!.events, 'calendar event')} (two weeks back to a month ahead).`)
+    out.push(`  ${name}: ${steps.length ? steps.join(', ') : 'no notes yet'}. Also held: ${plural(held!.mail, 'recent email', 'recent emails')} (sender, subject, date and at most the opening line, kept 90 days) and ${plural(held!.events, 'calendar event')} (two weeks back to a month ahead).`)
     if (o.full && mine.length) {
       const l = lines(mine.filter((n) => n.kind !== 'observation'), room)
       if (l.text) out.push(`${l.text}${l.left ? `\n   (and ${l.left} more)` : ''}`)
     }
   }
+  // What the regular look at their recent mail and calendar noticed (connect/observe.ts), kept without a source.
+  const watched = notes.filter((n) => n.kind === 'observation' && !n.source).length
+  if (watched) out.push(`  Things noticed in their recent mail and calendar since they connected: ${plural(watched, 'note')}.`)
   const [orders] = await q<{ n: number }>(`SELECT count(*)::int AS n FROM orders WHERE user_id = $1 AND source = 'mail'`, [user.id])
   if (orders!.n) out.push(`  Orders read from their mail, for "my usual": ${orders!.n}.`)
 
@@ -110,7 +113,7 @@ export async function inventory(user: User, o: { full?: boolean } = {}): Promise
     `4. What you do not hold:`,
     `   - Their vault (${plural(vault.length, 'item')}${vault.length ? `: ${vault.map((v) => `${v.label} (${v.section})`).join(', ')}` : ''}) is sealed. You can never read what is in it. A task fills it in on a site without you seeing it.`,
     `   - No card numbers, CVVs or bank codes are kept anywhere you can read. A bank's code is used once, when they give it.`,
-    `   - Nothing from apps or accounts they have not connected, and no email bodies or file contents are kept from those they have.`,
+    `   - Nothing from apps or accounts they have not connected, and no full email bodies or file contents are kept from those they have.`,
   ].join('\n'))
 
   // 5. What trusted people's Impulses can get.

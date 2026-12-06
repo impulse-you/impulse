@@ -13,6 +13,7 @@ import { closeDb, q } from '../src/db/pool.ts'
 import { agentTurn } from '../src/agent/turn.ts'
 import { buildContext, INVITE_OFFERED } from '../src/agent/context.ts'
 import { mainTools } from '../src/agent/tools.ts'
+import { MAIN_SYSTEM } from '../src/agent/prompts.ts'
 import type { Inbound } from '../src/gateway/types.ts'
 import { ScriptedModel, resultText, uninstall, type Call } from './helpers/model.ts'
 import '../src/routes.ts'
@@ -83,6 +84,8 @@ test('the invite link is offered once in the first week, and never again unasked
   assert.match(String(await tool.run({})), /https?:\/\/\S+\/invite\/[a-z0-9]+/)
   assert.deepEqual(await q(`SELECT kind, consumed_at IS NOT NULL AS consumed FROM events WHERE user_id = $1 AND kind = $2`, [u.id, INVITE_OFFERED]), [{ kind: INVITE_OFFERED, consumed: true }])
   assert.doesNotMatch(await buildContext(u, [ev as never]), /## Their invite link/)
+  // With the offer closed, the standing rule is never to raise it unasked.
+  assert.match(MAIN_SYSTEM, /Offer their invite link only when the context says the offer is still open, or when they ask for it \(then always give it\)\./)
   // Asked for again later, it is given again.
   const m = new ScriptedModel([{ calls: [{ name: 'get_invite_link' }] }, { calls: [say('Here it is.'), end] }])
   await handleInbound(text('send me my invite link again'), deps)
