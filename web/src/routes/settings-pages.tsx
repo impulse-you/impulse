@@ -24,7 +24,6 @@ import { DeleteImportedRow } from '@/components/delete-imported'
 import { DataExport } from '@/components/data-export'
 import { usageNote } from '@/lib/usage'
 import { setThemeChoice, useTheme, type ThemeChoice } from '@/lib/theme'
-import { VoiceSection } from '@/components/voice-picker'
 import { shownMoney } from '@/lib/money'
 
 /**
@@ -158,9 +157,6 @@ export function GeneralPage() {
           <Row title="Always asks first" detail="Spending without asking is not offered in your currency yet." />
         )}
       </Section>
-
-      {/* The voice and accent of Impulse's voice notes, with a sample of each voice (components/voice-picker.tsx). */}
-      <VoiceSection />
 
       <Section title="Appearance">
         <Row icon={theme === 'dark' ? <Moon /> : <Sun />} title="Theme" detail={choice === 'system' ? `Follows your phone, which is ${theme} now.` : `Always ${choice}, on this device.`} stack>
