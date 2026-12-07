@@ -174,14 +174,14 @@ test('a chat’s newest 24 messages have their link cards, photos and video post
 
 // ---- Light or dark ---------------------------------------------------------------------------------------------------
 
-function screen(t: TestContext, o: { dark?: boolean; store?: Storage; meta?: boolean } = {}) {
-  const phone: Record<string, boolean> = { '(prefers-color-scheme: dark)': !!o.dark }
+function screen(t: TestContext, o: { dark?: boolean; store?: Storage; meta?: boolean; agent?: string; installed?: boolean } = {}) {
+  const phone: Record<string, boolean> = { '(prefers-color-scheme: dark)': !!o.dark, '(display-mode: standalone)': !!o.installed }
   const mm = media(phone)
   const root = new El('html')
   const meta = o.meta === false ? null : { content: '' }
   const w = win({ matchMedia: mm })
   const local = o.store ?? storage()
-  t.after(put({ window: w, localStorage: local, document: { documentElement: root, querySelector: () => meta } }))
+  t.after(put({ window: w, localStorage: local, document: { documentElement: root, querySelector: () => meta }, navigator: { userAgent: o.agent ?? 'Mozilla/5.0 (Linux; Android 14) Chrome/131.0 Mobile Safari/537.36' } }))
   return { phone, mm, root, meta, w, local, change: () => mm('(prefers-color-scheme: dark)').dispatchEvent(new Event('change')) }
 }
 
@@ -270,4 +270,27 @@ test('a passkey is offered once per device, to someone with none, on a device th
   put({ localStorage: noStorage() })
   assert.equal(passkey.wasOffered(), true, 'a browser that keeps nothing would be asked every visit: not asked at all')
   assert.doesNotThrow(() => passkey.markOffered())
+})
+
+const SAMSUNG = 'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/31.0 Chrome/130.0 Mobile Safari/537.36'
+
+test('the app installed from Samsung Internet is always dark, since Samsung darkens a light page on its own', (t) => {
+  const s = screen(t, { agent: SAMSUNG, installed: true })
+  assert.equal(theme.samsungApp(), true)
+  assert.equal(theme.resolvedTheme(), 'dark', 'though Samsung says the phone is light')
+  assert.equal(theme.resolvedTheme('light'), 'dark', 'whatever was chosen before')
+  theme.startTheme()
+  assert.deepEqual([s.root.dataset.theme, s.meta!.content], ['dark', '#111214'])
+})
+
+test('Samsung Internet in a tab, and the app installed from Chrome, keep the usual choice', (t) => {
+  screen(t, { agent: SAMSUNG, installed: false })
+  assert.equal(theme.samsungApp(), false)
+  assert.equal(theme.resolvedTheme(), 'light')
+})
+
+test('the app installed from Chrome keeps the usual choice', (t) => {
+  screen(t, { installed: true })
+  assert.equal(theme.samsungApp(), false)
+  assert.equal(theme.resolvedTheme('light'), 'light')
 })

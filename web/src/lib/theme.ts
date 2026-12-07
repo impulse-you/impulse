@@ -21,8 +21,19 @@ export function themeChoice(): ThemeChoice {
   }
 }
 
+/**
+ * Whether this is the app installed from Samsung Internet. Its forced dark mode repaints a light page dark on its
+ * own, ignoring everything a page says, and tells the page the phone is light, so a light theme there comes out
+ * mangled. A page that is already dark leaves it little to change, so there the app is always dark (owner,
+ * 2026-12-07). index.html makes the same test before the first paint.
+ */
+export function samsungApp(): boolean {
+  return /SamsungBrowser\//.test(navigator.userAgent) && window.matchMedia('(display-mode: standalone)').matches
+}
+
 /** Light or dark, as the choice and the phone's setting make it now. */
 export function resolvedTheme(choice: ThemeChoice = themeChoice()): 'light' | 'dark' {
+  if (samsungApp()) return 'dark'
   return choice === 'system' ? (media().matches ? 'dark' : 'light') : choice
 }
 
