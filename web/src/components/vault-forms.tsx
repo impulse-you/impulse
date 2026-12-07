@@ -1,5 +1,5 @@
-// The forms that put things in the vault: a login, a card (no CVV: that is asked at each purchase), personal
-// details, a traveller's profile, health insurance. Used on the Vault page and on the secure links the agent sends.
+// The forms that put things in the vault: a login, a card, an address, a phone number, the details of someone the
+// person books for, a traveller's profile, health insurance. Used on the Vault page and on the secure links the agent sends.
 //
 // Each form shows only what most people fill in. Anything else (an authenticator, the websites a login is for,
 // an address, a passport) waits behind an "Add" row, as Instinct's vault does: the owner found the long forms
@@ -11,7 +11,10 @@ import { DateInput, Input, Select } from '@/components/ui/input'
 import { ErrorText, Spinner } from '@/components/ui/misc'
 import { reason } from '@/components/ui/toast'
 
-export type Kind = 'login' | 'card' | 'personal' | 'travel' | 'insurance'
+/** What a form adds. An address and a phone number are personal info, one item each; `personal` is someone else's details. */
+export type Kind = 'login' | 'card' | 'personal' | 'address' | 'phone' | 'travel' | 'insurance'
+/** The vault section each kind is saved in. */
+export const SECTION_OF: Record<Kind, 'login' | 'card' | 'personal' | 'travel' | 'insurance'> = { login: 'login', card: 'card', personal: 'personal', address: 'personal', phone: 'personal', travel: 'travel', insurance: 'insurance' }
 export interface Saved {
   label: string
   sites: string[]
@@ -22,7 +25,9 @@ export interface Saved {
 const NEEDED: Record<Kind, string[]> = {
   login: ['label', 'password'],
   card: ['number', 'exp_month', 'exp_year'],
-  personal: ['label'],
+  personal: ['label', 'name'],
+  address: ['label', 'address_line1'],
+  phone: ['label', 'phone'],
   travel: ['label'],
   insurance: ['label', 'provider'],
 }
@@ -84,6 +89,18 @@ export function VaultForm({ kind, site, who, onSave, onCancel, submitLabel = 'Sa
     },
   })
   const ready = NEEDED[kind].every((k) => (f[k] ?? '').trim() !== '')
+  const addressFields = (
+    <>
+      <Field label="Address"><Input autoComplete="address-line1" {...bind('address_line1')} /></Field>
+      <Input autoComplete="address-line2" {...bind('address_line2')} placeholder="Apartment, landmark (optional)" aria-label="Address, second line (optional)" />
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="City"><Input autoComplete="address-level2" {...bind('city')} /></Field>
+        <Field label="Postal code"><Input autoComplete="postal-code" {...bind('postal_code')} /></Field>
+        <Field label="State or region"><Input autoComplete="address-level1" {...bind('state')} /></Field>
+        <Field label="Country"><Input autoComplete="country-name" {...bind('country')} /></Field>
+      </div>
+    </>
+  )
   const submit = async () => {
     if (busy || !ready) return
     setBusy(true)
@@ -180,23 +197,27 @@ export function VaultForm({ kind, site, who, onSave, onCancel, submitLabel = 'Sa
           <Field label="Member ID" secret><Input {...bind('member_id')} autoComplete="off" /></Field>
           <Field label="Group number" secret><Input {...bind('group_number')} autoComplete="off" /></Field>
         </>
-      ) : (
+      ) : kind === 'address' ? (
         <>
-          <Field label="Name"><Input {...bind('label')} placeholder='e.g. "Home", "Work"' /></Field>
-          <Field label="Full name"><Input autoComplete="name" {...bind('name')} /></Field>
-          <Field label="Phone"><Input type="tel" autoComplete="tel" {...bind('phone')} /></Field>
-          <Extra label="Address" {...extra('address', ['address_line1', 'address_line2', 'city', 'state', 'postal_code', 'country'])}>
-            <Field label="Address"><Input autoComplete="address-line1" {...bind('address_line1')} /></Field>
-            <Input autoComplete="address-line2" {...bind('address_line2')} placeholder="Apartment, landmark (optional)" aria-label="Address, second line (optional)" />
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="City"><Input autoComplete="address-level2" {...bind('city')} /></Field>
-              <Field label="Postal code"><Input autoComplete="postal-code" {...bind('postal_code')} /></Field>
-              <Field label="State or region"><Input autoComplete="address-level1" {...bind('state')} /></Field>
-              <Field label="Country"><Input autoComplete="country-name" {...bind('country')} /></Field>
-            </div>
+          <Field label="Name"><Input {...bind('label')} placeholder='e.g. "Home", "Office"' /></Field>
+          {addressFields}
+        </>
+      ) : kind === 'phone' ? (
+        <>
+          <Field label="Name"><Input {...bind('label')} placeholder='e.g. "Work mobile"' /></Field>
+          <Field label="Phone number"><Input type="tel" autoComplete="tel" {...bind('phone')} /></Field>
+        </>
+      ) : (
+        // Someone else the person books for. Their own name and date of birth come from their account.
+        <>
+          <Field label="Who it is"><Input {...bind('label')} placeholder='e.g. "Mum"' /></Field>
+          <Field label="Full name"><Input autoComplete="off" {...bind('name')} /></Field>
+          <Field label="Date of birth"><DateInput autoComplete="off" {...bind('date_of_birth')} /></Field>
+          <Extra label="Phone number" {...extra('phone', ['phone'])}>
+            <Input type="tel" autoComplete="off" {...bind('phone')} aria-label="Phone number" />
           </Extra>
-          <Extra label="Date of birth" {...extra('dob', ['date_of_birth'])}>
-            <DateInput autoComplete="bday" {...bind('date_of_birth')} aria-label="Date of birth" />
+          <Extra label="Address" {...extra('address', ['address_line1', 'address_line2', 'city', 'state', 'postal_code', 'country'])}>
+            {addressFields}
           </Extra>
         </>
       )}
