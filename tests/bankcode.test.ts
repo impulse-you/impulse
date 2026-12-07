@@ -96,6 +96,23 @@ test('the bank’s code is asked for in chat, within the page’s time, and the 
   await assert.rejects(fresh.tools.ask_bank_code!.run({}), /only after place_order/)
 })
 
+test('when the bank asks for an approval in its app, they are told in chat and the task watches the page move on', opts, async () => {
+  const { user, task, tools, state } = await paid()
+  // The bank's page waits for a tap in its app, then moves on by itself.
+  await page.setContent(`<title>Bank</title><p>Approve this payment of ₹55 in your bank app</p><script>setTimeout(() => { document.title = 'DONE'; document.body.innerHTML = '<h1>Order placed</h1>' }, 1500)</script>`)
+  const out = String(await tools.wait_for_bank_app!.run({ minutes: 1 }))
+  assert.equal(wa.transcript(PHONE).at(-1), "Your bank is asking you to approve ₹55 at QuickMart in its app. I'll carry on as soon as you do.")
+  assert.match(out, /Order placed/)
+  assert.equal(state.stop, false, 'the task carries on by itself, nobody has to reply')
+  // A page that never moves on is left to check_orders, never to a second press of pay.
+  await page.setContent(`<title>Bank</title><p>Approve this payment of ₹55 in your bank app</p>`)
+  assert.match(String(await tools.wait_for_bank_app!.run({ minutes: 0.05 })), /has not moved on[\s\S]*Never press pay again[\s\S]*check_orders/)
+  // Before anything was paid there is no bank approval to wait for.
+  const fresh = await toolsFor(user, await tasks.create(user.id, 'Another', null, 'whatsapp', 'x'))
+  await assert.rejects(fresh.tools.wait_for_bank_app!.run({}), /only after place_order/)
+  void task
+})
+
 test('the code they send is typed once, and the model never sees it', opts, async () => {
   const { user, task, tools } = await paid()
   await tools.ask_bank_code!.run({ minutes: 5 })

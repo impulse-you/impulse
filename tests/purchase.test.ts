@@ -58,6 +58,12 @@ async function setup(o: { instructions?: string; autopayLimit?: number } = {}) {
   const task = await tasks.create(user.id, 'Order wafers', 'in-1', 'whatsapp', o.instructions ?? 'Order 2 packs of cream wafers from QuickMart.')
   return { user, task, ...(await toolsFor(user, task)) }
 }
+async function setup2s() {
+  const u = await users.create('+12025550185', { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'buy3@mail.impulse.you' })
+  await identities.upsert(u.id, 'whatsapp', '+12025550185')
+  await q(`UPDATE users SET last_user_msg_at = now() WHERE id = $1`, [u.id])
+  return { user: (await users.byId(u.id))! }
+}
 async function toolsFor(user: User, task: Task, careful = true) {
   const state: { stop: boolean; ordered: boolean; careful: boolean; finishAttempts: number; cancelled: boolean; escalate?: string } = { stop: false, ordered: false, careful, finishAttempts: 0, cancelled: false }
   const session: BrowserSession = { page: async () => page, secrets: new Set(), secretFields: [], screenshots: [], close: async () => {}, open: true }
@@ -119,10 +125,14 @@ test('a dropdown whose choice submits the order is held back without a yes, and 
 
 test('paying with a card from the vault asks through a private link, and no card detail appears in chat', opts, async () => {
   const { tools } = await setup()
-  await tools.request_purchase_approval!.run({ ...order, payment: 'vault_card', card_item_id: 'card-123' })
-  const said = wa.transcript(PHONE).at(-1)!
-  assert.match(said, /^Ready to order\n2 × Cream wafers 52 g\nFrom QuickMart\nTotal ₹55 incl\. delivery\n\nTo pay with your saved card, confirm here with the card's CVV, and your bank's code if it asks\.\nhttps?:\/\/\S+\/s\/[\w-]+$/)
-  assert.doesNotMatch(said, /card-123|\b\d{12,19}\b/, 'neither the card nor its vault id is shown')
+  const { user } = await setup2s()
+  const card = await vault.add(user.id, 'card', 'HDFC', { number: '4111111111111111', exp_month: '12', exp_year: '2031' })
+  const t2 = await toolsFor(user, await tasks.create(user.id, 'Order wafers', 'in-3', 'whatsapp', 'x'))
+  await t2.tools.request_purchase_approval!.run({ ...order, payment: 'vault_card', card_item_id: card.id })
+  void tools
+  const said = wa.transcript('+12025550185').at(-1)!
+  assert.match(said, /^Ready to order\n2 × Cream wafers 52 g\nFrom QuickMart\nTotal ₹55 incl\. delivery\n\nTo pay with your HDFC ending 1111 from your vault, confirm here with its CVV\. If your bank asks for a code or for an approval in its app, I'll tell you\.\nhttps?:\/\/\S+\/s\/[\w-]+$/)
+  assert.doesNotMatch(said, new RegExp(`${card.id}|\\b\\d{12,19}\\b`), 'neither the card number nor its vault id is shown')
 })
 
 test('a vault card with its security code saved is approved with a yes in chat, with no link to open', opts, async () => {
@@ -131,7 +141,7 @@ test('a vault card with its security code saved is approved with a yes in chat, 
   const asked = approvalId(await tools.request_purchase_approval!.run({ ...order, payment: 'vault_card', card_item_id: card.id }))
   assert.equal(state.stop, true)
   const said = wa.transcript(PHONE).at(-1)!
-  assert.match(said, /^Ready to order\n2 × Cream wafers 52 g\nFrom QuickMart\nTotal ₹55 incl\. delivery\n\nI'll pay with your Visa ending 1111 from your vault\. Your bank may text you a code for it, so send it to me when it comes\. Reply 👍 to go ahead\.$/)
+  assert.match(said, /^Ready to order\n2 × Cream wafers 52 g\nFrom QuickMart\nTotal ₹55 incl\. delivery\n\nI'll pay with your Visa ending 1111 from your vault\. If your bank asks for a code or for an approval in its app, I'll tell you\. Reply 👍 to go ahead\.$/)
   assert.doesNotMatch(said, /\/s\/|737|4111111111111111/, 'no link, and no card detail')
   await questions.answer(asked, true)
   await tools.place_order!.run({ approval_id: asked, ...press })
@@ -163,6 +173,48 @@ test('a saved security code is typed only while the task holds their yes to a pu
   // The card's other details are filled as before, ahead of the yes.
   await tools.fill_from_vault!.run({ target: '#cvc', item_id: other.id, field: 'exp_month' })
   assert.equal(await page.inputValue('#cvc'), '12')
+})
+
+test('a card saved at the shop uses its CVV from the vault when exactly one vault card has those last four digits', opts, async () => {
+  const { user, tools } = await setup()
+  const twin = await vault.add(user.id, 'card', 'Visa', { number: '4242424242424242', exp_month: '12', exp_year: '2031', cvv: '737' })
+  await page.setContent(`<html><head><title>Checkout</title></head><body><p>Total ₹55</p><input id="cvc" aria-label="CVC"><button id="pay">Place order</button></body></html>`)
+  const yes = approvalId(await tools.request_purchase_approval!.run({ ...order, saved_card: 'Visa ending 4242' }))
+  await questions.answer(yes, true)
+  await tools.fill_from_vault!.run({ target: '#cvc', item_id: twin.id, field: 'cvv' })
+  assert.equal(await page.inputValue('#cvc'), '737')
+  // Two vault cards with the same last four: which one is meant is not known, so neither is used.
+  const b = await setup2s()
+  await vault.add(b.user.id, 'card', 'Visa', { number: '4242424242424242', exp_month: '12', exp_year: '2031', cvv: '111' })
+  const other = await vault.add(b.user.id, 'card', 'Visa debit', { number: '4000056655665556', exp_month: '12', exp_year: '2031', cvv: '222' })
+  await q(`UPDATE vault_items SET hint = '•••• 4242' WHERE id = $1`, [other.id])
+  const t = await toolsFor(b.user, await tasks.create(b.user.id, 'Order wafers', 'in-4', 'whatsapp', 'x'))
+  const y2 = approvalId(await t.tools.request_purchase_approval!.run({ ...order, saved_card: 'Visa ending 4242' }))
+  await questions.answer(y2, true)
+  await assert.rejects(t.tools.fill_from_vault!.run({ target: '#cvc', item_id: other.id, field: 'cvv' }), /yes/)
+})
+
+test('one yes covers "Proceed to Pay" and the one click that pays, and nothing more', opts, async () => {
+  const { TO_PAYMENT } = await import('../src/agent/task.ts')
+  for (const b of ['Proceed To Pay', 'Continue to payment', 'Proceed to checkout', 'Go to payment']) assert.ok(TO_PAYMENT.test(b), b)
+  for (const b of ['Pay ₹186', 'Place order', 'Pay now', 'Confirm and pay', 'Buy now']) assert.ok(!TO_PAYMENT.test(b), b)
+  const { user, tools } = await setup()
+  const card = await vault.add(user.id, 'card', 'Visa', { number: '4111111111111111', exp_month: '12', exp_year: '2031', cvv: '737' })
+  // A cart whose button leads to a payment page with a CVV box, whose button pays.
+  await page.setContent(`<title>Cart</title><p>Total ₹55</p><button id="go" onclick="document.title='Payment';document.body.innerHTML='<h1>Select payment method</h1><p>Total ₹55</p><input id=cvc aria-label=CVC><button id=pay onclick=&quot;document.title=\\'CHARGED \\'+(window.n=(window.n||0)+1)&quot;>Pay ₹55</button>'">Proceed To Pay</button>`)
+  const yes = approvalId(await tools.request_purchase_approval!.run({ ...order, payment: 'vault_card', card_item_id: card.id }))
+  await questions.answer(yes, true)
+  assert.match(String(await tools.place_order!.run({ approval_id: yes, target: '#go' })), /This opened the payment step\. Nothing is paid yet\. The same approval covers the one click that pays/)
+  assert.equal(await page.title(), 'Payment')
+  // The yes still stands on the payment step, so the saved code is typed there.
+  await tools.fill_from_vault!.run({ target: '#cvc', item_id: card.id, field: 'cvv' })
+  assert.equal(await page.inputValue('#cvc'), '737')
+  await tools.place_order!.run({ approval_id: yes, target: '#pay' })
+  assert.equal(await page.title(), 'CHARGED 1')
+  // The pay button is still on the page (as while a payment goes through): the yes is spent all the same.
+  await assert.rejects(tools.place_order!.run({ approval_id: yes, target: '#pay' }), /already used\. A new purchase needs a new approval/)
+  await assert.rejects(tools.fill_from_vault!.run({ target: '#cvc', item_id: card.id, field: 'cvv' }), /yes/, 'nor the code after it')
+  assert.equal(await page.title(), 'CHARGED 1', 'one yes pays once')
 })
 
 test('paying on delivery still asks first', opts, async () => {
@@ -275,7 +327,7 @@ test('a room asks like any purchase: the dates, room and cancellation, the total
   await b.tools.request_purchase_approval!.run({ ...stay, total: '₹28,000' })
   assert.match(wa.transcript('+12025550184').at(-1)!, /\nTotal ₹28,000, down from ₹29,400 on your guide\n/)
   await b.tools.request_purchase_approval!.run({ ...stay, total: '₹29,400', payment: 'saved_at_merchant', saved_card: 'Visa ending 4242' })
-  assert.match(wa.transcript('+12025550184').at(-1)!, /^Ready to book\n[\s\S]*\nTotal ₹29,400\n\nI'll pay with your Visa ending 4242 saved on MakeMyTrip\. Your bank will text you a code for it, so send it to me when it comes\./)
+  assert.match(wa.transcript('+12025550184').at(-1)!, /^Ready to book\n[\s\S]*\nTotal ₹29,400\n\nI'll pay with your Visa ending 4242 saved on MakeMyTrip\. If your bank asks for a code or for an approval in its app, I'll tell you\. Reply 👍 to go ahead\.$/)
 })
 
 test('the total on the page is read at the moment of paying: a higher one asks again, an unreadable one pays nothing', opts, async () => {
@@ -326,7 +378,7 @@ test('a yes left unused for 30 minutes runs out, and the task asks again', opts,
   assert.match(again, /Approval [0-9a-f-]{36} requested/)
   assert.equal(await page.title(), 'Checkout', 'nothing was paid')
   assert.equal(state.stop, true)
-  assert.match(wa.transcript(PHONE).at(-1)!, /^Ready to order\n2 × Cream wafers 52 g\nFrom QuickMart\nTotal ₹55 incl\. delivery\n\nYou said yes more than 30 minutes ago, so I'm checking again before I pay\. I'll pay with the card saved in your account there\. Reply 👍 to go ahead\.$/)
+  assert.match(wa.transcript(PHONE).at(-1)!, /^Ready to order\n2 × Cream wafers 52 g\nFrom QuickMart\nTotal ₹55 incl\. delivery\n\nYou said yes more than 30 minutes ago, so I'm checking again before I pay\. I'll pay with the card saved in your account there\. If your bank asks for a code or for an approval in its app, I'll tell you\. Reply 👍 to go ahead\.$/)
   await assert.rejects(tools.place_order!.run({ approval_id: yes, ...press }), /more than 30 minutes ago/)
   // Within the 30 minutes it pays.
   const fresh = approvalId(again)

@@ -57,8 +57,10 @@ export interface TaskVault {
   saveTotp(userId: string, itemId: string, secret: string): Promise<void>
   /** Forgets a CVV once its checkout is done. */
   forgetCvv(userId: string, cardId: string): void
-  /** A vault card whose security code the person saved: its name and last digits. */
-  savedCvvCard(userId: string, cardId: string): Promise<{ label: string; last4: string } | undefined>
+  /** A vault card's name, last four digits and whether its security code is saved. */
+  card(userId: string, cardId: string): Promise<{ label: string; last4: string; cvv: boolean } | undefined>
+  /** The vault cards with a saved security code that end in these four digits. */
+  cvvCardsEnding(userId: string, last4: string): Promise<string[]>
 }
 let vault: TaskVault | undefined
 export function setTaskVault(v: TaskVault | undefined) {
@@ -189,6 +191,12 @@ export async function paysFromBalance(page: Page): Promise<boolean> {
 
 /** How long a yes to a purchase holds: past it, the person is asked again before anything is paid. */
 export const APPROVAL_HOLDS_MS = 30 * 60_000
+
+/** What a card approval promises about the bank's own step, whichever it turns out to be. */
+const BANK_ASKS = "If your bank asks for a code or for an approval in its app, I'll tell you."
+
+/** A button that says it leads on to the payment step and does not itself pay: "Proceed to Pay", "Continue to payment". */
+export const TO_PAYMENT = /^\s*(proceed|continue|go|next)\b[^\n]{0,20}\b(pay|payment|checkout)\b/i
 
 /** A date of birth as a form asks it in words ("2 April 1990"): the person's own, from their account. */
 const bornOn = (d: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${d}T00:00:00Z`))
@@ -558,21 +566,27 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
     const moved = again.upFrom ? `, up from ${again.upFrom}` : was ? `, ${(priceOf(String(i.total), own)?.amount ?? 0) < (priceOf(was, own)?.amount ?? 0) ? 'down' : 'up'} from ${was} on your guide` : ''
     let text = `${terms || i.payment === 'pay_at_property' || i.payment === 'nothing_now' ? 'Ready to book' : 'Ready to order'}\n${String(i.item).replace(/\.$/, '')}\nFrom ${i.seller}\n${terms ? `${terms}.\n` : ''}Total ${i.total}${moved}\n\n${again.lead ? `${again.lead} ` : ''}`
     let link: string | undefined
-    // A vault card with its code saved needs nothing typed, so their yes in chat is enough, as for a card saved at
-    // the shop. The code itself is typed by the server at checkout.
-    const ready = i.payment === 'vault_card' && typeof i.card_item_id === 'string' ? await vault?.savedCvvCard(user.id, i.card_item_id) : undefined
-    if (ready) {
-      text += `I'll pay with your ${ready.label}${ready.last4 ? ` ending ${ready.last4}` : ''} from your vault. Your bank may text you a code for it, so send it to me when it comes. Reply 👍 to go ahead.`
+    // Every card is named, so they know which one their yes is for. A vault card with its code saved needs nothing
+    // typed, so their yes in chat is enough, as for a card saved at the shop; the server types the code at checkout.
+    const card = i.payment === 'vault_card' && typeof i.card_item_id === 'string' ? await vault?.card(user.id, i.card_item_id) : undefined
+    const named = card ? `${card.label}${card.last4 ? ` ending ${card.last4}` : ''}` : undefined
+    // A card saved at the shop may still meet a box for its code. When exactly one vault card with a saved code
+    // ends in the same four digits the approval shows, its code may be typed under this yes.
+    const shopLast4 = i.payment === 'saved_at_merchant' && savedCard ? savedCard.match(/(\d{4})\D*$/)?.[1] : undefined
+    const twins = shopLast4 && vault ? await vault.cvvCardsEnding(user.id, shopLast4) : []
+    const cardItemId = i.payment === 'vault_card' ? (i.card_item_id ?? null) : twins.length === 1 ? twins[0]! : null
+    if (card?.cvv) {
+      text += `I'll pay with your ${named} from your vault. ${BANK_ASKS} Reply 👍 to go ahead.`
     } else if (i.payment === 'vault_card') {
       const l = await createLink(user.id, 'purchase_confirm', { item: i.item, seller: i.seller, total: i.total, cardItemId: i.card_item_id, taskId: task.id }, { taskId: task.id, channel: task.channel })
       link = l.url
-      text += `To pay with your saved card, confirm here with the card's CVV, and your bank's code if it asks.\n${link}`
+      text += `To pay with your ${named ? `${named} from your vault` : 'saved card'}, confirm here with its CVV. ${BANK_ASKS}\n${link}`
     } else {
-      text += i.payment === 'merchant_wallet' ? 'I\'ll pay from your wallet balance on the site. Reply 👍 to go ahead.' : i.payment === 'cash_on_delivery' ? 'Paying cash or UPI on delivery. Reply 👍 to place it.' : i.payment === 'pay_at_property' ? 'Nothing is charged now, you pay at the hotel. Reply 👍 to book it.' : i.payment === 'nothing_now' ? 'Nothing is charged now. Reply 👍 to book it.' : (savedCard ? `I'll pay with your ${savedCard} saved on ${i.seller}. Your bank will text you a code for it, so send it to me when it comes. Reply 👍 to go ahead.` : 'I\'ll pay with the card saved in your account there. Reply 👍 to go ahead.')
+      text += i.payment === 'merchant_wallet' ? 'I\'ll pay from your wallet balance on the site. Reply 👍 to go ahead.' : i.payment === 'cash_on_delivery' ? 'Paying cash or UPI on delivery. Reply 👍 to place it.' : i.payment === 'pay_at_property' ? 'Nothing is charged now, you pay at the hotel. Reply 👍 to book it.' : i.payment === 'nothing_now' ? 'Nothing is charged now. Reply 👍 to book it.' : (savedCard ? `I'll pay with your ${savedCard} saved on ${i.seller}. ${BANK_ASKS} Reply 👍 to go ahead.` : `I'll pay with the card saved in your account there. ${BANK_ASKS} Reply 👍 to go ahead.`)
     }
     const r = await sendToUser(user, { kind: 'text', text, ...(task.startedBy ? { replyTo: task.startedBy } : {}) }, { origin: 'task', taskId: task.id, ...(task.channel ? { channel: task.channel } : {}) })
     const id = await route(user, r.channel)
-    const qid = await questions.add({ userId: user.id, taskId: task.id, messageId: r.messageId ?? '', threadKey: id ? threadOf(id) : '', text: summary, kind: 'purchase', meta: { item: i.item, seller: i.seller, total: i.total, payment: i.payment, cardItemId: i.card_item_id ?? null, link: link ?? null, ...(savedCard ? { saved_card: savedCard } : {}), ...(terms ? { terms } : {}) } })
+    const qid = await questions.add({ userId: user.id, taskId: task.id, messageId: r.messageId ?? '', threadKey: id ? threadOf(id) : '', text: summary, kind: 'purchase', meta: { item: i.item, seller: i.seller, total: i.total, payment: i.payment, cardItemId, link: link ?? null, ...(savedCard ? { saved_card: savedCard } : {}), ...(terms ? { terms } : {}) } })
     await savePlace(`approval of ${summary}`)
     await tasks.update(task.id, { status: 'waiting_on_user', waitingFor: `approval of ${summary}` })
     s.stop = true
@@ -621,7 +635,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         const ahead = typeof i.advance_approval_id === 'string' && i.advance_approval_id.trim() ? await aheadCovers(user.id, i.advance_approval_id.trim(), task.id, { seller: i.seller, payment: i.payment, total: i.total }, currencyOfCountry(user.country)) : undefined
         if (ahead && 'not' in ahead) return ask(i, { lead: ahead.not })
         // A card from the vault needs its CVV, which only the confirmation link takes, unless they saved it.
-        if (ahead && i.payment === 'vault_card' && !(typeof i.card_item_id === 'string' && (await vault?.savedCvvCard(user.id, i.card_item_id)))) return ask(i, { lead: 'You said yes to this ahead of time, and your card still needs its security code.' })
+        if (ahead && i.payment === 'vault_card' && !(typeof i.card_item_id === 'string' && (await vault?.card(user.id, i.card_item_id))?.cvv)) return ask(i, { lead: 'You said yes to this ahead of time, and your card still needs its security code.' })
         if (ahead) {
           const qid = await questions.add({ userId: user.id, taskId: task.id, messageId: '', threadKey: '', text: summary, kind: 'purchase', meta: { item: i.item, seller: i.seller, total: i.total, payment: i.payment, cardItemId: i.card_item_id ?? null, advance: ahead.id, max: ahead.max } })
           await questions.answer(qid, true)
@@ -687,10 +701,20 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         }
         if (typeof meta.advance === 'string' && !(await questions.useApproval(meta.advance))) throw new Error('Not placed. Their yes ahead of time was already used for another purchase. Ask them with request_purchase_approval.')
         if (!(await questions.useApproval(a.id))) throw new Error('This approval was already used. A new purchase needs a new approval.')
+        const label = ((await el.innerText({ timeout: 5000 }).catch(() => '')) || (await el.getAttribute('value', { timeout: 2000 }).catch(() => '')) || '').trim()
         if (typeof i.option === 'string' && i.option) await el.selectOption({ label: i.option }, { timeout: 20_000 })
         else await el.click({ timeout: 20_000 })
         await page.waitForLoadState('domcontentloaded', { timeout: 30_000 }).catch(() => {})
         await page.waitForTimeout(2500)
+        // A site may put a step between the cart and the payment: "Proceed to Pay", then "Pay ₹186". One yes covers
+        // that step and the one click that pays. Only a button that says it leads on (TO_PAYMENT) can open it, only
+        // once, and only if the page then still offers a button that pays and shows no order: a "Pay" pressed twice
+        // while a payment is going through must never count as two steps.
+        if (TO_PAYMENT.test(label)) {
+          const seen = await page.evaluate(() => ({ text: document.body?.innerText ?? '', buttons: [...document.querySelectorAll('button, a, input[type=submit], [role=button]')].map((b) => ((b as HTMLElement).innerText || (b as HTMLInputElement).value || '').trim()) })).catch(() => ({ text: '', buttons: [] as string[] }))
+          const stillToPay = !CLAIMS_DONE.test(seen.text) && seen.buttons.some((b) => PAY_BUTTON.test(b) && !TO_PAYMENT.test(b))
+          if (stillToPay && (await questions.reopenApproval(a.id))) return `${await outline(page, session.secrets, 8000)}\n\n(This opened the payment step. Nothing is paid yet. The same approval covers the one click that pays: use place_order again with it.)`
+        }
         s.ordered = true
         const cardId = (a.meta as { cardItemId?: string } | null)?.cardItemId
         if (cardId) vault?.forgetCvv(user.id, cardId)
@@ -729,6 +753,28 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         await jobs.add('bank_code_late', user.id, { taskId: task.id, approvalId: a.id, ask }, new Date(Date.now() + (minutes + 1) * 60_000))
         s.stop = true
         return 'Asked them for the code. Stop now; you are resumed when they send it.'
+      },
+    },
+    {
+      name: 'wait_for_bank_app',
+      description: "After place_order, when the bank's page asks the person to approve the payment in their bank's app (a push or a tap in the app, not a code to type): tell them in chat and watch the page until it moves on by itself, up to the minutes the page gives. Nobody has to reply. If the page moves on, read it and carry on. If it does not, never press pay again: check_orders, then finish and say what you saw.",
+      input_schema: { type: 'object', properties: { minutes: { type: 'number', description: 'How long the page gives them, in minutes (often 1 to 5). Leave out if it does not say.' } }, additionalProperties: false },
+      async run(i) {
+        const [a] = await questions.unsettled({ userId: user.id, taskId: task.id })
+        if (!a) throw new Error("A bank's approval is waited for only after place_order, when the bank's page asks for it.")
+        const m = (a.meta ?? {}) as Record<string, unknown>
+        await sendToUser(user, { kind: 'text', text: `Your bank is asking you to approve ${m.total} at ${m.seller} in its app. I'll carry on as soon as you do.`, ...(task.startedBy ? { replyTo: task.startedBy } : {}) }, { origin: 'task', taskId: task.id, ...(task.channel ? { channel: task.channel } : {}) })
+        const page = await session.page()
+        const before = await page.evaluate(() => document.body?.innerText ?? '').catch(() => '')
+        // Watched, not waited on: the bank's page moves on by itself once they approve, so the task looks at it every
+        // few seconds, for no longer than the page gives (at most 5 minutes, so a run never hangs on it).
+        const until = Date.now() + Math.min(5, Math.max(0.05, Number(i.minutes) || 3)) * 60_000
+        while (Date.now() < until) {
+          await page.waitForTimeout(Math.min(3000, Math.max(250, until - Date.now())))
+          const now = await page.evaluate(() => document.body?.innerText ?? '').catch(() => before)
+          if (now !== before) return outline(page, session.secrets, 8000)
+        }
+        return 'The bank page has not moved on, so they have not approved it yet or it failed. Never press pay again for this order. Call check_orders to see whether it went through, then finish and tell them what you saw.'
       },
     },
     {
