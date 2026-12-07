@@ -26,10 +26,38 @@ const b64 = (s: string) => {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0))
 }
 
-/** Asks the person (after a tap) and subscribes. Answers the permission they gave. */
+/**
+ * How long each step may take before it is given up on. A browser can leave one unanswered for ever: Samsung
+ * Internet's installed app stayed on "Turning on…" with nothing reaching the server (2026-12-07). The permission
+ * step waits for a person to answer, so it is the longest.
+ */
+export const pushWaits = { permission: 60_000, worker: 15_000, subscribe: 20_000 }
+export type PushStep = keyof typeof pushWaits
+
+/** A step the browser did not finish in its time. */
+export class PushStuck extends Error {
+  readonly step: PushStep
+  constructor(step: PushStep) {
+    super(`Notifications did not turn on: the browser did not finish ${step}.`)
+    this.step = step
+  }
+}
+
+function within<T>(step: PushStep, p: Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => {
+      // Which step stuck is told to the server (no more than its name), so it can be looked into.
+      void api('/push/stuck', { step }).catch(() => {})
+      reject(new PushStuck(step))
+    }, pushWaits[step])
+    p.then((v) => (clearTimeout(t), resolve(v)), (e) => (clearTimeout(t), reject(e)))
+  })
+}
+
+/** Asks the person (after a tap) and subscribes. Answers the permission they gave; a step that never ends throws PushStuck. */
 export async function turnOn(): Promise<PushState> {
   if (!pushSupported()) return 'unsupported'
-  const got = await Notification.requestPermission()
+  const got = await within('permission', Notification.requestPermission())
   if (got !== 'granted') return got as PushState
   await subscribe()
   return 'granted'
@@ -37,7 +65,7 @@ export async function turnOn(): Promise<PushState> {
 
 /** Subscribes this device (again) and tells the server. Safe to call on every open: it repeats nothing new. */
 export async function subscribe(): Promise<boolean> {
-  const reg = await worker()
+  const reg = await within('worker', worker())
   if (!reg || Notification.permission !== 'granted') return false
   const { key } = await api<{ key: string | null }>('/push/key')
   if (!key) return false
@@ -48,7 +76,7 @@ export async function subscribe(): Promise<boolean> {
     await sub.unsubscribe().catch(() => {})
     sub = null
   }
-  sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(key) })
+  sub ??= await within('subscribe', reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(key) }))
   await api('/push/subscribe', sub.toJSON())
   return true
 }
