@@ -193,11 +193,12 @@ export const APPROVAL_HOLDS_MS = 30 * 60_000
 /** A date of birth as a form asks it in words ("2 April 1990"): the person's own, from their account. */
 const bornOn = (d: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${d}T00:00:00Z`))
 
-/** Whether this task holds the person's yes, still fresh, to a purchase paid with this vault card. */
+/** Whether this task holds the person's yes, still fresh and not yet spent on an order, to a purchase paid with this vault card. */
 async function yesForCard(userId: string, taskId: string, cardId: string): Promise<boolean> {
   // Bounded by when it was asked, so the per-person index on questions serves it.
   const rows = await q(`SELECT 1 FROM questions WHERE user_id = $1 AND created_at > now() - interval '2 days' AND task_id = $2 AND kind = 'purchase'
-    AND answer IS TRUE AND answered_at > now() - $4 * interval '1 millisecond' AND meta->>'cardItemId' = $3 LIMIT 1`, [userId, taskId, cardId, APPROVAL_HOLDS_MS])
+    AND answer IS TRUE AND answered_at > now() - $4 * interval '1 millisecond' AND meta->>'cardItemId' = $3
+    AND coalesce(meta->>'used', 'false') <> 'true' LIMIT 1`, [userId, taskId, cardId, APPROVAL_HOLDS_MS])
   return rows.length > 0
 }
 
