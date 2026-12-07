@@ -237,7 +237,7 @@ export function browserTools(session: BrowserSession, opts:{ userId: string; fil
     },
     {
       name: 'fill_from_vault',
-      description: 'Type a saved vault value (password, card number, expiry, ZIP, authenticator code, address, a passport, loyalty, known traveller or insurance member number) into a field without you seeing it. field is e.g. "username", "password", "totp", "number", "exp_month", "exp_year", "zip", "name", "address", "passport_number", "known_traveller_number", "member_id", "group_number", or "loyalty:" and the programme ("loyalty:Flying Blue").',
+      description: 'Type a saved vault value (password, card number, expiry, ZIP, CVV, authenticator code, address, or an insurance member or group number) into a field without you seeing it. field is e.g. "username", "password", "totp", "number", "exp_month", "exp_year", "zip", "name", "address", "cvv", "member_id" or "group_number".',
       input_schema: { type: 'object', properties: { target: { type: 'string' }, item_id: { type: 'string' }, field: { type: 'string' } }, required: ['target', 'item_id', 'field'], additionalProperties: false },
       async run(i) {
         if (!opts.fill) throw new Error('The vault is not available in this task.')

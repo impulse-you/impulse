@@ -168,58 +168,41 @@ test('a task knows the person\'s own name, email and date of birth from their ac
   assert.match(shown, /The person: Sam Rao, born 2 April 1990;[^\n]*personal email sam@example\.com/)
 })
 
-test('a travel profile keeps loyalty numbers one per programme, and its preferences in plain view', () => {
-  const f = clean('travel', { seat: 'window', meal: 'vegetarian', airlines: 'IndiGo, Emirates', loyalty: 'Flying Blue 1234567\nAir India Flying Returns: 99887766\n\n', passport_number: 'Z1234567', 'loyalty:Marriott Bonvoy': '555444333' })
-  assert.deepEqual(f, { seat: 'window', meal: 'vegetarian', airlines: 'IndiGo, Emirates', passport_number: 'Z1234567', 'loyalty:Marriott Bonvoy': '555444333', 'loyalty:Flying Blue': '1234567', 'loyalty:Air India Flying Returns': '99887766' })
-  assert.throws(() => clean('travel', { loyalty: 'Flying Blue' }), /Write each loyalty number after its programme/)
-  assert.throws(() => clean('travel', {}), /at least one detail/)
+test('health insurance needs at least one detail, and keeps no field it does not have', () => {
   assert.throws(() => clean('insurance', { notes: 'x' }), /at least one detail/)
   assert.deepEqual(clean('insurance', { provider: 'Aetna', member_id: 'W123456789', group_number: 'G-77', cvv: '123' }), { provider: 'Aetna', member_id: 'W123456789', group_number: 'G-77' })
 })
 
-test('a task reads travel and insurance preferences but only ever fills the numbers', opts, async () => {
+test('a task reads the insurer and plan but only ever fills the numbers', opts, async () => {
   const { u } = await signedIn()
-  const me = await vault.add(u.id, 'travel', 'Me', { seat: 'aisle', meal: 'vegetarian', airlines: 'IndiGo', hotel_areas: 'near the old town', loyalty: 'Flying Blue 1234567\nAir India Flying Returns 99887766', known_traveller_number: 'KTN98765', passport_number: 'Z1234567', passport_expiry: '2031-05-01' })
   const mum = await vault.add(u.id, 'insurance', 'Mum', { provider: 'Aetna', plan: 'Choice POS II', member_id: 'W123456789', group_number: 'G-77' })
-  assert.equal(me.hint, 'Aisle seat · Vegetarian meal · Flies IndiGo · Stays near the old town · Member of Flying Blue, Air India Flying Returns')
   assert.equal(mum.hint, 'Aetna · Choice POS II')
   const listed = await describeVault(u.id)
-  assert.match(listed, new RegExp(`${me.id}: \\[travel\\] Me \\(Aisle seat · Vegetarian meal .*\\); fields: known_traveller_number, passport_number, passport_expiry, loyalty:Flying Blue, loyalty:Air India Flying Returns`))
   assert.match(listed, new RegExp(`${mum.id}: \\[insurance\\] Mum \\(Aetna · Choice POS II\\); fields: member_id, group_number`))
-  assert.ok(!/1234567|99887766|KTN98765|Z1234567|W123456789|G-77/.test(listed), 'no number is listed')
-  assert.equal(await vault.reveal(u.id, me.id, 'loyalty:Flying Blue'), '1234567')
-  assert.equal(await vault.reveal(u.id, me.id, 'loyalty:flying returns'), '99887766', 'a programme named in part, in any case')
-  await assert.rejects(vault.reveal(u.id, me.id, 'loyalty:Flying'), /More than one programme matches/)
-  await assert.rejects(vault.reveal(u.id, me.id, 'loyalty:SkyMiles'), /No loyalty number for SkyMiles\. Saved programmes are Flying Blue, Air India Flying Returns/)
+  assert.ok(!/W123456789|G-77/.test(listed), 'no number is listed')
   assert.equal(await vault.reveal(u.id, mum.id, 'member_id', 'https://clinic.example/book'), 'W123456789', 'not tied to a site, as a login is')
-  const [{ n }] = await q<{ n: string }>(`SELECT count(*) as n FROM vault_items WHERE position(convert_to('W123456789', 'UTF8') in sealed) > 0 OR hint LIKE '%1234567%' OR hint LIKE '%W1234%'`)
+  const [{ n }] = await q<{ n: string }>(`SELECT count(*) as n FROM vault_items WHERE position(convert_to('W123456789', 'UTF8') in sealed) > 0 OR hint LIKE '%W1234%'`)
   assert.equal(n, '0', 'numbers are sealed, never in the hint')
 })
 
 test('saving to a profile adds to the item of that name', opts, async () => {
   const { u } = await signedIn()
-  assert.equal(await vault.saveProfile(u.id, 'travel', 'Me', { seat: '', meal: undefined }), undefined, 'nothing given, nothing saved')
-  const id = (await vault.saveProfile(u.id, 'travel', '', { seat: 'window' }))!
+  assert.equal(await vault.saveProfile(u.id, 'insurance', 'Me', { provider: '', plan: undefined }), undefined, 'nothing given, nothing saved')
+  const id = (await vault.saveProfile(u.id, 'insurance', '', { provider: 'Aetna' }))!
   assert.equal((await vault.get(u.id, id))!.label, 'Me')
-  assert.equal(await vault.saveProfile(u.id, 'travel', 'me', { meal: 'vegan', 'loyalty:Flying Blue': '1234567' }), id, 'the same profile, whatever the case of its name')
-  assert.equal((await vault.get(u.id, id))!.hint, 'Window seat · Vegan meal · Member of Flying Blue')
-  await vault.saveProfile(u.id, 'travel', 'Me', { seat: 'aisle' })
-  assert.match((await vault.get(u.id, id))!.hint!, /^Aisle seat/, 'what they say now replaces what they said before')
-  await vault.saveProfile(u.id, 'travel', 'Me', { seat: 'no preference', meal: 'any' })
-  assert.match((await vault.get(u.id, id))!.hint!, /^Any seat · Any meal/, 'not minding is an answer too, kept so it is not asked again')
-  const mum = (await vault.saveProfile(u.id, 'travel', 'Mum', { seat: 'aisle' }))!
-  assert.notEqual(mum, id, 'each traveller has their own')
+  assert.equal(await vault.saveProfile(u.id, 'insurance', 'me', { plan: 'Gold' }), id, 'the same profile, whatever the case of its name')
+  assert.equal((await vault.get(u.id, id))!.hint, 'Aetna · Gold')
+  const mum = (await vault.saveProfile(u.id, 'insurance', 'Mum', { provider: 'Cigna' }))!
+  assert.notEqual(mum, id, 'each person has their own')
   assert.deepEqual((await vault.list(u.id)).map((i) => i.label), ['Me', 'Mum'])
 })
 
-test('travel and insurance are saved from the Vault page and through a secure link for someone else', opts, async () => {
+test('insurance is saved from the Vault page and through a secure link for someone else, and travel no longer is', opts, async () => {
   const { u, cookie } = await signedIn()
   const add = (body: unknown) => fetch(`${base}/api/vault`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) })
-  assert.equal((await add({ section: 'travel', label: 'Me', fields: { seat: 'window', loyalty: 'Flying Blue 1234567' } })).status, 200)
+  assert.equal((await add({ section: 'insurance', label: 'Me', fields: { provider: 'Aetna' } })).status, 200)
+  assert.equal((await add({ section: 'travel', label: 'Me', fields: { seat: 'window' } })).status, 400, 'there is no travel item')
   assert.equal((await add({ section: 'agent', label: 'x', fields: { username: 'a' } })).status, 400, 'agent items are only made by the agent')
-  const bad = await add({ section: 'travel', label: 'Me', fields: { loyalty: 'Flying Blue' } })
-  assert.equal(bad.status, 400)
-  assert.match((await bad.json()).error, /one a line/)
   const t = await tasks.create(u.id, 'Book a doctor for Mum', null, 'whatsapp', 'x')
   await tasks.update(t.id, { status: 'waiting_on_user', waitingFor: "Mum's insurance" })
   const link = await createLink(u.id, 'insurance', { for: 'Mum' }, { taskId: t.id })
@@ -228,6 +211,6 @@ test('travel and insurance are saved from the Vault page and through a secure li
   assert.deepEqual([info.purpose, info.meta.for], ['insurance', 'Mum'])
   const r = await fetch(`${base}/api/links/${token}`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ label: 'Mum', fields: { provider: 'Aetna', member_id: 'W123456789' } }) })
   assert.equal(r.status, 200)
-  assert.deepEqual((await vault.list(u.id)).map((i) => [i.section, i.label, i.hint]), [['insurance', 'Mum', 'Aetna'], ['travel', 'Me', 'Window seat · Member of Flying Blue']])
+  assert.deepEqual((await vault.list(u.id)).map((i) => [i.section, i.label, i.hint]), [['insurance', 'Me', 'Aetna'], ['insurance', 'Mum', 'Aetna']])
   assert.match(String((await jobs.pending(u.id, 'task_run'))[0]!.payload.resume), /saved Mum \(insurance, vault id/)
 })

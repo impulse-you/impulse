@@ -1,4 +1,4 @@
-// The vault (R5, R6.1): six sections. Logins, Cards, Personal info, Travel and
+// The vault (R5, R6.1): five sections. Logins, Cards, Personal info and
 // Health insurance are added by the person (workspace or secure link); Agent
 // items are accounts the agent made for them. Values are sealed per item and only ever leave
 // the vault to be typed into a page by the server, never into a prompt or a
@@ -15,9 +15,9 @@ import { seal, unseal } from './kms.ts'
 import { totp } from './totp.ts'
 import { siteMatches } from '../safety/monitor.ts'
 
-export type Section = 'login' | 'card' | 'personal' | 'travel' | 'insurance' | 'agent'
+export type Section = 'login' | 'card' | 'personal' | 'insurance' | 'agent'
 /** The sections a person fills in themselves, on the Vault page or through a secure link. */
-export const ADDED_BY_PERSON = ['login', 'card', 'personal', 'travel', 'insurance'] as const
+export const ADDED_BY_PERSON = ['login', 'card', 'personal', 'insurance'] as const
 
 export interface VaultEntry {
   id: string
@@ -33,9 +33,6 @@ const FIELDS: Record<Section, string[]> = {
   login: ['username', 'password', 'totp_secret'],
   card: ['name', 'number', 'exp_month', 'exp_year', 'zip', 'cvv'],
   personal: ['name', 'date_of_birth', 'address_line1', 'address_line2', 'city', 'state', 'postal_code', 'country', 'phone', 'email', 'id_number', 'notes'],
-  // A traveller's profile, one item per traveller ("Me", "Mum"). Loyalty numbers are kept one field per programme
-  // ("loyalty:Flying Blue"), so a task can fill the one a site asks for by its name.
-  travel: ['seat', 'meal', 'airlines', 'hotel_areas', 'known_traveller_number', 'redress_number', 'passport_number', 'passport_country', 'passport_expiry'],
   // Health insurance, one item per person covered, for booking a doctor in their network.
   insurance: ['provider', 'plan', 'member_id', 'group_number', 'holder', 'insurer_phone'],
   agent: ['username', 'password', 'totp_secret', 'notes'],
@@ -48,15 +45,12 @@ const FIELDS: Record<Section, string[]> = {
  * a task and the Vault page both show. The numbers beside them are only ever filled.
  */
 const SHOWN: Partial<Record<Section, string[]>> = {
-  travel: ['seat', 'meal', 'airlines', 'hotel_areas'],
   insurance: ['provider', 'plan'],
 }
 
 /** A card's security code: 3 digits, or 4 on an Amex. */
 const CVV = /^\d{3,4}$/
 
-/** A loyalty number's field: one per programme. */
-const LOYALTY = 'loyalty:'
 
 export class VaultError extends Error {}
 
@@ -84,43 +78,10 @@ function hintFor(section: Section, f: Record<string, string>, sites: string[]): 
   if (section === 'login' || section === 'agent') return [f.username, sites[0]].filter(Boolean).join(' · ') || null
   // An address says where it is, and a phone number item shows the number, so each is told apart at a glance.
   if (section === 'personal') return [f.city, f.country].filter(Boolean).join(', ') || f.phone || null
-  const first = (v: string) => v.charAt(0).toUpperCase() + v.slice(1)
-  if (section === 'travel') {
-    const programmes = Object.keys(f).filter((k) => k.startsWith(LOYALTY)).map((k) => k.slice(LOYALTY.length))
-    // "No preference" is an answer too: kept, so a booking does not ask again.
-    const any = (v: string | undefined, what: string) => v && (/^(any|no preference|none|don'?t mind|either)$/i.test(v.trim()) ? `any ${what}` : `${v.replace(new RegExp(`\\s*${what}s?$`, 'i'), '')} ${what}`)
-    const parts = [any(f.seat, 'seat'), any(f.meal, 'meal'), f.airlines && `flies ${f.airlines}`, f.hotel_areas && `stays ${f.hotel_areas}`, programmes.length && `member of ${programmes.join(', ')}`]
-    return parts.filter(Boolean).map((p) => first(String(p))).join(' · ').slice(0, 300) || null
-  }
   if (section === 'insurance') return [f.provider, f.plan].filter(Boolean).join(' · ').slice(0, 300) || null
   return null
 }
 
-/**
- * Loyalty numbers as the person wrote them, one a line, the number last ("Flying Blue 1234567"), into one field
- * per programme. Fields already named "loyalty:<programme>" are kept as they are.
- */
-function loyaltyFields(input: Record<string, unknown>): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const [k, v] of Object.entries(input)) {
-    if (!k.startsWith(LOYALTY) || v === undefined || v === null) continue
-    const name = programme(k.slice(LOYALTY.length))
-    const number = String(v).trim()
-    if (name && number) out[LOYALTY + name] = number
-  }
-  for (const line of String(input.loyalty ?? '').split(/\r?\n/)) {
-    const words = line.trim().split(/\s+/).filter(Boolean)
-    if (!words.length) continue
-    const number = words.pop()!
-    const name = programme(words.join(' '))
-    if (!name || !/\d/.test(number)) throw new VaultError('Write each loyalty number after its programme, one a line, like Flying Blue 1234567.')
-    out[LOYALTY + name] = number
-  }
-  return out
-}
-
-/** A programme's name, as a field name: plain words, without the punctuation people put before the number. */
-const programme = (s: string) => s.replace(/[\s:;,.\-–—#]+$/u, '').replace(/[\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60)
 
 /** Checks and normalises what the person entered. */
 export function clean(section: Section, input: Record<string, unknown>): Record<string, string> {
@@ -143,9 +104,8 @@ export function clean(section: Section, input: Record<string, unknown>): Record<
     out.exp_year = String(y)
     if (out.cvv !== undefined && !CVV.test(out.cvv)) throw new VaultError('The security code is the 3 or 4 digits on the card.')
   }
-  if (section === 'travel') Object.assign(out, loyaltyFields(input))
   if ((section === 'login' || section === 'agent') && !out.password && !out.username) throw new VaultError('Enter a username or password.')
-  if ((section === 'travel' || section === 'insurance') && !Object.keys(out).length) throw new VaultError('Fill in at least one detail.')
+  if (section === 'insurance' && !Object.keys(out).length) throw new VaultError('Fill in at least one detail.')
   if (out.totp_secret) totp(out.totp_secret) // throws on a bad setup key
   return out
 }
@@ -210,7 +170,6 @@ export const vault = {
     }
     if (field === 'exp') return `${f.exp_month}/${f.exp_year?.slice(-2)}`
     if (field === 'exp_year_2') return f.exp_year?.slice(-2) ?? ''
-    if (field.startsWith(LOYALTY)) return loyaltyNumber(f, field.slice(LOYALTY.length))
     const v = f[field]
     if (v === undefined) throw new VaultError(`This item has no ${field}.`)
     return v
@@ -244,10 +203,10 @@ export const vault = {
   },
 
   /**
-   * Saves details into a person's profile of one section (their travel profile, Mum's insurance): into the item of
+   * Saves details into a person's profile of one section (Mum's insurance): into the item of
    * that label when there is one, otherwise a new one. Returns the item's id, or undefined when nothing was given.
    */
-  async saveProfile(userId: string, section: 'travel' | 'insurance' | 'personal', label: string, input: Record<string, unknown>): Promise<string | undefined> {
+  async saveProfile(userId: string, section: 'insurance' | 'personal', label: string, input: Record<string, unknown>): Promise<string | undefined> {
     const given = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== ''))
     if (!Object.keys(given).length) return undefined
     const fields = clean(section, given)
@@ -266,20 +225,6 @@ export const vault = {
   },
 }
 
-/**
- * The loyalty number for a programme, named as the task names it: exactly, or in part ("Flying Returns" for
- * "Air India Flying Returns"), when only one programme matches.
- */
-function loyaltyNumber(f: Record<string, string>, asked: string): string {
-  const want = programme(asked).toLowerCase()
-  const all = Object.keys(f).filter((k) => k.startsWith(LOYALTY))
-  const exact = all.find((k) => k.slice(LOYALTY.length).toLowerCase() === want)
-  if (exact) return f[exact]!
-  const near = want ? all.filter((k) => { const n = k.slice(LOYALTY.length).toLowerCase(); return n.includes(want) || want.includes(n) }) : []
-  if (near.length === 1) return f[near[0]!]!
-  const names = all.map((k) => k.slice(LOYALTY.length)).join(', ')
-  throw new VaultError(near.length ? `More than one programme matches ${asked}: ${names}. Name the one you mean.` : `No loyalty number for ${asked}.${names ? ` Saved programmes are ${names}.` : ''}`)
-}
 
 // ---- CVVs: memory only, one checkout, 30 minutes --------------------------
 //

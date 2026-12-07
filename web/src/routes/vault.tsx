@@ -3,7 +3,7 @@
 // info. Items can be deleted.
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronRight, CreditCard, HeartPulse, KeyRound, MapPin, Phone, Plane, Plus, Trash2, UserRound } from 'lucide-react'
+import { ChevronRight, CreditCard, HeartPulse, KeyRound, MapPin, Phone, Plus, Trash2, UserRound } from 'lucide-react'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Empty, Row, Section } from '@/components/ui/card'
@@ -30,23 +30,22 @@ interface Item {
 const SECTIONS = [
   { id: 'login', title: 'Logins', empty: 'No logins saved.', holds: ['login', 'agent'] },
   { id: 'card', title: 'Cards', empty: 'No cards saved.', holds: ['card'] },
-  { id: 'personal', title: 'Personal info', empty: 'No personal info saved.', holds: ['personal', 'travel', 'insurance'] },
+  { id: 'personal', title: 'Personal info', empty: 'No personal info saved.', holds: ['personal', 'insurance'] },
 ] as const
 
-const ICON = { login: KeyRound, agent: KeyRound, card: CreditCard, personal: UserRound, address: MapPin, phone: Phone, travel: Plane, insurance: HeartPulse } as const
+const ICON = { login: KeyRound, agent: KeyRound, card: CreditCard, personal: UserRound, address: MapPin, phone: Phone, insurance: HeartPulse } as const
 
 /** What a personal info item is, from the fields it holds: an address, a phone number, or someone's details. */
 const iconOf = (i: Item) => (i.section !== 'personal' ? ICON[i.section] : i.fields.includes('name') || i.fields.includes('date_of_birth') ? ICON.personal : i.fields.includes('address_line1') ? ICON.address : i.fields.includes('phone') ? ICON.phone : ICON.personal)
 
 /** What each popup is called. */
-const TITLE: Record<Kind, string> = { login: 'Add login', card: 'Add card', address: 'Add address', phone: 'Add phone number', personal: 'Add someone else', travel: 'Add travel details', insurance: 'Add health insurance' }
+const TITLE: Record<Kind, string> = { login: 'Add login', card: 'Add card', address: 'Add address', phone: 'Add phone number', personal: 'Add someone else', insurance: 'Add health insurance' }
 
 /** What the + under Personal info can add. */
 const PERSONAL: { kind: Kind; title: string; detail: string }[] = [
   { kind: 'address', title: 'Address', detail: 'Home, office or anywhere you get things delivered' },
   { kind: 'phone', title: 'Phone number', detail: 'Another number of yours, like a work phone' },
   { kind: 'personal', title: 'Someone you book for', detail: 'Their name and date of birth, like Mum' },
-  { kind: 'travel', title: 'Travel', detail: 'Seat, meal, passport and loyalty numbers' },
   { kind: 'insurance', title: 'Health insurance', detail: 'Insurer, plan and member ID' },
 ]
 

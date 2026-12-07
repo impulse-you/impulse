@@ -112,7 +112,7 @@ test('a booked flight plans the check-in offer, when to leave and status checks 
     ['watch', 'Status of AF 1234', '2026-12-12T00:40:00.000Z'],
     ['watch', 'Status of AF 1234', '2026-12-12T04:10:00.000Z'],
   ])
-  assert.match(planned[0]!.payload.instructions, /^Web check-in has opened for Flight AF 1234 Paris to Nice \(PNR X7QK2P\), departing Sat 12 Dec, 07:40 their time from Paris Orly, terminal 2\. Offer .* choosing the seat their travel profile in the vault prefers .* Ask; don't act until they say yes\./)
+  assert.match(planned[0]!.payload.instructions, /^Web check-in has opened for Flight AF 1234 Paris to Nice \(PNR X7QK2P\), departing Sat 12 Dec, 07:40 their time from Paris Orly, terminal 2\. Offer .* choosing the seat they prefer .* Ask; don't act until they say yes\./)
   assert.match(planned[1]!.payload.instructions, /two hours before departure/)
   // The habit planner sees the check-in as planned, so it does not offer it a second time.
   const model = new ScriptedModel([], [{ offers: [] }]).install()
@@ -128,7 +128,7 @@ test('a flight booked inside its check-in window is offered check-in at once; an
   const { u } = await person({ timeZone: 'Asia/Kolkata' })
   const now = new Date('2026-12-08T10:00:00+05:30')
   const said = await followThrough(u, { kind: 'flight', title: 'Flight AI 101 Delhi to New York', flight: 'AI 101', start: '2026-12-09T09:00:00+05:30', checkin_opens: '2026-12-07T09:00:00+05:30', international: true }, now)
-  assert.match(said, /Web check-in is already open: offer to check them in now, with the seat their travel profile prefers\./)
+  assert.match(said, /Web check-in is already open: offer to check them in now, with the seat they prefer\./)
   const planned = await q<{ kind: string; next_run_at: Date; payload: { instructions: string } }>(`SELECT kind, next_run_at, payload FROM schedules WHERE user_id = $1 ORDER BY next_run_at`, [u.id])
   // Five hours before a 09:00 flight is 04:00, so the note comes at 20:45 the evening before.
   assert.deepEqual(planned.map((s) => [s.kind, s.next_run_at.toISOString()]), [['reminder', '2026-12-08T15:15:00.000Z'], ['watch', '2026-12-08T21:30:00.000Z'], ['watch', '2026-12-09T01:00:00.000Z']])

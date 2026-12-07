@@ -50,7 +50,7 @@ export const LEARN_RULE = `A person has just written to their personal assistant
 
 What they stated themselves as true or as a standing preference, and what they are trying to get done or want to hand off. A fact you can conclude from what they wrote with near certainty may be kept too, marked inferred ("pick me up from my office in Bandra" means they work in Bandra). Not what they want done now ("book a table for 4 at 8" is a request, not a preference), not plans or one-off events, not guesses, not what someone else said, and nothing already known: the list of what is known is below, and a fact there in other words is known. Most messages hold nothing worth keeping: then return no notes.
 
-Their own travel preferences also go in travel, so their bookings use them: seat (window or aisle), meal on flights, the airlines they prefer, where they like to stay, and a loyalty programme with its number, or a known traveller or redress number, when they give one. Use "" (or no loyalty entries) for what they did not say, and leave travel empty for anyone else's. Never write a loyalty, traveller, passport, insurance or card number into a note: a number goes only in travel.
+How they like to travel (a window or aisle seat, a meal on flights, the airlines they prefer, where they like to stay) is a preference like any other. Never write a loyalty, traveller, passport, insurance or card number into a note: such a number is not kept at all.
 
 Separately, correction: if what they wrote says the assistant's last answer or action was wrong or not what they wanted ("no, that's wrong", "not that one", "I said 9"), write one or two sentences saying what was asked, what the assistant did and what was wrong with it, so the assistant can learn from it. Never a name, a number, an address, a place they live or anything else about them: write "the person", "a restaurant", "a time". Otherwise correction is "".
 
@@ -61,16 +61,10 @@ const LEARNED_KINDS = ['person', 'preference', 'fact', 'goal']
 
 interface Learned {
   notes: Array<{ kind: 'person' | 'preference' | 'fact' | 'goal'; subject: string; text: string; basis?: 'said' | 'inferred'; replaces: string }>
-  travel?: { seat: string; meal: string; airlines: string; hotel_areas: string; loyalty: Array<{ programme: string; number: string }>; known_traveller_number: string; redress_number: string }
   /** What the assistant got wrong, when they said so; otherwise empty. */
   correction?: string
 }
 
-/** Their own travel profile in the vault, where a task booking for them reads it. Set by src/vault. */
-let saveTravel: ((userId: string, fields: Record<string, string>) => Promise<unknown>) | undefined
-export function setTravelSaver(f: typeof saveTravel) {
-  saveTravel = f
-}
 
 /**
  * Reads what the person wrote in this wake and keeps what they said about themselves. Only their own words:
@@ -116,32 +110,14 @@ export async function learnFrom(user: User, evs: AgentEvent[], judge: typeof dec
       type: 'object',
       properties: {
         notes: { type: 'array', items: { type: 'object', properties: { kind: { type: 'string', enum: LEARNED_KINDS }, subject: { type: 'string' }, text: { type: 'string' }, basis: { type: 'string', enum: ['said', 'inferred'] }, replaces: { type: 'string' } }, required: ['kind', 'subject', 'text', 'basis', 'replaces'], additionalProperties: false } },
-        travel: {
-          type: 'object',
-          properties: {
-            seat: { type: 'string' }, meal: { type: 'string' }, airlines: { type: 'string' }, hotel_areas: { type: 'string' },
-            loyalty: { type: 'array', items: { type: 'object', properties: { programme: { type: 'string' }, number: { type: 'string' } }, required: ['programme', 'number'], additionalProperties: false } },
-            known_traveller_number: { type: 'string' }, redress_number: { type: 'string' },
-          },
-          required: ['seat', 'meal', 'airlines', 'hotel_areas', 'loyalty', 'known_traveller_number', 'redress_number'],
-          additionalProperties: false,
-        },
         correction: { type: 'string' },
       },
-      required: ['notes', 'travel', 'correction'],
+      required: ['notes', 'correction'],
       additionalProperties: false,
     },
   })
   const shown = new Set(known.map((m) => m.id))
   let changed = 0
-  // Straight into the vault, sealed: a number said in chat is never kept as a note a task or the agent reads.
-  const tr = out.travel
-  if (tr && saveTravel) {
-    const fields: Record<string, string> = { seat: tr.seat, meal: tr.meal, airlines: tr.airlines, hotel_areas: tr.hotel_areas, known_traveller_number: tr.known_traveller_number, redress_number: tr.redress_number }
-    for (const l of tr.loyalty ?? []) if (l.programme?.trim() && l.number?.trim()) fields[`loyalty:${l.programme}`] = l.number
-    const given = Object.fromEntries(Object.entries(fields).filter(([, v]) => typeof v === 'string' && v.trim()))
-    if (Object.keys(given).length && (await saveTravel(user.id, given))) changed++
-  }
   for (const n of out.notes) {
     const text = n.text.trim()
     // A number that identifies or pays is never kept as a note, whoever said it (sensitive.ts). Their own word on

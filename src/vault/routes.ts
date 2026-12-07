@@ -8,9 +8,7 @@ import { findLink, useLink } from '../agent/links.ts'
 import { setTaskVault } from '../agent/task.ts'
 import { applyAnswer } from '../agent/answers.ts'
 import { addMainTools } from '../agent/turn.ts'
-import { setTravelSaver } from '../memory/learn.ts'
 import { events, jobs, questions, tasks, type User } from '../db/repo.ts'
-import { travelTool } from './traveller.ts'
 
 function me(ctx: Ctx): User {
   if (!ctx.user) throw new AuthError('Please sign in.', 401)
@@ -42,7 +40,7 @@ route('POST', '/api/vault', async (_req, res, ctx) => {
   const u = me(ctx)
   const b = parse(ctx)
   const section = String(b.section) as Section
-  if (!(ADDED_BY_PERSON as readonly string[]).includes(section)) throw new AuthError('Pick Logins, Cards, Personal info, Travel or Health insurance.')
+  if (!(ADDED_BY_PERSON as readonly string[]).includes(section)) throw new AuthError('Pick Logins, Cards, Personal info or Health insurance.')
   const item = await guarded(() => vault.add(u.id, section, String(b.label ?? ''), b.fields ?? {}, Array.isArray(b.sites) ? b.sites.map(String) : []))
   json(res, 200, { item })
 })
@@ -101,6 +99,3 @@ setTaskVault({
   saveTotp: (userId, itemId, secret) => vault.setFields(userId, itemId, { totp_secret: secret }),
 })
 
-// What they say about how they travel is kept in their travel profile, where every booking reads it.
-setTravelSaver((userId, fields) => vault.saveProfile(userId, 'travel', 'Me', fields))
-addMainTools((user) => [travelTool(user)])
