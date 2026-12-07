@@ -153,6 +153,10 @@ test('a saved security code is typed only while the task holds their yes to a pu
   await fill(card.id)
   assert.equal(await page.inputValue('#cvc'), '737')
   await assert.rejects(fill(other.id), /yes/, 'a yes is for the card it names')
+  // Once the order is placed with it, the yes is spent, and the code is not typed again.
+  await tools.place_order!.run({ approval_id: asked, ...press })
+  await assert.rejects(fill(card.id), /yes/, 'not after the order is placed')
+  await q(`UPDATE questions SET meta = meta - 'used' WHERE id = $1`, [asked])
   // A yes that has run out no longer opens it.
   await q(`UPDATE questions SET answered_at = now() - interval '31 minutes' WHERE id = $1`, [asked])
   await assert.rejects(fill(card.id), /yes/)
