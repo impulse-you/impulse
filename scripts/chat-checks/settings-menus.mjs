@@ -78,9 +78,9 @@ for (const [name, engine, device, plat] of DEVICES) {
   say(`${name}, no row opens What Impulse knows`, !rows.some((r) => r.href === '/settings/memory' || /what impulse knows/i.test(r.title)))
   say(`${name}, no row opens Reminders and routines`, !rows.some((r) => r.href === '/settings/reminders' || /reminders/i.test(r.title)))
 
-  // The Action Button is an iPhone's: its row is in Contact on an iPhone and a computer, never on Android.
+  // The Action Button was removed (owner, 2026-12-08): no row offers it on any device.
   const actionButton = await p.getByRole('link', { name: 'Set up the Action Button' }).count()
-  say(`${name}, the Action Button row is ${name === 'Android' ? 'left out' : 'in Contact'}`, name === 'Android' ? actionButton === 0 : actionButton === 1)
+  say(`${name}, no row offers the Action Button`, actionButton === 0)
 
   if (!phone) {
     // A row is a link with the hand, lit on hover like the app's other clickable rows.

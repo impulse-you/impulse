@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, AtSign, Calendar, ChevronDown, Contact, Ellipsis, ExternalLink, FileText, HardDrive, KeyRound, Mail, MessageCircle, Phone, Presentation, ShieldCheck, SlidersHorizontal, Smartphone, SquareCheck, Table, User, UserCog, Zap } from 'lucide-react'
+import { ArrowUpRight, AtSign, Calendar, ChevronDown, Contact, Ellipsis, ExternalLink, FileText, HardDrive, KeyRound, Mail, MessageCircle, Phone, Presentation, ShieldCheck, SlidersHorizontal, Smartphone, SquareCheck, Table, User, UserCog } from 'lucide-react'
 import { api, type Me } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Card, LinkRow, Row, Section, Tag } from '@/components/ui/card'
@@ -21,7 +21,6 @@ import { useTitle } from '@/lib/page'
 import { SayHi } from '@/components/say-hi'
 import { AddToHomeScreen } from '@/components/install'
 import { addPasskey as addPasskeyNow } from '@/components/passkey-offer'
-import { habits } from '@/lib/habits'
 import { useTheme } from '@/lib/theme'
 import { connectError } from '@/lib/connect-error'
 import { Edit, useChange } from './settings-pages'
@@ -214,14 +213,6 @@ export function Settings() {
             <Button size="sm" variant="outline" asChild><a href={`https://t.me/${numbers.telegram}`} aria-label="Open Telegram"><Opens /></a></Button>
           </Row>
         ) : null}
-        {/* An iPhone's button: no use on an Android phone, so not offered there. */}
-        {habits() === 'android' ? null : (
-          <Row icon={<Zap />} title="Action Button" detail="Press it and speak to Impulse.">
-            <Button size="sm" variant="outline" asChild>
-              <Link to="/shortcut" aria-label="Set up the Action Button">Set up</Link>
-            </Button>
-          </Row>
-        )}
       </Section>
 
       <AccountSection me={me.data} />
