@@ -132,9 +132,12 @@ test('ringing Impulse from a number the network vouches for, or writing in a gro
   assert.ok(justNow((await marks(member)).used), 'a group message counts as use')
   assert.ok(!justNow((await marks(member)).wrote), 'not as writing to Impulse')
   // Someone who only calls or only uses groups is not dormant: the passes take them.
-  await q(`UPDATE users SET next_habits_at = $2 WHERE id = ANY($1)`, [[caller, member], new Date(T.getTime() - 60_000)])
+  // Due a minute before the pass runs. T is half past the hour, so it is still ahead of the clock in the first
+  // half of every hour, and a time measured from T would not be due yet then.
+  const now = new Date()
+  await q(`UPDATE users SET next_habits_at = $2 WHERE id = ANY($1)`, [[caller, member], new Date(now.getTime() - 60_000)])
   await q(`DELETE FROM jobs`)
-  await queueHabits(new Date(), 10, 6 * 3600_000)
+  await queueHabits(now, 10, 6 * 3600_000)
   assert.deepEqual(await jobsFor('habits'), [caller, member].sort())
 })
 
