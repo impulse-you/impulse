@@ -96,7 +96,8 @@ setTaskVault({
   fill: (userId) => (itemId, field, pageUrl) => vault.reveal(userId, itemId, field, pageUrl),
   newLogin: (userId, label, site, username) => vault.newAgentLogin(userId, label, site, username),
   forgetCvv: dropCvv,
-  savedCvvCard: (userId, cardId) => vault.savedCvvCard(userId, cardId),
+  card: (userId, cardId) => vault.cardInfo(userId, cardId),
+  cvvCardsEnding: (userId, last4) => vault.cvvCardsEnding(userId, last4),
   saveTotp: (userId, itemId, secret) => vault.setFields(userId, itemId, { totp_secret: secret }),
 })
 

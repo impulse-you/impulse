@@ -216,15 +216,21 @@ export const vault = {
     return v
   },
 
-  /** The card's name and last digits when its security code is saved, so paying with it needs only a yes. */
-  async savedCvvCard(userId: string, id: string): Promise<{ label: string; last4: string } | undefined> {
+  /** A vault card's name, its last four digits and whether its security code is saved, for the approval to name it. */
+  async cardInfo(userId: string, id: string): Promise<{ label: string; last4: string; cvv: boolean } | undefined> {
     const [r] = await orm().select({ section: vaultItems.section, label: vaultItems.label, hint: vaultItems.hint, filled: vaultItems.filled }).from(vaultItems).where(mine(userId, id))
-    if (r?.section !== 'card' || !r.filled?.includes('cvv')) return undefined
-    return { label: r.label, last4: (r.hint ?? '').replace(/\D/g, '').slice(-4) }
+    if (r?.section !== 'card') return undefined
+    return { label: r.label, last4: (r.hint ?? '').replace(/\D/g, '').slice(-4), cvv: !!r.filled?.includes('cvv') }
   },
 
   async hasSavedCvv(userId: string, id: string): Promise<boolean> {
-    return !!(await vault.savedCvvCard(userId, id))
+    return !!(await vault.cardInfo(userId, id))?.cvv
+  },
+
+  /** The vault cards with a saved security code that end in these four digits. */
+  async cvvCardsEnding(userId: string, last4: string): Promise<string[]> {
+    const rows = await orm().select({ id: vaultItems.id, hint: vaultItems.hint, filled: vaultItems.filled }).from(vaultItems).where(and(eq(vaultItems.userId, userId), eq(vaultItems.section, 'card')))
+    return rows.filter((r) => r.filled?.includes('cvv') && (r.hint ?? '').replace(/\D/g, '').slice(-4) === last4).map((r) => r.id)
   },
 
   /** Adds or replaces fields of an item (an authenticator key the agent enrolled, a seat preference they gave). */

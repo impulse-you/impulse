@@ -867,6 +867,19 @@ export const questions = {
       f.seller !== undefined ? sql`lower(trim(${t.questions.meta}->>'seller')) = lower(trim(${f.seller}))` : undefined,
     )).orderBy(desc(t.questions.createdAt)),
   /** Marks an approval used, once; false if it already was. `key` marks something else done once (an undo). */
+  /**
+   * Lets an approval stand for one more click, once: used when the click it was spent on only opened the
+   * payment step (the page still offers a button that pays, and shows no order). False if it already was.
+   */
+  async reopenApproval(id: string): Promise<boolean> {
+    const r = await orm()
+      .update(t.questions)
+      .set({ meta: sql`jsonb_set(jsonb_set(coalesce(${t.questions.meta}, '{}'::jsonb), '{used}', 'false'), '{reopened}', 'true')` })
+      .where(and(eq(t.questions.id, id), sql`coalesce(${t.questions.meta}->>'reopened', 'false') <> 'true'`))
+      .returning({ id: t.questions.id })
+    return r.length === 1
+  },
+
   async useApproval(id: string, key = 'used'): Promise<boolean> {
     const r = await orm()
       .update(t.questions)
