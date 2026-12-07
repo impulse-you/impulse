@@ -190,6 +190,14 @@ export async function paysFromBalance(page: Page): Promise<boolean> {
 /** How long a yes to a purchase holds: past it, the person is asked again before anything is paid. */
 export const APPROVAL_HOLDS_MS = 30 * 60_000
 
+/** Whether this task holds the person's yes, still fresh, to a purchase paid with this vault card. */
+async function yesForCard(userId: string, taskId: string, cardId: string): Promise<boolean> {
+  // Bounded by when it was asked, so the per-person index on questions serves it.
+  const rows = await q(`SELECT 1 FROM questions WHERE user_id = $1 AND created_at > now() - interval '2 days' AND task_id = $2 AND kind = 'purchase'
+    AND answer IS TRUE AND answered_at > now() - $4 * interval '1 millisecond' AND meta->>'cardItemId' = $3 LIMIT 1`, [userId, taskId, cardId, APPROVAL_HOLDS_MS])
+  return rows.length > 0
+}
+
 // Words that name what is to be paid now, words that name a total that may be only part of it ("Item total"),
 // in English and Hindi, and words beside them that name some other sum.
 const PAYABLE = /\b(grand total|order total|total payable|total due|net payable|amount (payable|due|to pay)|to pay|you pay|payable|pay now)\b/gi
@@ -456,7 +464,14 @@ export async function newlyAdded(taskId: string, s: { added?: number }, tool: st
 }
 
 export async function taskTools(user: User, task: Task, session: BrowserSession, s: RunState): Promise<Tool[]> {
-  const base = browserTools(session, { userId: user.id, ...(vault ? { fill: vault.fill(user.id) } : {}) })
+  const fill = vault?.fill(user.id)
+  // A card's security code completes the card, so it is typed only while this task holds their yes, given in the
+  // last half hour, to a purchase with that very card. A page that asks for it before then gets nothing.
+  const guardedFill: VaultFill | undefined = fill && (async (itemId, field, pageUrl) => {
+    if (field === 'cvv' && !(await yesForCard(user.id, task.id, itemId))) throw new Error('Not filled. A card\'s security code is typed only after the person has said yes to a purchase with that card in this task (request_purchase_approval), within the last 30 minutes.')
+    return fill(itemId, field, pageUrl)
+  })
+  const base = browserTools(session, { userId: user.id, ...(guardedFill ? { fill: guardedFill } : {}) })
   // Payment controls need an approval: clicks, Enter, Space and form submits that would pay are refused and
   // routed to place_order.
   const refuse = () => {
@@ -604,7 +619,7 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         // A card from the vault needs its CVV, which only the confirmation link takes, unless they saved it.
         if (ahead && i.payment === 'vault_card' && !(typeof i.card_item_id === 'string' && (await vault?.savedCvvCard(user.id, i.card_item_id)))) return ask(i, { lead: 'You said yes to this ahead of time, and your card still needs its security code.' })
         if (ahead) {
-          const qid = await questions.add({ userId: user.id, taskId: task.id, messageId: '', threadKey: '', text: summary, kind: 'purchase', meta: { item: i.item, seller: i.seller, total: i.total, payment: i.payment, advance: ahead.id, max: ahead.max } })
+          const qid = await questions.add({ userId: user.id, taskId: task.id, messageId: '', threadKey: '', text: summary, kind: 'purchase', meta: { item: i.item, seller: i.seller, total: i.total, payment: i.payment, cardItemId: i.card_item_id ?? null, advance: ahead.id, max: ahead.max } })
           await questions.answer(qid, true)
           await sendToUser(user, { kind: 'text', text: `Buying ${String(i.item).replace(/\.$/, '')} from ${i.seller} for ${i.total}, as you said yes to ahead of time.`, ...(task.startedBy ? { replyTo: task.startedBy } : {}) }, { origin: 'task', taskId: task.id, ...(task.channel ? { channel: task.channel } : {}) })
           return `Approved ahead of time: they said yes to this before, up to ${ahead.max}. Approval id ${qid}. Complete it with place_order now.`

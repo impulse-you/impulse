@@ -138,6 +138,29 @@ test('a vault card with its security code saved is approved with a yes in chat, 
   assert.equal(await page.title(), 'ORDERED 1')
 })
 
+test('a saved security code is typed only while the task holds their yes to a purchase with that card', opts, async () => {
+  const { user, tools } = await setup()
+  const card = await vault.add(user.id, 'card', 'Visa', { number: '4111111111111111', exp_month: '12', exp_year: '2031', cvv: '737' })
+  const other = await vault.add(user.id, 'card', 'Amex', { number: '378282246310005', exp_month: '12', exp_year: '2031', cvv: '1234' })
+  await page.setContent(`<html><head><title>Checkout</title></head><body><p>Total ₹55</p><input id="cvc" aria-label="CVC"><button id="pay">Place order</button></body></html>`)
+  const fill = (id: string) => tools.fill_from_vault!.run({ target: '#cvc', item_id: id, field: 'cvv' })
+  // A page that asks for the code before anyone said yes gets nothing.
+  await assert.rejects(fill(card.id), /yes/)
+  assert.equal(await page.inputValue('#cvc'), '')
+  const asked = approvalId(await tools.request_purchase_approval!.run({ ...order, payment: 'vault_card', card_item_id: card.id }))
+  await assert.rejects(fill(card.id), /yes/, 'not while the question is open')
+  await questions.answer(asked, true)
+  await fill(card.id)
+  assert.equal(await page.inputValue('#cvc'), '737')
+  await assert.rejects(fill(other.id), /yes/, 'a yes is for the card it names')
+  // A yes that has run out no longer opens it.
+  await q(`UPDATE questions SET answered_at = now() - interval '31 minutes' WHERE id = $1`, [asked])
+  await assert.rejects(fill(card.id), /yes/)
+  // The card's other details are filled as before, ahead of the yes.
+  await tools.fill_from_vault!.run({ target: '#cvc', item_id: other.id, field: 'exp_month' })
+  assert.equal(await page.inputValue('#cvc'), '12')
+})
+
 test('paying on delivery still asks first', opts, async () => {
   const { tools, state } = await setup()
   await tools.request_purchase_approval!.run({ ...order, payment: 'cash_on_delivery' })
