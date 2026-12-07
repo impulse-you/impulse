@@ -62,8 +62,9 @@ function Lines(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
 }
 
 export function VaultForm({ kind, site, who, onSave, onCancel, submitLabel = 'Save' }: { kind: Kind; site?: string; who?: string; onSave: (v: Saved) => Promise<void>; onCancel?: () => void; submitLabel?: string }) {
-  // A profile is someone's: their own unless the link was sent for another person ("Mum").
-  const [f, setF] = useState<Record<string, string>>({ label: site ?? who ?? (kind === 'travel' || kind === 'insurance' ? 'Me' : ''), sites: site ?? '' })
+  // Nothing is typed for the person except what the request already named: the site of a login, or who a profile
+  // is for when Impulse sent the link for someone else ("Mum"). The owner did not want "Me" typed in (2026-12-07).
+  const [f, setF] = useState<Record<string, string>>({ label: site ?? who ?? '', sites: site ?? '' })
   // The parts behind an Add row that are open. A login sent for one site shows that site.
   const [open, setOpen] = useState<Set<string>>(new Set(site ? ['sites'] : []))
   const [busy, setBusy] = useState(false)
