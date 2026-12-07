@@ -91,13 +91,13 @@ function Opens({ label = 'Open' }: { label?: string }) {
 
 /**
  * Account: who they are to Impulse, the apps they reach it from, and how they sign in. A line of detail each, as
- * short as it can be while still reading as a sentence; Name and the iCloud email change in place.
+ * short as it can be while still reading as a sentence. Name changes in place, and the iCloud email on its own page.
  */
 function AccountSection({ me }: { me: Me }) {
   const qc = useQueryClient()
   const change = useChange()
   const pk = useQuery({ queryKey: ['passkeys'], queryFn: () => api<{ passkeys: Array<{ id: string }>; canAdd: boolean }>('/passkeys') })
-  const [editing, setEditing] = useState<'name' | 'icloud'>()
+  const [editing, setEditing] = useState<'name'>()
   const [addingPasskey, setAddingPasskey] = useState(false)
   const { user, channels } = me
   const wa = channels.find((c) => c.channel === 'whatsapp')
@@ -124,28 +124,11 @@ function AccountSection({ me }: { me: Me }) {
           <Link to="/connect/whatsapp" aria-label={wa ? 'Change WhatsApp number' : 'Connect WhatsApp'}>{wa ? 'Change' : 'Connect'}</Link>
         </Button>
       </Row>
-      <Row icon={<AtSign />} title="iCloud email for iMessage" detail={editing === 'icloud' ? undefined : (icloud ?? 'Not added yet')} stack={editing === 'icloud'}>
-        {editing === 'icloud' ? (
-          <Edit
-            label="iCloud email for iMessage"
-            initial={icloud ?? ''}
-            type="email"
-            autoComplete="email"
-            placeholder="you@icloud.com"
-            required
-            onCancel={stopEditing}
-            onSave={async (email) => {
-              const ok = await attempt(() => api('/me/icloud', { email }), 'Email saved')
-              if (ok) {
-                await qc.invalidateQueries({ queryKey: ['me'] })
-                stopEditing()
-              }
-              return ok
-            }}
-          />
-        ) : (
-          <Button size="sm" variant="outline" aria-label={icloud ? 'Change iCloud email' : 'Add iCloud email'} onClick={() => setEditing('icloud')}>{icloud ? 'Change' : 'Add'}</Button>
-        )}
+      <Row icon={<AtSign />} title="iCloud email for iMessage" detail={icloud ?? 'Not linked'}>
+        {/* Its own page, as in Instinct: two codes prove it is them and that the address is theirs. */}
+        <Button size="sm" variant="outline" asChild>
+          <Link to="/link-icloud" aria-label={icloud ? 'Change iCloud email' : 'Add iCloud email'}>{icloud ? 'Change' : 'Add'}</Link>
+        </Button>
       </Row>
       <Row
         icon={<KeyRound />}

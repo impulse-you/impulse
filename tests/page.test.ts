@@ -209,7 +209,7 @@ test('an address the app does not have is answered as not found; a missing file 
   const real = await get('/assets/index-abc123.js')
   assert.equal(real.status, 200)
   assert.equal(real.headers.get('cache-control'), 'public, max-age=31536000, immutable')
-  for (const p of ['/signin', '/start', '/profile', '/shortcut', '/connect/whatsapp', '/s/abc', '/c/abc', '/invite/abc']) assert.equal((await get(p)).status, 200, p)
+  for (const p of ['/signin', '/start', '/profile', '/shortcut', '/connect/whatsapp', '/link-icloud', '/s/abc', '/c/abc', '/invite/abc']) assert.equal((await get(p)).status, 200, p)
 })
 
 test('on a shared Messages line, a person is told that number only once a text of theirs has arrived on it', opts, async () => {

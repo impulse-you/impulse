@@ -393,24 +393,10 @@ test('Settings changes the signed-in person’s own account, and checks what it 
   assert.equal((await api('/api/me', { cookie: a.cookie, body: { autopayLimit: 0 } })).status, 200, 'zero turns paying off')
 })
 
-test('an iCloud address links to the signed-in account', opts, async () => {
+test('linking an iCloud address needs a sign-in, and takes two codes (tests/icloud.test.ts)', opts, async () => {
+  for (const path of ['/api/me/icloud/start', '/api/me/icloud/confirm', '/api/me/icloud/send', '/api/me/icloud/verify']) assert.equal((await api(path, { body: {} })).status, 401, path)
   const a = await person()
-  assert.equal((await api('/api/me/icloud', { body: { email: 'a@icloud.com' } })).status, 401)
-  assert.deepEqual([(await api('/api/me/icloud', { cookie: a.cookie, body: { email: 'nope' } })).status, (await api('/api/me/icloud', { cookie: a.cookie, body: {} })).data.error], [400, 'Enter the email you use for iMessage.'])
-  assert.equal((await api('/api/me/icloud', { cookie: a.cookie, body: { email: ' Asha@iCloud.com ' } })).status, 200)
-  assert.equal((await identities.find('imessage', 'asha@icloud.com'))!.userId, a.u.id)
-  const me = await api('/api/me', { cookie: a.cookie })
-  assert.ok(me.data.channels.some((c: { channel: string; address: string }) => c.channel === 'imessage' && c.address === 'asha@icloud.com'))
-})
-
-test('an iCloud address linked to one account cannot be taken by another', opts, async () => {
-  const a = await person()
-  const b = await person()
-  await api('/api/me/icloud', { cookie: a.cookie, body: { email: 'asha@icloud.com' } })
-  const taken = await api('/api/me/icloud', { cookie: b.cookie, body: { email: 'asha@icloud.com' } })
-  assert.deepEqual([taken.status, taken.data.error], [409, 'That address is already linked to another Impulse account.'])
-  assert.equal((await identities.find('imessage', 'asha@icloud.com'))!.userId, a.u.id)
-  assert.equal((await api('/api/me/icloud', { cookie: a.cookie, body: { email: 'asha@icloud.com' } })).status, 200, 'its owner can save it again')
+  assert.equal((await api('/api/me/icloud', { cookie: a.cookie, body: { email: 'asha@icloud.com' } })).status, 404, 'an address is never saved without proof')
 })
 
 test('“Connect WhatsApp” gives a link with a plain greeting, or a one-time code for another number', opts, async () => {

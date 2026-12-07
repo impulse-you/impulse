@@ -35,7 +35,7 @@ export const STEP = /^\/connect-google\/?$/
 /** Every address the app itself answers (the rest are not found). */
 /** Who may open a page Impulse made: its owner's own choice, so it needs them signed in. */
 export const PAGE_SHARE = /^\/p\/[^/]+\/share\/?$/
-const PAGES = [/^\/$/, /^\/(signin|start|profile|shortcut|get-started)\/?$/, STEP, /^\/connect\/whatsapp\/?$/, /^\/(s|c)\/[^/]+\/?$/, /^\/invite\/[^/]+\/?$/, PAGE_SHARE, WORKSPACE]
+const PAGES = [/^\/$/, /^\/(signin|start|profile|shortcut|get-started)\/?$/, STEP, /^\/connect\/whatsapp\/?$/, /^\/link-icloud\/?$/, /^\/(s|c)\/[^/]+\/?$/, /^\/invite\/[^/]+\/?$/, PAGE_SHARE, WORKSPACE]
 export const isPage = (pathname: string) => PAGES.some((p) => p.test(pathname))
 
 const complete = (u: User) => !!u.name && !!u.email

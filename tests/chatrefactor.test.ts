@@ -165,7 +165,7 @@ test('a body that is not JSON is a bad request, not a server error', opts, async
   const errors = t.mock.method(console, 'error', () => {})
   const a = await person()
   // Not JSON, or JSON that is not an object: the chat's routes, and the account and passkey routes that parse the same way.
-  for (const path of ['/api/chat/send', '/api/chat/card', '/api/push/subscribe', '/api/me', '/api/me/icloud', '/api/me/delete']) {
+  for (const path of ['/api/chat/send', '/api/chat/card', '/api/push/subscribe', '/api/me', '/api/me/icloud/send', '/api/me/delete']) {
     for (const raw of ['{"id": "half', 'null', '[]', '3']) {
       const r = await api(path, a.cookie, raw)
       assert.equal(r.status, 400, `${path} ${raw}`)

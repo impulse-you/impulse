@@ -562,6 +562,7 @@ const PAGE_CODE: Array<[RegExp, string]> = [
   [/^\/profile\/?$/, 'src/routes/profile.tsx'],
   [/^\/shortcut\/?$/, 'src/routes/shortcut.tsx'],
   [/^\/connect\/whatsapp\/?$/, 'src/routes/connect-whatsapp.tsx'],
+  [/^\/link-icloud\/?$/, 'src/routes/link-icloud.tsx'],
   [/^\/invite\/[^/]+\/?$/, 'src/routes/invite.tsx'],
   [/^\/s\/[^/]+\/?$/, 'src/routes/secure.tsx'],
   [/^\/c\/[^/]+\/?$/, 'src/routes/connect-link.tsx'],

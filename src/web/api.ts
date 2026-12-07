@@ -111,15 +111,7 @@ route('GET', '/api/connectors', async (_req, res, ctx) => {
   json(res, 200, await connectorList(me(ctx).id))
 })
 
-/** Links an iCloud email so iMessages sent from it reach the agent (R2.13). */
-route('POST', '/api/me/icloud', async (_req, res, ctx) => {
-  const u = me(ctx)
-  const email = String(body<{ email?: unknown }>(ctx).email ?? '').trim().toLowerCase()
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new AuthError('Enter the email you use for iMessage.')
-  // Nothing here proves the address is theirs, so one already linked to another account stays with it.
-  if (!(await identities.claim(u.id, 'imessage', email))) throw new AuthError('That address is already linked to another Impulse account.', 409)
-  json(res, 200, { ok: true })
-})
+// Linking an iCloud email takes two codes now, as in Instinct (web/icloud.ts).
 
 /**
  * "Connect WhatsApp" (R1.11). From the account's own number a plain greeting
