@@ -47,11 +47,11 @@ export function InstallDialogs({ installed }: { installed?: boolean }) {
     // Android: the browser's own dialog. Without one, say why, and on Samsung Internet show its menu's steps.
     if (!s.canPrompt) return samsungInternet() ? setSamsungSteps(true) : toast(noDialogNote())
     if (!(await askToInstall())) return
-    // Agreeing is not installing yet: the browser may still show its own screens (Samsung shows Play Protect's,
-    // which take a person well past any short wait). So it is never said to be installed, nor are steps shown,
-    // until the browser itself says it is done, however long that takes.
-    toast('Finish installing in the window your browser shows. Impulse will then be in your apps.')
-    if (await installedWithin(5 * 60_000)) toast('Impulse is installed. Open it from your apps.')
+    // Agreeing is not installing: only the browser's own word that it is done counts (Samsung Internet answered
+    // "accepted" and installed nothing).
+    if (await installedWithin(10_000)) return toast('Impulse is installed. Open it from your apps.')
+    if (samsungInternet()) return setSamsungSteps(true)
+    toast('Finish in your browser to install Impulse. It will then be in your apps.')
   }), [s.canPrompt, s.platform])
   return (
     <>

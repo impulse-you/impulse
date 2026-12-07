@@ -115,7 +115,7 @@ const SAMSUNG_STEPS = 'To install Impulse, tap the menu (☰) at the bottom of S
 
 /**
  * Whether the browser says the app was installed within `ms`. Agreeing to the install dialog is not the install:
- * the browser may still show screens of its own (Samsung shows Play Protect's), so only this event says it is done.
+ * Samsung Internet answered "accepted" and installed nothing (owner, 2026-12-07), so only this event counts.
  */
 export function installedWithin(ms: number): Promise<boolean> {
   return new Promise((done) => {
