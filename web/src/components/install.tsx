@@ -10,7 +10,7 @@ import { Row, Section } from '@/components/ui/card'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { toast } from '@/components/ui/toast'
 import { api } from '@/lib/api'
-import { askToInstall, browser, installedWithin, noDialogNote, onInstallRequest, requestInstall, samsungInternet, shouldOffer, useInstall } from '@/lib/install'
+import { askToInstall, browser, noDialogNote, onInstallRequest, requestInstall, shouldOffer, useInstall } from '@/lib/install'
 import { InstallGuide } from '@/components/install-guide'
 
 /** The option itself. Settings decides where it sits. */
@@ -30,8 +30,6 @@ export function AddToHomeScreen() {
 export function InstallDialogs({ installed }: { installed?: boolean }) {
   const s = useInstall()
   const [how, setHow] = useState(false)
-  // Samsung Internet's own menu steps, shown when it gives no dialog or its dialog installed nothing.
-  const [samsungSteps, setSamsungSteps] = useState(false)
   const qc = useQueryClient()
   // Installed on a phone: recorded once on the account, the first time Impulse is opened as the app. That is the
   // one sign both phones give; agreeing to Android's install dialog does not count until the app is opened.
@@ -44,27 +42,15 @@ export function InstallDialogs({ installed }: { installed?: boolean }) {
   useEffect(() => onInstallRequest(async () => {
     // An iPhone: the guided demo.
     if (s.platform === 'ios') return setHow(true)
-    // Android: the browser's own dialog. Without one, say why, and on Samsung Internet show its menu's steps.
-    if (!s.canPrompt) return samsungInternet() ? setSamsungSteps(true) : toast(noDialogNote())
-    if (!(await askToInstall())) return
-    // Agreeing is not installing yet: the browser may still show its own screens (Samsung shows Play Protect's,
-    // which take a person well past any short wait). So it is never said to be installed, nor are steps shown,
-    // until the browser itself says it is done, however long that takes.
-    toast('Finish installing in the window your browser shows. Impulse will then be in your apps.')
-    if (await installedWithin(5 * 60_000)) toast('Impulse is installed. Open it from your apps.')
+    // Android: the browser's own dialog, then a toast. Without one, say why.
+    if (!s.canPrompt) return toast(noDialogNote())
+    if (await askToInstall()) toast('Impulse is installed. Open it from your apps.')
   }), [s.canPrompt, s.platform])
   return (
-    <>
-    <Dialog open={samsungSteps} onOpenChange={setSamsungSteps}>
-      <DialogContent title="Add Impulse to your Home Screen" description={noDialogNote()}>
-        <Button className="w-full" onClick={() => setSamsungSteps(false)}>OK</Button>
-      </DialogContent>
-    </Dialog>
     <Dialog open={how} onOpenChange={setHow}>
       <DialogContent title="Add Impulse to your Home Screen" description={s.inApp ? 'This page is open inside another app. Open it in Safari first. Tap the menu here and choose "Open in Safari" or "Open in browser".' : undefined}>
         <InstallGuide browser={browser()} />
       </DialogContent>
     </Dialog>
-    </>
   )
 }

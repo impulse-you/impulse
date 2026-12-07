@@ -101,28 +101,8 @@ export const shouldOffer = (s: Pick<InstallState, 'done' | 'platform'>): boolean
  */
 export function noDialogNote(ua = navigator.userAgent, inApp = insideAnotherApp(ua)): string {
   if (inApp) return 'This page is open inside another app. Open it in Chrome to install Impulse.'
-  // Samsung Internet offers its dialog once and may answer "accepted" without installing, so it is never assumed
-  // installed: its own menu's steps are given instead (owner, 2026-12-07).
-  if (samsungInternet(ua)) return SAMSUNG_STEPS
   if (/Chrome\//.test(ua) && !/Firefox|FxiOS|OPR\//.test(ua)) return 'Impulse is already installed on this phone. Open it from your apps.'
   return 'To install Impulse, open this page in Chrome.'
-}
-
-/** Samsung Internet, which says "Chrome" too. */
-export const samsungInternet = (ua = navigator.userAgent) => /SamsungBrowser\//.test(ua)
-
-const SAMSUNG_STEPS = 'To install Impulse, tap the menu (☰) at the bottom of Samsung Internet, then Add page to, then Home screen.'
-
-/**
- * Whether the browser says the app was installed within `ms`. Agreeing to the install dialog is not the install:
- * the browser may still show screens of its own (Samsung shows Play Protect's), so only this event says it is done.
- */
-export function installedWithin(ms: number): Promise<boolean> {
-  return new Promise((done) => {
-    const yes = () => (clearTimeout(t), done(true))
-    const t = setTimeout(() => (window.removeEventListener('appinstalled', yes), done(false)), ms)
-    window.addEventListener('appinstalled', yes, { once: true })
-  })
 }
 
 const asks = new Set<() => void>()

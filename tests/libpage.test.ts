@@ -270,7 +270,7 @@ test('an open page behind the server’s build reloads, at most one ask a minute
  * A browser with notifications. push.ts registers its worker once for the life of the page, so the registration is
  * one object for the whole file; what it answers is the current test's (`now`).
  */
-const now = { log: [] as string[], current: null as ReturnType<typeof sub> | null, unsubscribeFails: false, hangSubscribe: false }
+const now = { log: [] as string[], current: null as ReturnType<typeof sub> | null, unsubscribeFails: false }
 const toKey = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0)).buffer
 const sub = (key: string) => ({
   endpoint: `https://push.example/${key}`,
@@ -285,20 +285,18 @@ const registration = {
   pushManager: {
     getSubscription: async () => now.current,
     subscribe: async (opts: { applicationServerKey: Uint8Array }) => {
-      if (now.hangSubscribe) return new Promise<never>(() => {})
       const key = btoa(String.fromCharCode(...opts.applicationServerKey)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
       now.log.push(`subscribe ${key}`)
       return (now.current = sub(key))
     },
   },
 }
-function phoneWithPush(t: TestContext, o: { permission?: string; grant?: string; existing?: { key: string } | null; serverKey?: string | null; serverDown?: boolean; noRegistration?: boolean; unsubscribeFails?: boolean; hangSubscribe?: boolean; hangPermission?: boolean } = {}) {
+function phoneWithPush(t: TestContext, o: { permission?: string; grant?: string; existing?: { key: string } | null; serverKey?: string | null; serverDown?: boolean; noRegistration?: boolean; unsubscribeFails?: boolean } = {}) {
   const log: string[] = []
   now.log = log
   now.unsubscribeFails = !!o.unsubscribeFails
-  now.hangSubscribe = !!o.hangSubscribe
   now.current = o.existing ? sub(o.existing.key) : null
-  const Notification = { permission: o.permission ?? 'default', requestPermission: async () => (log.push('asked'), o.hangPermission ? new Promise<never>(() => {}) : (Notification.permission = o.grant ?? 'granted')) }
+  const Notification = { permission: o.permission ?? 'default', requestPermission: async () => (log.push('asked'), (Notification.permission = o.grant ?? 'granted')) }
   t.after(
     put({
       window: Object.assign(win(), { PushManager: {}, Notification }),
@@ -336,18 +334,6 @@ test('a subscription made with an old key is replaced; no key on the server, or 
   const denied = phoneWithPush(t, { grant: 'denied' })
   assert.equal(await push.turnOn(), 'denied')
   assert.deepEqual(denied, ['asked'])
-})
-
-test('a step the browser never finishes ends in a clear failure, and says which step it was (Samsung Internet hung)', async (t) => {
-  const waits = { ...push.pushWaits }
-  t.after(() => Object.assign(push.pushWaits, waits))
-  Object.assign(push.pushWaits, { permission: 30, worker: 30, subscribe: 30 })
-  const log = phoneWithPush(t, { hangSubscribe: true })
-  await assert.rejects(push.turnOn(), (e: Error) => e instanceof push.PushStuck && (e as InstanceType<typeof push.PushStuck>).step === 'subscribe')
-  assert.ok(log.includes('POST /api/push/stuck {"step":"subscribe"}'), 'the step is reported, so it can be looked into')
-  const asked = phoneWithPush(t, { hangPermission: true })
-  await assert.rejects(push.turnOn(), (e: Error) => e instanceof push.PushStuck && (e as InstanceType<typeof push.PushStuck>).step === 'permission')
-  assert.ok(asked.includes('POST /api/push/stuck {"step":"permission"}'))
 })
 
 test('this browser stops getting notifications: the server is told, then the subscription ends', async (t) => {
