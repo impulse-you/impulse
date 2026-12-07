@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { PNG } from 'pngjs'
-import { browser, insideAnotherApp, noDialogNote, platform, shouldOffer } from '../web/src/lib/install.ts'
+import { browser, insideAnotherApp, installedWithin, noDialogNote, platform, samsungInternet, shouldOffer } from '../web/src/lib/install.ts'
 import { DEMO, demoNote, listStepFor, stepsFor, videoStepAt } from '../web/src/lib/install-steps.ts'
 
 const pub = new URL('../web/public/', import.meta.url)
@@ -128,9 +128,24 @@ test('Install on Android with no install dialog to show says why', () => {
   const samsung = 'Mozilla/5.0 (Linux; Android 15; SM-S921B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/28.0 Chrome/130.0.0.0 Mobile Safari/537.36'
   // Chrome shows its dialog only while the app is not installed.
   assert.match(noDialogNote(chrome), /already installed on this phone/)
-  assert.match(noDialogNote(samsung), /already installed on this phone/)
+  // Samsung Internet offers its dialog once, and may answer "accepted" without installing: it is never assumed to be
+  // installed, and is shown its own menu's steps instead (owner, 2026-12-07).
+  assert.equal(noDialogNote(samsung), 'To install Impulse, tap the menu (☰) at the bottom of Samsung Internet, then Add page to, then Home screen.')
+  assert.equal(samsungInternet(samsung), true)
+  assert.equal(samsungInternet(chrome), false)
   assert.match(noDialogNote('Mozilla/5.0 (Android 15; Mobile; rv:144.0) Gecko/144.0 Firefox/144.0'), /open this page in Chrome/)
   assert.match(noDialogNote(`${chrome} WhatsApp/2.25.1`), /inside another app/)
   // Not a tap that silently does nothing: the toast always names what to do.
   assert.ok(insideAnotherApp(`${chrome} WhatsApp/2.25.1`))
+})
+
+test('an install counts only when the browser says it is done, not when the dialog was agreed to', async (t) => {
+  const w = new EventTarget()
+  const before = (globalThis as { window?: unknown }).window
+  ;(globalThis as { window?: unknown }).window = w
+  t.after(() => void ((globalThis as { window?: unknown }).window = before))
+  const done = installedWithin(1000)
+  w.dispatchEvent(new Event('appinstalled'))
+  assert.equal(await done, true)
+  assert.equal(await installedWithin(50), false, 'no word from the browser in time: not installed')
 })

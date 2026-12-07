@@ -59,7 +59,7 @@ test('which iPhone browser’s steps to show, and when the page is inside anothe
 test('Install with no dialog to show says why, by browser', () => {
   assert.match(noDialogNote(UA.whatsapp), /inside another app/)
   assert.match(noDialogNote(UA.android), /already installed/)
-  assert.match(noDialogNote(UA.samsung), /already installed/, 'Samsung Internet says Chrome too')
+  assert.match(noDialogNote(UA.samsung), /Add page to, then Home screen/, 'Samsung Internet says Chrome too, but is never assumed installed')
   assert.match(noDialogNote(UA.firefoxAndroid), /open this page in Chrome/)
   assert.match(noDialogNote(UA.operaAndroid), /open this page in Chrome/)
   assert.match(noDialogNote(UA.android, true), /inside another app/)
