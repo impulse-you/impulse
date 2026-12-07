@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { expiresLine, historyLine, opensOutside, pageState, sizeWords, type ExportView } from '../web/src/lib/data-export.ts'
 import { checkTitle, codeSentLine } from '../web/src/lib/phone.ts'
 
-const e = (o: Partial<ExportView>): ExportView => ({ id: 'x', status: 'ready', createdAt: '2026-12-06T10:00:00Z', readyAt: '2026-12-06T10:05:00Z', expiresAt: '2026-12-13T10:05:00Z', size: 4_404_019, ...o })
+const e = (o: Partial<ExportView>): ExportView => ({ id: 'x', status: 'ready', createdAt: '2026-12-06T10:00:00Z', readyAt: '2026-12-06T10:05:00Z', expiresAt: '2026-12-13T10:05:00Z', size: 4_404_019, downloadedAt: null, downloadedOn: null, downloadedFrom: null, ...o })
 
 test('the page is in one state at a time: nothing yet, preparing, ready or failed (an expired one is nothing yet)', () => {
   assert.equal(pageState(undefined), 'none')
@@ -17,7 +17,11 @@ test('dates, sizes and the history read as plain words, with no colons, semicolo
   assert.equal(expiresLine(e({}), 'Asia/Kolkata'), 'Expires Dec 13, 2026, 3:35 PM')
   assert.equal(expiresLine(e({ expiresAt: null })), '')
   assert.deepEqual([sizeWords(null), sizeWords(500), sizeWords(2048), sizeWords(4_404_019), sizeWords(3 * 1024 ** 3)], ['', '500 bytes', '2.0 KB', '4.2 MB', '3.0 GB'])
-  assert.deepEqual(historyLine(e({}), 'UTC'), { title: 'Dec 6, 2026, 10:00 AM', detail: 'Ready · expires Dec 13, 2026 · 4.2 MB' })
+  assert.deepEqual({ ...historyLine(e({}), 'UTC'), downloaded: undefined }, { downloaded: undefined, title: 'Dec 6, 2026, 10:00 AM', detail: 'Ready · expires Dec 13, 2026 · 4.2 MB' })
+  // A downloaded export says when, on what and from where, as Instinct's history does.
+  assert.equal(historyLine(e({ downloadedAt: '2026-12-06T13:25:00Z', downloadedOn: 'Safari on iPhone', downloadedFrom: 'Ahmedabad, Gujarat' }), 'UTC').downloaded, 'Downloaded Dec 6, 2026, 1:25 PM · Safari on iPhone · Ahmedabad, Gujarat')
+  assert.equal(historyLine(e({ downloadedAt: '2026-12-06T13:25:00Z', downloadedOn: null, downloadedFrom: null }), 'UTC').downloaded, 'Downloaded Dec 6, 2026, 1:25 PM')
+  assert.equal(historyLine(e({}), 'UTC').downloaded, undefined, 'not downloaded, nothing said')
   assert.deepEqual(historyLine(e({ status: 'expired' }), 'UTC').detail, 'Expired · expired Dec 13, 2026 · 4.2 MB')
   assert.deepEqual(historyLine(e({ status: 'failed', expiresAt: null, size: null }), 'UTC').detail, 'Failed')
   assert.deepEqual(historyLine(e({ status: 'preparing', expiresAt: null, size: null }), 'UTC').detail, 'Preparing')

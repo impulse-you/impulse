@@ -197,28 +197,28 @@ for (const [name, engine, device, plat] of DEVICES) {
   await p.goto(base + '/settings/reminders', { waitUntil: 'load' })
   await p.locator('main nav a[href^="/settings/"]').first().waitFor({ timeout: 8000 }).catch(() => {})
   say(`${name}, /settings/reminders lands on Settings (${path(p)})`, path(p) === '/settings' && (await p.locator('main nav a[href^="/settings/"]').count()) >= 3)
-  // The old address of What Impulse knows, which may sit in a message already sent, lands on Data and privacy.
+  // The old address of What Impulse knows, which may sit in a message already sent, lands on Account management.
   await p.goto(base + '/settings/memory', { waitUntil: 'load' })
-  await p.waitForFunction(() => document.querySelector('main h1')?.textContent === 'Data and privacy', null, { timeout: 6000 }).catch(() => {})
-  say(`${name}, /settings/memory lands on Data and privacy (${path(p)})`, path(p) === '/settings/privacy' && (await p.locator('main h1').textContent()) === 'Data and privacy')
-  // Delete imported data is a row there now: its dialog says what goes, Cancel keeps everything, Delete does it.
-  const clear = p.getByRole('button', { name: 'Delete imported data' })
+  await p.waitForFunction(() => document.querySelector('main h1')?.textContent === 'Account management', null, { timeout: 6000 }).catch(() => {})
+  say(`${name}, /settings/memory lands on Account management (${path(p)})`, path(p) === '/settings/account-management' && (await p.locator('main h1').textContent()) === 'Account management')
+  // External data is a row there, as in Instinct: its dialog says what goes, Cancel keeps everything, Delete does it.
+  const clear = p.getByRole('button', { name: 'Delete external data' })
   await clear.waitFor({ timeout: 6000 })
   await press(clear)
   const asked = p.getByRole('alertdialog').or(p.getByRole('dialog'))
   const opened = await asked.waitFor({ timeout: 4000 }).then(() => true, () => false)
   const words = opened ? await asked.textContent() : ''
-  say(`${name}, Delete imported data asks first, saying what is removed and that accounts are disconnected`, opened && /Delete imported data\?/.test(words) && words.includes('What Impulse kept from your connected accounts is removed, including what it noticed in your mail and calendar and the orders it found there. Your accounts are disconnected, and you can connect them again at any time.'))
+  say(`${name}, External data's Delete asks first, saying what is removed and that accounts are disconnected`, opened && /Delete imported data\?/.test(words) && words.includes('What Impulse kept from your connected accounts is removed, including what it noticed in your mail and calendar and the orders it found there. Your accounts are disconnected, and you can connect them again at any time.'))
   await press(asked.getByRole('button', { name: 'Cancel' }))
   await asked.waitFor({ state: 'hidden', timeout: 4000 }).catch(() => {})
-  say(`${name}, Cancel closes it and stays on Data and privacy`, (await asked.count()) === 0 && path(p) === '/settings/privacy')
+  say(`${name}, Cancel closes it and stays on Account management`, (await asked.count()) === 0 && path(p) === '/settings/account-management')
   await press(clear)
   await asked.waitFor({ timeout: 4000 }).catch(() => {})
   const deleted = p.waitForResponse((r) => r.url().endsWith('/api/me/delete-imported') && r.request().method() === 'POST', { timeout: 6000 }).catch(() => undefined)
   await press(asked.getByRole('button', { name: 'Delete', exact: true }))
   const answer = await deleted
   const toast = await p.getByText('Imported data deleted').waitFor({ timeout: 4000 }).then(() => true, () => false)
-  say(`${name}, Delete removes it from Data and privacy and says so`, answer?.status() === 200 && toast, { status: answer?.status(), toast })
+  say(`${name}, Delete removes it from Account management and says so`, answer?.status() === 200 && toast, { status: answer?.status(), toast })
 
   // Opened straight from a link, the arrow goes to Settings in the page's place: Back from there leaves Settings.
   await p.goto(base + '/vault', { waitUntil: 'load' })
