@@ -105,10 +105,11 @@ export function Secure() {
   }
   if (info.purpose === 'login' || info.purpose === 'card' || info.purpose === 'personal' || info.purpose === 'travel' || info.purpose === 'insurance') {
     const whose = info.meta.for ? `${info.meta.for}'s` : 'your'
-    const title = info.purpose === 'login' ? `Save your ${info.meta.site ?? ''} login`.replace('  ', ' ') : info.purpose === 'card' ? 'Add a card' : info.purpose === 'travel' ? `Add ${whose} travel details` : info.purpose === 'insurance' ? `Add ${whose} health insurance` : 'Add your details'
+    const title = info.purpose === 'login' ? `Save your ${info.meta.site ?? ''} login`.replace('  ', ' ') : info.purpose === 'card' ? 'Add a card' : info.purpose === 'travel' ? `Add ${whose} travel details` : info.purpose === 'insurance' ? `Add ${whose} health insurance` : info.meta.for ? `Add ${whose} details` : 'Add your address'
     return (
       <AuthShell title={title} subtitle="Only for this request. Impulse never sees what you type here.">
-        <VaultForm kind={info.purpose} {...(info.meta.site ? { site: info.meta.site } : {})} {...(info.meta.for ? { who: info.meta.for } : {})} onSave={save} />
+        {/* Personal info asked for the person themselves is an address: their name and date of birth are in their account. */}
+        <VaultForm kind={info.purpose === 'personal' && !info.meta.for ? 'address' : info.purpose} {...(info.meta.site ? { site: info.meta.site } : {})} {...(info.meta.for ? { who: info.meta.for } : {})} onSave={save} />
       </AuthShell>
     )
   }

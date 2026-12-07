@@ -3,7 +3,7 @@
 // info. Items can be deleted.
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronRight, CreditCard, HeartPulse, KeyRound, Plane, Plus, Trash2, UserRound } from 'lucide-react'
+import { ChevronRight, CreditCard, HeartPulse, KeyRound, MapPin, Phone, Plane, Plus, Trash2, UserRound } from 'lucide-react'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Empty, Row, Section } from '@/components/ui/card'
@@ -13,15 +13,17 @@ import { attempt, toast } from '@/components/ui/toast'
 import { RowsSkeleton } from '@/components/shell'
 import { useTitle } from '@/lib/page'
 import { useBackClose } from '@/lib/back'
-import { VaultForm, type Kind } from '@/components/vault-forms'
+import { SECTION_OF, VaultForm, type Kind } from '@/components/vault-forms'
 
-type Stored = Kind | 'agent'
+type Stored = (typeof SECTION_OF)[Kind] | 'agent'
 interface Item {
   id: string
   section: Stored
   label: string
   hint: string | null
   sites: string[]
+  /** The fields that hold a value, by name only. */
+  fields: string[]
 }
 
 /** The three sections, and the kinds of item each holds. */
@@ -31,14 +33,19 @@ const SECTIONS = [
   { id: 'personal', title: 'Personal info', empty: 'No personal info saved.', holds: ['personal', 'travel', 'insurance'] },
 ] as const
 
-const ICON = { login: KeyRound, agent: KeyRound, card: CreditCard, personal: UserRound, travel: Plane, insurance: HeartPulse } as const
+const ICON = { login: KeyRound, agent: KeyRound, card: CreditCard, personal: UserRound, address: MapPin, phone: Phone, travel: Plane, insurance: HeartPulse } as const
+
+/** What a personal info item is, from the fields it holds: an address, a phone number, or someone's details. */
+const iconOf = (i: Item) => (i.section !== 'personal' ? ICON[i.section] : i.fields.includes('name') || i.fields.includes('date_of_birth') ? ICON.personal : i.fields.includes('address_line1') ? ICON.address : i.fields.includes('phone') ? ICON.phone : ICON.personal)
 
 /** What each popup is called. */
-const TITLE: Record<Kind, string> = { login: 'Add login', card: 'Add card', personal: 'Add your details', travel: 'Add travel details', insurance: 'Add health insurance' }
+const TITLE: Record<Kind, string> = { login: 'Add login', card: 'Add card', address: 'Add address', phone: 'Add phone number', personal: 'Add someone else', travel: 'Add travel details', insurance: 'Add health insurance' }
 
 /** What the + under Personal info can add. */
 const PERSONAL: { kind: Kind; title: string; detail: string }[] = [
-  { kind: 'personal', title: 'Your details', detail: 'Name, phone and address' },
+  { kind: 'address', title: 'Address', detail: 'Home, office or anywhere you get things delivered' },
+  { kind: 'phone', title: 'Phone number', detail: 'Another number of yours, like a work phone' },
+  { kind: 'personal', title: 'Someone you book for', detail: 'Their name and date of birth, like Mum' },
   { kind: 'travel', title: 'Travel', detail: 'Seat, meal, passport and loyalty numbers' },
   { kind: 'insurance', title: 'Health insurance', detail: 'Insurer, plan and member ID' },
 ]
@@ -92,7 +99,7 @@ export function Vault() {
                       kind={form}
                       onCancel={close}
                       onSave={async (v) => {
-                        await api('/vault', { section: form, ...v })
+                        await api('/vault', { section: SECTION_OF[form], ...v })
                         await qc.invalidateQueries({ queryKey: ['vault'] })
                         close()
                         toast('Saved to your vault')
@@ -123,7 +130,7 @@ export function Vault() {
               <RowsSkeleton rows={1} bare />
             ) : list.length ? (
               list.map((i) => {
-                const Icon = ICON[i.section]
+                const Icon = iconOf(i)
                 return (
                   <Row key={i.id} icon={<Icon />} title={i.label} detail={detailOf(i)}>
                     <Button size="icon" variant="ghost" className="size-10" aria-label={`Delete ${i.label}`} onClick={() => setRemoving(i)}>

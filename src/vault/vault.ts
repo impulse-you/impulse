@@ -82,7 +82,8 @@ export function cardBrand(n: string): string {
 function hintFor(section: Section, f: Record<string, string>, sites: string[]): string | null {
   if (section === 'card') return `•••• ${f.number!.slice(-4)}`
   if (section === 'login' || section === 'agent') return [f.username, sites[0]].filter(Boolean).join(' · ') || null
-  if (section === 'personal') return [f.city, f.country].filter(Boolean).join(', ') || null
+  // An address says where it is, and a phone number item shows the number, so each is told apart at a glance.
+  if (section === 'personal') return [f.city, f.country].filter(Boolean).join(', ') || f.phone || null
   const first = (v: string) => v.charAt(0).toUpperCase() + v.slice(1)
   if (section === 'travel') {
     const programmes = Object.keys(f).filter((k) => k.startsWith(LOYALTY)).map((k) => k.slice(LOYALTY.length))

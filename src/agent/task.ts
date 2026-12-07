@@ -190,6 +190,9 @@ export async function paysFromBalance(page: Page): Promise<boolean> {
 /** How long a yes to a purchase holds: past it, the person is asked again before anything is paid. */
 export const APPROVAL_HOLDS_MS = 30 * 60_000
 
+/** A date of birth as a form asks it in words ("2 April 1990"): the person's own, from their account. */
+const bornOn = (d: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${d}T00:00:00Z`))
+
 /** Whether this task holds the person's yes, still fresh, to a purchase paid with this vault card. */
 async function yesForCard(userId: string, taskId: string, cardId: string): Promise<boolean> {
   // Bounded by when it was asked, so the per-person index on questions serves it.
@@ -1085,7 +1088,7 @@ export async function taskInput(user: User, task: Task, resume?: string): Promis
   return [
     `Task: ${task.title}`,
     `Instructions: ${task.instructions ?? task.title}`,
-    `\nThe person: ${user.name ?? 'unknown name'}; country ${user.country ?? 'unknown'}; time zone ${user.timeZone} (now ${local}); phone ${user.phone}; email for sign-ups (their Impulse email address): ${user.agentEmail ?? 'none'}${user.email ? `; personal email ${user.email}` : ''}.`,
+    `\nThe person: ${user.name ?? 'unknown name'}${user.birthDate ? `, born ${bornOn(user.birthDate)}` : ''}; country ${user.country ?? 'unknown'}; time zone ${user.timeZone} (now ${local}); phone ${user.phone}; email for sign-ups (their Impulse email address): ${user.agentEmail ?? 'none'}${user.email ? `; personal email ${user.email}` : ''}.`,
     // What it writes to them is in Impulse's words, so it speaks of itself as Impulse does to this person (their chosen voice).
     selfLine(personaFor(user)) ? `\nWhen you write to them you write as Impulse. ${selfLine(personaFor(user))}` : '',
     rules.length ? `\nHouse rules:\n${rules.map((r) => `- ${r.text}`).join('\n')}` : '',

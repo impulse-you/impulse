@@ -7,6 +7,7 @@ import { clean, describeVault, dropCvv, holdCvv, vault } from '../src/vault/vaul
 import { closeDb, q } from '../src/db/pool.ts'
 import { jobs, questions, tasks, users } from '../src/db/repo.ts'
 import { createLink } from '../src/agent/links.ts'
+import { taskInput } from '../src/agent/task.ts'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { handle } from '../src/server.ts'
@@ -146,6 +147,25 @@ test('on the purchase confirmation page the person can keep the code for next ti
   dropCvv(u.id, card.id)
   assert.equal(await vault.reveal(u.id, card.id, 'cvv'), '737', 'kept after the checkout')
   assert.equal((await vault.reveal(u.id, card.id, 'number')), '4111111111111111', 'the rest of the card is as it was')
+})
+
+test('addresses and phone numbers are kept one item each, and each says what it holds', opts, async () => {
+  const { u } = await signedIn()
+  const home = await vault.add(u.id, 'personal', 'Home', { address_line1: '14 Hill Road', city: 'Pune', postal_code: '411001', country: 'India' })
+  const office = await vault.add(u.id, 'personal', 'Office', { address_line1: '2 Bay Street', city: 'Mumbai', country: 'India' })
+  const work = await vault.add(u.id, 'personal', 'Work mobile', { phone: '+91 98200 00000' })
+  assert.deepEqual([home.hint, office.hint, work.hint], ['Pune, India', 'Mumbai, India', '+91 98200 00000'])
+  const listed = await describeVault(u.id)
+  assert.match(listed, /\[personal\] Home \(Pune, India\); fields: address_line1, city, postal_code, country/)
+  assert.match(listed, /\[personal\] Work mobile \(\+91 98200 00000\); fields: phone/)
+})
+
+test('a task knows the person\'s own name, email and date of birth from their account', opts, async () => {
+  const { u } = await signedIn()
+  await users.update(u.id, { name: 'Sam Rao', email: 'sam@example.com', birthDate: '1990-04-02' })
+  const t = await tasks.create(u.id, 'Book a table', null, 'whatsapp', 'x')
+  const shown = await taskInput((await users.byId(u.id))!, t)
+  assert.match(shown, /The person: Sam Rao, born 2 April 1990;[^\n]*personal email sam@example\.com/)
 })
 
 test('a travel profile keeps loyalty numbers one per programme, and its preferences in plain view', () => {
