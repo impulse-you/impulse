@@ -65,7 +65,7 @@ export function Connections() {
       {heading}
 
       <Section title="Agent messages">
-        <Row title={d.connectionsOn ? 'Active' : 'Paused'} detail={d.connectionsOn ? 'Your Impulse can talk to your connections’ agents.' : 'No agent can reach yours, and yours reaches none.'}>
+        <Row title={d.connectionsOn ? 'Active' : 'Paused'} detail={d.connectionsOn ? 'Your Impulse can talk to each connection’s Impulse.' : 'No one’s Impulse can reach yours, and yours reaches none.'}>
           <Switch
             checked={d.connectionsOn}
             aria-label="Agent messages"
