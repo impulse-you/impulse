@@ -16,7 +16,7 @@ import { Field, Input } from '@/components/ui/input'
 import { ErrorText, Spinner } from '@/components/ui/misc'
 
 interface LinkInfo {
-  purpose: 'login' | 'card' | 'personal' | 'travel' | 'insurance' | 'purchase_confirm' | 'connect_telegram'
+  purpose: 'login' | 'card' | 'personal' | 'insurance' | 'purchase_confirm' | 'connect_telegram'
   meta: { site?: string; for?: string; item?: string; seller?: string; total?: string }
 }
 
@@ -103,9 +103,9 @@ export function Secure() {
       </AuthShell>
     )
   }
-  if (info.purpose === 'login' || info.purpose === 'card' || info.purpose === 'personal' || info.purpose === 'travel' || info.purpose === 'insurance') {
+  if (info.purpose === 'login' || info.purpose === 'card' || info.purpose === 'personal' || info.purpose === 'insurance') {
     const whose = info.meta.for ? `${info.meta.for}'s` : 'your'
-    const title = info.purpose === 'login' ? `Save your ${info.meta.site ?? ''} login`.replace('  ', ' ') : info.purpose === 'card' ? 'Add a card' : info.purpose === 'travel' ? `Add ${whose} travel details` : info.purpose === 'insurance' ? `Add ${whose} health insurance` : info.meta.for ? `Add ${whose} details` : 'Add your address'
+    const title = info.purpose === 'login' ? `Save your ${info.meta.site ?? ''} login`.replace('  ', ' ') : info.purpose === 'card' ? 'Add a card' : info.purpose === 'insurance' ? `Add ${whose} health insurance` : info.meta.for ? `Add ${whose} details` : 'Add your address'
     return (
       <AuthShell title={title} subtitle="Only for this request. Impulse never sees what you type here.">
         {/* Personal info asked for the person themselves is an address: their name and date of birth are in their account. */}

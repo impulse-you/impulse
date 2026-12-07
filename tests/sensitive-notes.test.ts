@@ -36,8 +36,8 @@ async function person() {
 const notes = (userId: string) => q<{ kind: string; text: string }>(`SELECT kind, text FROM memory_notes WHERE user_id = $1 ORDER BY created_at, text`, [userId])
 
 test('the two halves: numbers that identify or pay, and health details, each caught alone', () => {
-  for (const s of ['My card is 4111 1111 1111 1111', 'Passport number K1234567', 'IBAN GB29 NWBK 6016 1331 9268 19', 'The wifi password is hunter22', 'The OTP is 482913', 'PIN 4821 for the locker']) assert.ok(identifying(s), s)
-  for (const s of ['Allergic to peanuts', 'Flight 6E 204 at 09:30 on 12 Dec', 'Ordered a lamp, order 4038201', 'Uses a password manager', 'Dentist appointment on Friday at 10:00']) assert.equal(identifying(s), undefined, s)
+  for (const s of ['My card is 4111 1111 1111 1111', 'Passport number K1234567', 'IBAN GB29 NWBK 6016 1331 9268 19', 'The wifi password is hunter22', 'The OTP is 482913', 'PIN 4821 for the locker', 'Their frequent flyer number with Flying Blue is 1234567', 'Known traveller number 98765432', 'Loyalty ID AB12345678']) assert.ok(identifying(s), s)
+  for (const s of ['Allergic to peanuts', 'Flight 6E 204 at 09:30 on 12 Dec', 'Ordered a lamp, order 4038201', 'Uses a password manager', 'Dentist appointment on Friday at 10:00', 'Prefers window seats', 'Is a Flying Blue member']) assert.equal(identifying(s), undefined, s)
   for (const s of ['Blood test results are ready to view', 'Prescription for metformin 500 mg renewed', 'Therapy session moved to Thursday']) assert.equal(healthDetail(s), 'a health detail', s)
   for (const s of ['Dentist appointment on Friday at 10:00', 'Allergic to peanuts', 'Vegetarian, no eggs']) assert.equal(healthDetail(s), undefined, s)
   assert.equal(sensitive('Test results are ready'), 'a health detail')

@@ -1,7 +1,7 @@
 // What is never kept as a note, in two halves:
 // - Numbers that identify or pay: an ID document's, passport, card or bank account number, a code, a password. Never
 //   kept on any path, what the person said included (identifying): they belong in the vault, sealed, through the
-//   paths that put them there (a secure link, the travel profile), and the agent is told to offer it.
+//   paths that put them there (a secure link), and the agent is told to offer it.
 // - Health details: a condition, a medicine, a test and its result, care of the mind. Never kept from what was
 //   noticed in a connected account (healthDetail, and sensitive for both), but kept when the person tells Impulse
 //   themselves: people rightly ask it to remember an allergy or a diet, and trusted contacts are told dietary needs.
@@ -13,7 +13,7 @@
 // are not sensitive and pass.
 
 /** Words that name an ID document or an account, which make a long number or code beside them sensitive. */
-const ID_WORDS = /(?<![\p{L}])(?:passport|aadhaa?r|pan(?: card| number| no)|ssn|social security|national (?:id|insurance)|driv(?:ing|er'?s) licen[cs]e|voter id|visa (?:number|no)|tax id|account (?:number|no)|a\/c|acct|iban|routing (?:number|no)|sort code|ifsc|card (?:number|no)|cvv|cvc|upi pin|pin (?:number|code is))(?![\p{L}])/iu
+const ID_WORDS = /(?<![\p{L}])(?:passport|aadhaa?r|pan(?: card| number| no)|ssn|social security|national (?:id|insurance)|driv(?:ing|er'?s) licen[cs]e|voter id|visa (?:number|no)|tax id|account (?:number|no)|a\/c|acct|iban|routing (?:number|no)|sort code|ifsc|card (?:number|no)|cvv|cvc|upi pin|pin (?:number|code is)|loyalty|frequent fl[iy]er|member(?:ship)? (?:number|no|id)|known travell?er|redress|ktn|global entry)(?![\p{L}])/iu
 /**
  * A number of six digits or more (spaces and dashes allowed inside, but not running into a time, so a date and a
  * time are not one long number), or a code of six or more with digits in it.

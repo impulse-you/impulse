@@ -31,7 +31,7 @@ const said = (s: string) => `- ${inline(s)}`
 export const LINKED_WORDS: Record<string, string> = { imessage: 'iMessage and text messages', sms: 'iMessage and text messages', whatsapp: 'WhatsApp', telegram: 'Telegram', email: 'Email', app: 'Impulse app' }
 const METHOD_WORDS: Record<string, string> = { code: 'Signed in with a phone code', passkey: 'Signed in with a passkey' }
 /** What a vault item is, after its name ("Blinkit, a login"). */
-const VAULT_ITEM: Record<string, string> = { login: 'a login', card: 'a card', personal: 'personal details', travel: 'a travel document', insurance: 'insurance details' }
+const VAULT_ITEM: Record<string, string> = { login: 'a login', card: 'a card', personal: 'personal details', insurance: 'insurance details' }
 const SETTING_WORDS: Record<string, string> = { trainingOptIn: 'Help improve Impulse', connectionsOn: 'Trusted people can reach your Impulse' }
 const SERVICE_WORDS: Record<Service, string> = { mail: 'Gmail', calendar: 'Calendar', tasks: 'Tasks', drive: 'Drive', docs: 'Docs', sheets: 'Sheets', slides: 'Slides', contacts: 'Contacts' }
 /** Each connector by the name Settings gives it (connect/catalog.ts), so "github" reads "GitHub". */

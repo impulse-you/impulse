@@ -45,7 +45,6 @@ test('what the person wrote is kept with how it is known: said, or inferred from
       { kind: 'fact', subject: 'work', text: 'Runs a bakery', basis: 'inferred', replaces: '' },
       { kind: 'rule', subject: '', text: 'Always ask first', basis: 'said', replaces: '' },
     ],
-    travel: { seat: '', meal: '', airlines: '', hotel_areas: '', loyalty: [], known_traveller_number: '', redress_number: '' },
     correction: '',
   })) as never
   assert.equal(await learnFrom(user, [said('my main thing is getting more customers for my bakery')], judge), 2)

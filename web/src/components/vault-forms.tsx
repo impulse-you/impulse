@@ -1,5 +1,5 @@
 // The forms that put things in the vault: a login, a card, an address, a phone number, the details of someone the
-// person books for, a traveller's profile, health insurance. Used on the Vault page and on the secure links the agent sends.
+// person books for, health insurance. Used on the Vault page and on the secure links the agent sends.
 //
 // Each form shows only what most people fill in. Anything else (an authenticator, the websites a login is for,
 // an address, a passport) waits behind an "Add" row, as Instinct's vault does: the owner found the long forms
@@ -7,14 +7,14 @@
 import { useState } from 'react'
 import { Lock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { DateInput, Input, Select } from '@/components/ui/input'
+import { DateInput, Input } from '@/components/ui/input'
 import { ErrorText, Spinner } from '@/components/ui/misc'
 import { reason } from '@/components/ui/toast'
 
 /** What a form adds. An address and a phone number are personal info, one item each; `personal` is someone else's details. */
-export type Kind = 'login' | 'card' | 'personal' | 'address' | 'phone' | 'travel' | 'insurance'
+export type Kind = 'login' | 'card' | 'personal' | 'address' | 'phone' | 'insurance'
 /** The vault section each kind is saved in. */
-export const SECTION_OF: Record<Kind, 'login' | 'card' | 'personal' | 'travel' | 'insurance'> = { login: 'login', card: 'card', personal: 'personal', address: 'personal', phone: 'personal', travel: 'travel', insurance: 'insurance' }
+export const SECTION_OF: Record<Kind, 'login' | 'card' | 'personal' | 'insurance'> = { login: 'login', card: 'card', personal: 'personal', address: 'personal', phone: 'personal', insurance: 'insurance' }
 export interface Saved {
   label: string
   sites: string[]
@@ -28,7 +28,6 @@ const NEEDED: Record<Kind, string[]> = {
   personal: ['label', 'name'],
   address: ['label', 'address_line1'],
   phone: ['label', 'phone'],
-  travel: ['label'],
   insurance: ['label', 'provider'],
 }
 
@@ -59,11 +58,6 @@ function Extra({ label, open, onOpen, onRemove, children }: { label: string; ope
       {open ? children : null}
     </div>
   )
-}
-
-/** Several lines in the look of a single field: loyalty numbers, one a line. */
-function Lines(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea rows={3} className="block w-full resize-y rounded-xl border border-field bg-surface px-3.5 py-2.5 text-[15px] leading-snug placeholder:text-ink-faint focus:border-ink focus:ring-[3px] focus:ring-ink/15" {...props} />
 }
 
 export function VaultForm({ kind, site, who, onSave, onCancel, submitLabel = 'Save' }: { kind: Kind; site?: string; who?: string; onSave: (v: Saved) => Promise<void>; onCancel?: () => void; submitLabel?: string }) {
@@ -153,40 +147,6 @@ export function VaultForm({ kind, site, who, onSave, onCancel, submitLabel = 'Sa
           <Field label="Name on card"><Input autoComplete="cc-name" {...bind('name')} /></Field>
           <Extra label="Billing postal code" {...extra('zip', ['zip'])}>
             <Input autoComplete="postal-code" {...bind('zip')} aria-label="Billing postal code" />
-          </Extra>
-        </>
-      ) : kind === 'travel' ? (
-        <>
-          <Field label="Traveller"><Input {...bind('label')} placeholder='e.g. "Me", "Mum"' /></Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Seat">
-              <Select className="w-full" {...bind('seat')}>
-                <option value="">Any</option>
-                <option value="window">Window</option>
-                <option value="aisle">Aisle</option>
-              </Select>
-            </Field>
-            <Field label="Meal"><Input {...bind('meal')} placeholder="e.g. Vegetarian" /></Field>
-          </div>
-          <Extra label="Passport" {...extra('passport', ['passport_number', 'passport_country', 'passport_expiry'])}>
-            <Field label="Passport number" secret><Input {...bind('passport_number')} autoComplete="off" /></Field>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Issued by"><Input autoComplete="country-name" {...bind('passport_country')} placeholder="Country" /></Field>
-              <Field label="Expires"><DateInput {...bind('passport_expiry')} /></Field>
-            </div>
-          </Extra>
-          <Extra label="Loyalty programmes" {...extra('loyalty', ['loyalty'])}>
-            <Field label="Loyalty numbers" secret hint="One a line, the programme and then the number."><Lines {...bind('loyalty')} placeholder="Flying Blue 1234567" autoComplete="off" /></Field>
-          </Extra>
-          <Extra label="Known traveller number" {...extra('ktn', ['known_traveller_number', 'redress_number'])}>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Known traveller number" secret><Input {...bind('known_traveller_number')} autoComplete="off" /></Field>
-              <Field label="Redress number" secret><Input {...bind('redress_number')} autoComplete="off" /></Field>
-            </div>
-          </Extra>
-          <Extra label="Airlines and stays" {...extra('likes', ['airlines', 'hotel_areas'])}>
-            <Field label="Airlines you prefer"><Input {...bind('airlines')} placeholder="e.g. Emirates, KLM" /></Field>
-            <Field label="Where you like to stay"><Input {...bind('hotel_areas')} placeholder="e.g. Near the old town" /></Field>
           </Extra>
         </>
       ) : kind === 'insurance' ? (

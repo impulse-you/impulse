@@ -128,7 +128,7 @@ function flightPlans(user: User, b: Booking, start: Date, now: Date): { plans: P
       kind: 'anticipate',
       title: `Check in for ${name}`,
       at,
-      instructions: `Web check-in has opened for ${what}. Offer in one short message to check ${b.for ? `${b.for} in` : 'them in'} and send the boarding pass, choosing the seat their travel profile in the vault prefers (a free seat unless they say otherwise). Ask; don't act until they say yes. If they were already checked in, say nothing.`,
+      instructions: `Web check-in has opened for ${what}. Offer in one short message to check ${b.for ? `${b.for} in` : 'them in'} and send the boarding pass, choosing the seat they prefer (a free seat unless they say otherwise). Ask; don't act until they say yes. If they were already checked in, say nothing.`,
     })
     said.push(`the check-in offer when it opens (${fmt(at)})`)
   }
@@ -190,7 +190,7 @@ export async function followThrough(user: User, b: Booking, now = new Date()): P
   return [
     calendar,
     said.length ? `Planned for this flight: ${said.join(', ')}.` : '',
-    open ? 'Web check-in is already open: offer to check them in now, with the seat their travel profile prefers.' : '',
+    open ? 'Web check-in is already open: offer to check them in now, with the seat they prefer.' : '',
     'Tell them in one line that it is in their calendar and that you will watch the flight on the day.',
   ].filter(Boolean).join(' ')
 }
