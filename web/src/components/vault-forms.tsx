@@ -124,13 +124,15 @@ export function VaultForm({ kind, site, who, onSave, onCancel, submitLabel = 'Sa
       ) : kind === 'card' ? (
         <>
           <Field label="Name"><Input {...bind('label')} placeholder='e.g. "Visa", "Work card"' /></Field>
-          <Field label="Card number" secret hint="The security code is never saved. Impulse asks for it at each purchase.">
+          <Field label="Card number" secret>
             <Input inputMode="numeric" autoComplete="cc-number" {...bind('number')} placeholder="1234 5678 9012 3456" />
           </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Expiry month"><Input inputMode="numeric" autoComplete="cc-exp-month" maxLength={2} {...bind('exp_month')} placeholder="MM" /></Field>
-            <Field label="Expiry year"><Input inputMode="numeric" autoComplete="cc-exp-year" maxLength={4} {...bind('exp_year')} placeholder="YYYY" /></Field>
+          <div className="grid grid-cols-3 gap-3">
+            <Field label="Month"><Input inputMode="numeric" autoComplete="cc-exp-month" maxLength={2} {...bind('exp_month')} placeholder="MM" /></Field>
+            <Field label="Year"><Input inputMode="numeric" autoComplete="cc-exp-year" maxLength={4} {...bind('exp_year')} placeholder="YYYY" /></Field>
+            <Field label="CVV" secret><Input type="password" inputMode="numeric" autoComplete="cc-csc" maxLength={4} {...bind('cvv')} /></Field>
           </div>
+          <p className="-mt-2 text-xs leading-relaxed text-ink-faint">The CVV is optional. With it saved, you approve a payment with a yes in chat. Without it, Impulse asks for it each time.</p>
           <Field label="Name on card"><Input autoComplete="cc-name" {...bind('name')} /></Field>
           <Extra label="Billing postal code" {...extra('zip', ['zip'])}>
             <Input autoComplete="postal-code" {...bind('zip')} aria-label="Billing postal code" />

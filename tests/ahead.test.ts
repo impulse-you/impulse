@@ -21,6 +21,7 @@ const exe = ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-
 const opts = { skip: !hasDb ? 'TEST_DATABASE_URL not set' : exe ? false : 'no local Chromium' }
 const wa = new FakeChannel('whatsapp')
 const PHONE = '+12025550311'
+const PHONE2 = '+12025550312'
 let browser: Browser
 let page: Page
 
@@ -53,6 +54,12 @@ async function person(): Promise<User> {
   const u = await users.create(PHONE, { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'ahead1@mail.impulse.you' })
   await identities.upsert(u.id, 'whatsapp', PHONE)
   await q(`UPDATE users SET last_user_msg_at = now(), name = 'Sam Rao' WHERE id = $1`, [u.id])
+  return (await users.byId(u.id))!
+}
+async function person2(): Promise<User> {
+  const u = await users.create(PHONE2, { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'ahead2@mail.impulse.you' })
+  await identities.upsert(u.id, 'whatsapp', PHONE2)
+  await q(`UPDATE users SET last_user_msg_at = now(), name = 'Ria Shah' WHERE id = $1`, [u.id])
   return (await users.byId(u.id))!
 }
 /**
@@ -109,6 +116,27 @@ test('a yes ahead of time shows exactly what it covers, and needs their own yes'
   assert.match(await buildContext(user, await events.pending(user.id)), new RegExp(`yes ahead of time to buy it later: set up the watch or schedule that buys it now, with approval id ${qid}`))
   // Nothing in the asks is a card number or the end date in a machine's words.
   assert.doesNotMatch(wa.transcript(PHONE).join('\n'), new RegExp(`${UNTIL}|T\\d\\d:`))
+})
+
+test('a yes ahead of time pays with a vault card at once when its security code is saved, and asks for it when not', opts, async () => {
+  const user = await person()
+  const { vault } = await import('../src/vault/vault.ts')
+  const saved = await vault.add(user.id, 'card', 'Visa', { number: '4111111111111111', exp_month: '12', exp_year: '2031', cvv: '737' })
+  const qid = id(await askAhead(user, { ...yesAhead, payment: 'vault_card', saved_card: undefined }))
+  assert.match(wa.transcript(PHONE).at(-1)!, /\nPaying with your card saved in your vault\n/)
+  await applyAnswer(qid, true)
+  const { tools, state } = await taskFor(user, `Buy the Pegasus when back. Advance approval id ${qid}.`)
+  const out = String(await tools.request_purchase_approval!.run({ ...buy, payment: 'vault_card', saved_card: undefined, card_item_id: saved.id, advance_approval_id: qid }))
+  assert.match(out, /Approved ahead of time/)
+  assert.equal(state.stop, false, 'no one is asked')
+  // A card with no code saved still needs the code from them.
+  const other = await person2()
+  const plain = await vault.add(other.id, 'card', 'Visa', { number: '4111111111111111', exp_month: '12', exp_year: '2031' })
+  const q2 = id(await askAhead(other, { ...yesAhead, payment: 'vault_card', saved_card: undefined }))
+  await applyAnswer(q2, true)
+  const second = await taskFor(other, `Buy the Pegasus when back. Advance approval id ${q2}.`)
+  assert.match(String(await second.tools.request_purchase_approval!.run({ ...buy, payment: 'vault_card', saved_card: undefined, card_item_id: plain.id, advance_approval_id: q2 })), /requested/)
+  assert.match(wa.transcript(PHONE2).at(-1)!, /You said yes to this ahead of time, and your card still needs its security code\./)
 })
 
 test('a task uses the yes ahead of time once, for the same purchase at no more than they allowed', opts, async () => {

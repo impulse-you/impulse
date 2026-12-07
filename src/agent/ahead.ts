@@ -21,7 +21,8 @@ export const PAYMENTS = ['saved_at_merchant', 'merchant_wallet', 'vault_card', '
 /** How it will be paid, as a line of the ask. */
 function payingLine(payment: string, seller: string, savedCard?: string): string {
   if (payment === 'merchant_wallet') return `Paying from your wallet balance on ${seller}`
-  if (payment === 'vault_card') return "Paying with your saved card. I'll send you a link for its CVV then"
+  // Whether its code is saved is known only when it is bought: a card without one gets a link for it then.
+  if (payment === 'vault_card') return 'Paying with your card saved in your vault'
   if (payment === 'cash_on_delivery') return 'Paying cash on delivery'
   if (payment === 'pay_at_property') return 'Nothing is charged now, you pay at the hotel'
   return savedCard ? `Paying with your ${savedCard} saved on ${seller}` : 'Paying with the card saved in your account there'

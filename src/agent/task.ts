@@ -57,6 +57,8 @@ export interface TaskVault {
   saveTotp(userId: string, itemId: string, secret: string): Promise<void>
   /** Forgets a CVV once its checkout is done. */
   forgetCvv(userId: string, cardId: string): void
+  /** A vault card whose security code the person saved: its name and last digits. */
+  savedCvvCard(userId: string, cardId: string): Promise<{ label: string; last4: string } | undefined>
 }
 let vault: TaskVault | undefined
 export function setTaskVault(v: TaskVault | undefined) {
@@ -537,7 +539,12 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
     const moved = again.upFrom ? `, up from ${again.upFrom}` : was ? `, ${(priceOf(String(i.total), own)?.amount ?? 0) < (priceOf(was, own)?.amount ?? 0) ? 'down' : 'up'} from ${was} on your guide` : ''
     let text = `${terms || i.payment === 'pay_at_property' || i.payment === 'nothing_now' ? 'Ready to book' : 'Ready to order'}\n${String(i.item).replace(/\.$/, '')}\nFrom ${i.seller}\n${terms ? `${terms}.\n` : ''}Total ${i.total}${moved}\n\n${again.lead ? `${again.lead} ` : ''}`
     let link: string | undefined
-    if (i.payment === 'vault_card') {
+    // A vault card with its code saved needs nothing typed, so their yes in chat is enough, as for a card saved at
+    // the shop. The code itself is typed by the server at checkout.
+    const ready = i.payment === 'vault_card' && typeof i.card_item_id === 'string' ? await vault?.savedCvvCard(user.id, i.card_item_id) : undefined
+    if (ready) {
+      text += `I'll pay with your ${ready.label}${ready.last4 ? ` ending ${ready.last4}` : ''} from your vault. Your bank may text you a code for it, so send it to me when it comes. Reply 👍 to go ahead.`
+    } else if (i.payment === 'vault_card') {
       const l = await createLink(user.id, 'purchase_confirm', { item: i.item, seller: i.seller, total: i.total, cardItemId: i.card_item_id, taskId: task.id }, { taskId: task.id, channel: task.channel })
       link = l.url
       text += `To pay with your saved card, confirm here with the card's CVV, and your bank's code if it asks.\n${link}`
@@ -594,8 +601,8 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
         // purchase at no more than they allowed. Otherwise they are asked, saying why.
         const ahead = typeof i.advance_approval_id === 'string' && i.advance_approval_id.trim() ? await aheadCovers(user.id, i.advance_approval_id.trim(), task.id, { seller: i.seller, payment: i.payment, total: i.total }, currencyOfCountry(user.country)) : undefined
         if (ahead && 'not' in ahead) return ask(i, { lead: ahead.not })
-        // A card from the vault still needs its CVV, which only the confirmation link takes.
-        if (ahead && i.payment === 'vault_card') return ask(i, { lead: 'You said yes to this ahead of time, and your card still needs its CVV.' })
+        // A card from the vault needs its CVV, which only the confirmation link takes, unless they saved it.
+        if (ahead && i.payment === 'vault_card' && !(typeof i.card_item_id === 'string' && (await vault?.savedCvvCard(user.id, i.card_item_id)))) return ask(i, { lead: 'You said yes to this ahead of time, and your card still needs its security code.' })
         if (ahead) {
           const qid = await questions.add({ userId: user.id, taskId: task.id, messageId: '', threadKey: '', text: summary, kind: 'purchase', meta: { item: i.item, seller: i.seller, total: i.total, payment: i.payment, advance: ahead.id, max: ahead.max } })
           await questions.answer(qid, true)
