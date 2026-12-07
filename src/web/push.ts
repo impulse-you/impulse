@@ -74,6 +74,16 @@ route('GET', '/api/push/key', async (_req, res, ctx) => {
   json(res, 200, { key: pushOn() ? config.push.publicKey : null })
 })
 
+// A step of turning notifications on that the browser never finished (lib/push.ts). Only the step's name and the
+// browser are logged, to find out which browsers stall and where.
+const STEPS = new Set(['permission', 'worker', 'subscribe'])
+route('POST', '/api/push/stuck', async (req, res, ctx) => {
+  me(ctx)
+  const step = String(body<{ step?: unknown }>(ctx).step ?? '')
+  if (STEPS.has(step)) console.warn(`[push] stuck at ${step} on ${String(req.headers['user-agent'] ?? '').slice(0, 160)}`)
+  json(res, 200, { ok: true })
+})
+
 route('POST', '/api/push/subscribe', async (_req, res, ctx) => {
   const u = me(ctx)
   const b = body<{ endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } }>(ctx)

@@ -511,7 +511,7 @@ const MIME: Record<string, string> = {
   '.mp4': 'video/mp4', '.pdf': 'application/pdf', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.csv': 'text/csv',
 }
 /** Where the built workspace is. Tests point this at a stand-in. */
-const dist = () => process.env.IMPULSE_WEB_DIST ?? join(import.meta.dirname, '..', 'web', 'dist')
+export const dist = () => process.env.IMPULSE_WEB_DIST ?? join(import.meta.dirname, '..', 'web', 'dist')
 
 async function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: string) {
   const safe = normalize(pathname).replace(/^(\.\.[/\\])+/, '')
