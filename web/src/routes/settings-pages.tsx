@@ -23,7 +23,7 @@ import { NotificationsRow, notificationsOffered } from '@/components/chat/push-c
 import { DeleteImportedRow } from '@/components/delete-imported'
 import { DataExport } from '@/components/data-export'
 import { usageNote } from '@/lib/usage'
-import { setThemeChoice, useTheme, type ThemeChoice } from '@/lib/theme'
+import { samsungApp, setThemeChoice, useTheme, type ThemeChoice } from '@/lib/theme'
 import { shownMoney } from '@/lib/money'
 
 /**
@@ -159,23 +159,28 @@ export function GeneralPage() {
       </Section>
 
       <Section title="Appearance">
-        <Row icon={theme === 'dark' ? <Moon /> : <Sun />} title="Theme" detail={choice === 'system' ? `Follows your phone, which is ${theme} now.` : `Always ${choice}, on this device.`} stack>
-          <div role="radiogroup" aria-label="Theme" className="flex rounded-full border border-line bg-mist p-0.5 text-sm">
-            {themes.map((o) => (
-              <button
-                key={o.value}
-                type="button"
-                role="radio"
-                aria-checked={choice === o.value}
-                onClick={() => setThemeChoice(o.value)}
-                className={'flex h-9 items-center gap-1.5 rounded-full px-3.5 font-medium transition-colors [&_svg]:size-4 ' + (choice === o.value ? 'bg-surface text-ink shadow-sm' : 'text-ink-soft hover:text-ink')}
-              >
-                {o.icon}
-                {o.label}
-              </button>
-            ))}
-          </div>
-        </Row>
+        {samsungApp() ? (
+          // Samsung Internet darkens a light page on its own, so its installed app is always dark (lib/theme.ts).
+          <Row icon={<Moon />} title="Theme" detail="Always dark in the app installed from Samsung Internet, which darkens pages on its own." />
+        ) : (
+          <Row icon={theme === 'dark' ? <Moon /> : <Sun />} title="Theme" detail={choice === 'system' ? `Follows your phone, which is ${theme} now.` : `Always ${choice}, on this device.`} stack>
+            <div role="radiogroup" aria-label="Theme" className="flex rounded-full border border-line bg-mist p-0.5 text-sm">
+              {themes.map((o) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={choice === o.value}
+                  onClick={() => setThemeChoice(o.value)}
+                  className={'flex h-9 items-center gap-1.5 rounded-full px-3.5 font-medium transition-colors [&_svg]:size-4 ' + (choice === o.value ? 'bg-surface text-ink shadow-sm' : 'text-ink-soft hover:text-ink')}
+                >
+                  {o.icon}
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          </Row>
+        )}
       </Section>
 
       <Section title="Notifications">
