@@ -11,7 +11,7 @@ import { appLink } from './outbox.ts'
  * `export` is the one-use download of a data export (export/routes.ts), made only after the code check. It opens
  * only at /api/exports/download, never as a secure-link page.
  */
-export type LinkPurpose = 'login' | 'card' | 'personal' | 'insurance' | 'purchase_confirm' | 'connect_telegram' | 'connect_channel' | 'connect' | 'export'
+export type LinkPurpose = 'login' | 'card' | 'personal' | 'insurance' | 'purchase_confirm' | 'connect_telegram' | 'connect_channel' | 'connect' | 'export' | 'link_icloud'
 
 export async function createLink(userId: string, purpose: LinkPurpose, meta: Record<string, unknown> = {}, o: { channel?: string | null; taskId?: string | null; ttlMs?: number } = {}): Promise<{ token: string; url: string }> {
   const token = newToken()

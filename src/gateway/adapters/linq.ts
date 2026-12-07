@@ -100,6 +100,12 @@ export class LinqChannel implements Channel {
     return data
   }
 
+  /** Whether an address (a number or an Apple ID email) can get iMessage, by Linq's capability check. */
+  async canReach(address: string): Promise<boolean> {
+    const data = await this.call('POST', '/capability/check_imessage', { address })
+    return data.available === true
+  }
+
   /** Opens (or reuses) a direct chat with a number; Linq picks the line. Returns the chat id. */
   async open(handle: string, text: string): Promise<{ chatId: string; messageId: string; from: string }> {
     const data = await this.call('POST', '/messages', { to: [handle], message: { parts: [{ type: 'text', value: text }] } })

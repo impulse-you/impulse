@@ -1,5 +1,6 @@
 // Route and wiring modules that register themselves on import.
 import './web/api.ts'
+import './web/icloud.ts'
 import './web/wire.ts'
 import './export/routes.ts'
 import './web/admin.ts'

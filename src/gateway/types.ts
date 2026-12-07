@@ -86,6 +86,10 @@ export interface Channel {
   readonly capabilities: Capabilities
   /** Sends one message into a thread and returns the provider's message id. */
   send(threadId: string, message: Outbound): Promise<{ messageId: string }>
+  /** Whether an address (a phone number or an email) can get messages on this channel. iMessage only. */
+  canReach?(address: string): Promise<boolean>
+  /** Opens a direct chat with an address by sending it a first text. iMessage only. */
+  open?(handle: string, text: string): Promise<{ chatId: string; messageId: string; from: string }>
 }
 
 // The limits are each provider's documented ones: Linq's text part, WhatsApp's text body and media caption,

@@ -61,7 +61,7 @@ export async function verifyTurnstile(token: string | undefined, ip?: string): P
  * went by WhatsApp. `only` tries nothing else.
  */
 export type SendHow = { prefer?: 'sms'; only?: boolean }
-export type Sender = (phone: string, code: string, how?: SendHow) => Promise<'sms' | 'whatsapp' | 'dev'>
+export type Sender = (phone: string, code: string, how?: SendHow) => Promise<'sms' | 'whatsapp' | 'imessage' | 'dev'>
 
 export const liveSender: Sender = async (phone, code, how = {}) => {
   const ch = channels()
@@ -140,8 +140,11 @@ async function confirmUndelivered(phone: string, send: Sender, now: Date): Promi
 // (downloading their export). Sent as a sign-in code is (liveSender, the same rules), but kept in its own table
 // and hashed with its purpose and person, so it can never sign anyone in, and a sign-in code can never confirm.
 
-/** What a confirm code is for. */
-export type ConfirmPurpose = 'export'
+/**
+ * What a confirm code is for: downloading the export, confirming it is them before an iCloud email is linked, and
+ * the code sent to that email over iMessage (one purpose per address, so a code proves the address it went to).
+ */
+export type ConfirmPurpose = 'export' | 'icloud' | `icloud_email:${string}`
 
 const confirmHash = (userId: string, purpose: string, code: string) => hashToken(`confirm:${purpose}:${userId}:${code}`)
 
@@ -149,8 +152,8 @@ function living(user: User) {
   if (user.status === 'deleted') throw new AuthError('This account was deleted.', 403)
 }
 
-/** Sends a confirm code to the person's own number. Says which way it went. */
-export async function sendConfirm(user: User, purpose: ConfirmPurpose, send: Sender = liveSender): Promise<{ via: string }> {
+/** Sends a confirm code, to the person's own number unless `to` names another address. Says which way it went. */
+export async function sendConfirm(user: User, purpose: ConfirmPurpose, send: Sender = liveSender, to: string = user.phone): Promise<{ via: string }> {
   living(user)
   const [prev] = await orm().select({ sentAt: confirmCodes.sentAt, expiresAt: confirmCodes.expiresAt }).from(confirmCodes).where(and(eq(confirmCodes.userId, user.id), eq(confirmCodes.purpose, purpose)))
   if (prev && Date.now() - prev.sentAt.getTime() < RESEND_AFTER_MS) throw new AuthError('Please wait a few seconds before asking for another code.', 429)
@@ -159,7 +162,7 @@ export async function sendConfirm(user: User, purpose: ConfirmPurpose, send: Sen
   if (!(await allow(key, max, windows.DAY))) throw new AuthError(`You can get ${max} codes a day. Try again tomorrow.`, 429)
   const code = newCode()
   // A code still good means the first did not reach them, so this one tries a text, as for sign-in.
-  const via = await send(user.phone, code, prev && prev.expiresAt > new Date() ? { prefer: 'sms' } : {}).catch(async (err) => {
+  const via = await send(to, code, prev && prev.expiresAt > new Date() ? { prefer: 'sms' } : {}).catch(async (err) => {
     // Nothing went: what was counted for it is given back.
     await uncount(key).catch(() => {})
     throw err

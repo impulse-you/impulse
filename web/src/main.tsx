@@ -52,6 +52,7 @@ const Connections = lazyRouteComponent(() => import('./routes/connections'), 'Co
 const Secure = lazyRouteComponent(() => import('./routes/secure'), 'Secure')
 const ConnectLink = lazyRouteComponent(() => import('./routes/connect-link'), 'ConnectLink')
 const ConnectWhatsApp = lazyRouteComponent(() => import('./routes/connect-whatsapp'), 'ConnectWhatsApp')
+const LinkICloud = lazyRouteComponent(() => import('./routes/link-icloud'), 'LinkICloud')
 const Shortcut = lazyRouteComponent(() => import('./routes/shortcut'), 'Shortcut')
 const Admin = lazyRouteComponent(() => import('./routes/admin'), 'Admin')
 const PageShare = lazyRouteComponent(() => import('./routes/page-share'), 'PageShare')
@@ -70,6 +71,7 @@ const getStarted = createRoute({ getParentRoute: () => root, path: '/get-started
 const secure = createRoute({ getParentRoute: () => root, path: '/s/$token', component: Secure })
 const connectLinkRoute = createRoute({ getParentRoute: () => root, path: '/c/$token', component: ConnectLink })
 const connectWa = createRoute({ getParentRoute: () => root, path: '/connect/whatsapp', component: ConnectWhatsApp })
+const linkICloud = createRoute({ getParentRoute: () => root, path: '/link-icloud', component: LinkICloud })
 const shortcut = createRoute({ getParentRoute: () => root, path: '/shortcut', component: Shortcut })
 const invite = createRoute({ getParentRoute: () => root, path: '/invite/$code', component: Invite })
 const pageShare = createRoute({ getParentRoute: () => root, path: '/p/$id/share', component: PageShare })
@@ -159,7 +161,7 @@ const vault = createRoute({ getParentRoute: () => workspace, path: '/vault', com
 const connections = createRoute({ getParentRoute: () => workspace, path: '/connections', component: Connections })
 const admin = createRoute({ getParentRoute: () => workspace, path: '/admin', component: Admin })
 
-const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, connectWa, shortcut, profile, connectGoogle, getStarted, invite, pageShare, index, workspace.addChildren([chat, joinGroup, groupChat, chats, settings, ...settingsPages, retiredMemory, retiredReminders, vault, connections, admin])])
+const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, connectWa, linkICloud, shortcut, profile, connectGoogle, getStarted, invite, pageShare, index, workspace.addChildren([chat, joinGroup, groupChat, chats, settings, ...settingsPages, retiredMemory, retiredReminders, vault, connections, admin])])
 /** Something in a page broke while drawing. Say so plainly and offer the way out, not a blank screen. */
 function Broken({ reset }: { reset: () => void }) {
   return (

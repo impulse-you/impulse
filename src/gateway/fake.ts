@@ -14,6 +14,20 @@ export class FakeChannel implements Channel {
     this.capabilities = CAPABILITIES[kind]
   }
 
+  /** Addresses that can get iMessage, for reachable(). */
+  readonly reachable = new Set<string>()
+  /** Chats opened to an address with a first text, as open() does. */
+  readonly opened: Array<{ handle: string; text: string }> = []
+
+  async canReach(address: string): Promise<boolean> {
+    return this.reachable.has(address)
+  }
+
+  async open(handle: string, text: string) {
+    this.opened.push({ handle, text })
+    return { chatId: `chat-${handle}`, messageId: `out-${++this.n}`, from: '' }
+  }
+
   async send(threadId: string, message: Outbound) {
     const messageId = `out-${++this.n}`
     this.sent.push({ threadId, messageId, message })
