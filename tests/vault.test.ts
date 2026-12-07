@@ -3,7 +3,7 @@ import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { LocalKek, seal, setKek, unseal } from '../src/vault/kms.ts'
 import { totp } from '../src/vault/totp.ts'
-import { clean, describeVault, holdCvv, vault } from '../src/vault/vault.ts'
+import { clean, describeVault, dropCvv, holdCvv, vault } from '../src/vault/vault.ts'
 import { closeDb, q } from '../src/db/pool.ts'
 import { jobs, questions, tasks, users } from '../src/db/repo.ts'
 import { createLink } from '../src/agent/links.ts'
@@ -52,11 +52,33 @@ test('authenticator codes match RFC 6238', () => {
   assert.equal(totp('otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 59_000), '287082')
 })
 
-test('cards: number and expiry checked; the CVV is never kept', () => {
+test('cards: number and expiry checked; the security code is kept when the person gives it, as in Instinct', () => {
   assert.throws(() => clean('card', { number: '4111 1111 1111 1112', exp_month: '12', exp_year: '2030' }), /card number/)
   assert.throws(() => clean('card', { number: '4111111111111111', exp_month: '01', exp_year: '2020' }), /expired/)
-  const c = clean('card', { number: '4111 1111 1111 1111', exp_month: '3', exp_year: '31', zip: '94107', cvv: '123' })
-  assert.deepEqual(c, { number: '4111111111111111', exp_month: '03', exp_year: '2031', zip: '94107' })
+  const c = clean('card', { number: '4111 1111 1111 1111', exp_month: '3', exp_year: '31', zip: '94107', cvv: ' 123 ' })
+  assert.deepEqual(c, { number: '4111111111111111', exp_month: '03', exp_year: '2031', zip: '94107', cvv: '123' })
+  assert.deepEqual(clean('card', { number: '378282246310005', exp_month: '3', exp_year: '31', cvv: '1234' }).cvv, '1234', 'four digits on an Amex')
+  assert.equal(clean('card', { number: '4111111111111111', exp_month: '3', exp_year: '31' }).cvv, undefined, 'it is optional')
+  for (const bad of ['12', '12345', '12a']) assert.throws(() => clean('card', { number: '4111111111111111', exp_month: '3', exp_year: '31', cvv: bad }), /security code/)
+})
+
+test('a saved security code is typed at checkout without being held for it, and never shown', opts, async () => {
+  const { u } = await signedIn()
+  const card = await vault.add(u.id, 'card', 'Visa', { number: '4111111111111111', exp_month: '12', exp_year: '2031', cvv: '737' })
+  assert.equal(await vault.reveal(u.id, card.id, 'cvv'), '737')
+  assert.equal(await vault.hasSavedCvv(u.id, card.id), true)
+  assert.equal(card.hint, '•••• 1111')
+  const listed = await describeVault(u.id)
+  assert.doesNotMatch(listed, /737/)
+  assert.match(listed, /cvv \(saved\)/)
+  // A code given at a purchase is the one typed for that checkout.
+  holdCvv(u.id, card.id, '123')
+  assert.equal(await vault.reveal(u.id, card.id, 'cvv'), '123')
+  // Without one saved, a card still waits for the code given at the purchase.
+  const plain = await vault.add(u.id, 'card', '', { number: '5555555555554444', exp_month: '12', exp_year: '2031' })
+  assert.equal(await vault.hasSavedCvv(u.id, plain.id), false)
+  assert.match(await describeVault(u.id), /cvv \(only after purchase confirmation\)/)
+  await assert.rejects(vault.reveal(u.id, plain.id, 'cvv'), /CVV/)
 })
 
 test('the vault list a task sees has names and ids, never values (R5)', opts, async () => {
@@ -108,6 +130,22 @@ test('a purchase confirmation link takes the CVV, holds it in memory, and approv
   // ids, and an id contains the digits 737 by chance about one time in a hundred, which made this test flaky.
   const leaked = await q(`SELECT 1 FROM secure_links, jsonb_each_text(meta::jsonb) AS m(k, v) WHERE m.v LIKE '%737%' AND m.v !~ '^[0-9a-f-]{20,}$' OR m.k ILIKE '%cvv%' OR m.k ILIKE '%security%' UNION ALL SELECT 1 FROM vault_items WHERE position(convert_to('737', 'UTF8') in sealed) > 0`)
   assert.equal(leaked.length, 0, 'the CVV is not written anywhere')
+  assert.equal(await vault.hasSavedCvv(u.id, card.id), false, 'not kept unless they ask')
+})
+
+test('on the purchase confirmation page the person can keep the code for next time', opts, async () => {
+  const { u, cookie } = await signedIn()
+  const card = await vault.add(u.id, 'card', 'HDFC', { number: '4111111111111111', exp_month: '12', exp_year: '2031' })
+  const t = await tasks.create(u.id, 'Order wafers', null, 'whatsapp', 'x')
+  await tasks.update(t.id, { status: 'waiting_on_user' })
+  const link = await createLink(u.id, 'purchase_confirm', { cardItemId: card.id, taskId: t.id, item: 'Wafers', total: '₹40' }, { taskId: t.id })
+  await questions.add({ userId: u.id, taskId: t.id, messageId: 'm', threadKey: 'k', text: 'Wafers ₹40', kind: 'purchase' })
+  const r = await fetch(`${base}/api/links/${link.url.split('/s/')[1]}`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ cvv: '737', save: true }) })
+  assert.equal(r.status, 200)
+  assert.equal(await vault.hasSavedCvv(u.id, card.id), true)
+  dropCvv(u.id, card.id)
+  assert.equal(await vault.reveal(u.id, card.id, 'cvv'), '737', 'kept after the checkout')
+  assert.equal((await vault.reveal(u.id, card.id, 'number')), '4111111111111111', 'the rest of the card is as it was')
 })
 
 test('a travel profile keeps loyalty numbers one per programme, and its preferences in plain view', () => {

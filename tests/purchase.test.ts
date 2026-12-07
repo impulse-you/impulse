@@ -12,6 +12,7 @@ import { ON_ITS_OWN } from '../src/agent/policy.ts'
 import type { BrowserSession } from '../src/agent/browser.ts'
 import { identities, questions, tasks, users, type Task, type User } from '../src/db/repo.ts'
 import { closeDb, q } from '../src/db/pool.ts'
+import { vault } from '../src/vault/vault.ts'
 import { FakeChannel } from '../src/gateway/fake.ts'
 import { setChannels } from '../src/gateway/channels.ts'
 import '../src/routes.ts'
@@ -122,6 +123,19 @@ test('paying with a card from the vault asks through a private link, and no card
   const said = wa.transcript(PHONE).at(-1)!
   assert.match(said, /^Ready to order\n2 × Cream wafers 52 g\nFrom QuickMart\nTotal ₹55 incl\. delivery\n\nTo pay with your saved card, confirm here with the card's CVV, and your bank's code if it asks\.\nhttps?:\/\/\S+\/s\/[\w-]+$/)
   assert.doesNotMatch(said, /card-123|\b\d{12,19}\b/, 'neither the card nor its vault id is shown')
+})
+
+test('a vault card with its security code saved is approved with a yes in chat, with no link to open', opts, async () => {
+  const { user, tools, state } = await setup()
+  const card = await vault.add(user.id, 'card', 'Visa', { number: '4111111111111111', exp_month: '12', exp_year: '2031', cvv: '737' })
+  const asked = approvalId(await tools.request_purchase_approval!.run({ ...order, payment: 'vault_card', card_item_id: card.id }))
+  assert.equal(state.stop, true)
+  const said = wa.transcript(PHONE).at(-1)!
+  assert.match(said, /^Ready to order\n2 × Cream wafers 52 g\nFrom QuickMart\nTotal ₹55 incl\. delivery\n\nI'll pay with your Visa ending 1111 from your vault\. Your bank may text you a code for it, so send it to me when it comes\. Reply 👍 to go ahead\.$/)
+  assert.doesNotMatch(said, /\/s\/|737|4111111111111111/, 'no link, and no card detail')
+  await questions.answer(asked, true)
+  await tools.place_order!.run({ approval_id: asked, ...press })
+  assert.equal(await page.title(), 'ORDERED 1')
 })
 
 test('paying on delivery still asks first', opts, async () => {

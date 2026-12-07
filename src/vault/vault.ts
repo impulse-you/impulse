@@ -2,8 +2,10 @@
 // Health insurance are added by the person (workspace or secure link); Agent
 // items are accounts the agent made for them. Values are sealed per item and only ever leave
 // the vault to be typed into a page by the server, never into a prompt or a
-// log. A card's CVV is never stored: it is given at each purchase and held
-// in memory for that checkout only (PCI DSS).
+// log. A card's security code (CVV) is kept only when the person saves it, as
+// Instinct's vault does (the owner's decision of 2026-12-07, knowing PCI DSS
+// says not to keep it). Otherwise it is given at each purchase and held for
+// that checkout only.
 import { randomBytes, randomUUID } from 'node:crypto'
 import { and, asc, eq, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
@@ -29,7 +31,7 @@ export interface VaultEntry {
 
 const FIELDS: Record<Section, string[]> = {
   login: ['username', 'password', 'totp_secret'],
-  card: ['name', 'number', 'exp_month', 'exp_year', 'zip'],
+  card: ['name', 'number', 'exp_month', 'exp_year', 'zip', 'cvv'],
   personal: ['name', 'date_of_birth', 'address_line1', 'address_line2', 'city', 'state', 'postal_code', 'country', 'phone', 'email', 'id_number', 'notes'],
   // A traveller's profile, one item per traveller ("Me", "Mum"). Loyalty numbers are kept one field per programme
   // ("loyalty:Flying Blue"), so a task can fill the one a site asks for by its name.
@@ -49,6 +51,9 @@ const SHOWN: Partial<Record<Section, string[]>> = {
   travel: ['seat', 'meal', 'airlines', 'hotel_areas'],
   insurance: ['provider', 'plan'],
 }
+
+/** A card's security code: 3 digits, or 4 on an Amex. */
+const CVV = /^\d{3,4}$/
 
 /** A loyalty number's field: one per programme. */
 const LOYALTY = 'loyalty:'
@@ -116,7 +121,7 @@ function loyaltyFields(input: Record<string, unknown>): Record<string, string> {
 /** A programme's name, as a field name: plain words, without the punctuation people put before the number. */
 const programme = (s: string) => s.replace(/[\s:;,.\-–—#]+$/u, '').replace(/[\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60)
 
-/** Checks and normalises what the person entered. CVVs are refused here on purpose. */
+/** Checks and normalises what the person entered. */
 export function clean(section: Section, input: Record<string, unknown>): Record<string, string> {
   const out: Record<string, string> = {}
   for (const k of FIELDS[section]) {
@@ -135,6 +140,7 @@ export function clean(section: Section, input: Record<string, unknown>): Record<
     if (lastDay < new Date()) throw new VaultError('That card has expired.')
     out.exp_month = String(m).padStart(2, '0')
     out.exp_year = String(y)
+    if (out.cvv !== undefined && !CVV.test(out.cvv)) throw new VaultError('The security code is the 3 or 4 digits on the card.')
   }
   if (section === 'travel') Object.assign(out, loyaltyFields(input))
   if ((section === 'login' || section === 'agent') && !out.password && !out.username) throw new VaultError('Enter a username or password.')
@@ -153,8 +159,9 @@ const entry = (r: { id: string; section: string; label: string; hint: string | n
   createdAt: r.createdAt,
   section: r.section as Section,
   sites: r.sites ?? [],
-  // The fields that hold a value (older items without the list show every field).
-  fields: r.filled?.length ? r.filled : FIELDS[r.section as Section],
+  // The fields that hold a value. Older items without the list show every field, except a security code, which
+  // is only ever there when the list says so.
+  fields: r.filled?.length ? r.filled : FIELDS[r.section as Section].filter((f) => f !== 'cvv'),
 })
 
 export const vault = {
@@ -189,12 +196,13 @@ export const vault = {
     if (pageUrl && (row.section === 'login' || row.section === 'agent') && !siteMatches(pageUrl, row.sites ?? [])) {
       throw new VaultError(`Not filling: this login is for ${(row.sites ?? []).join(', ')}, but the page is ${new URL(pageUrl).hostname}. It may be a fake sign-in page.`)
     }
+    const f = await unseal<Record<string, string>>(row.sealed, aad(userId, id))
+    // The code given at this purchase comes first, then one they saved with the card.
     if (field === 'cvv') {
-      const cvv = heldCvv(userId, id)
+      const cvv = heldCvv(userId, id) ?? (row.section === 'card' ? f.cvv : undefined)
       if (!cvv) throw new VaultError('No CVV for this purchase: the person gives it on the purchase confirmation link.')
       return cvv
     }
-    const f = await unseal<Record<string, string>>(row.sealed, aad(userId, id))
     if (field === 'totp') {
       if (!f.totp_secret) throw new VaultError('No authenticator saved for this login.')
       return totp(f.totp_secret)
@@ -205,6 +213,17 @@ export const vault = {
     const v = f[field]
     if (v === undefined) throw new VaultError(`This item has no ${field}.`)
     return v
+  },
+
+  /** The card's name and last digits when its security code is saved, so paying with it needs only a yes. */
+  async savedCvvCard(userId: string, id: string): Promise<{ label: string; last4: string } | undefined> {
+    const [r] = await orm().select({ section: vaultItems.section, label: vaultItems.label, hint: vaultItems.hint, filled: vaultItems.filled }).from(vaultItems).where(mine(userId, id))
+    if (r?.section !== 'card' || !r.filled?.includes('cvv')) return undefined
+    return { label: r.label, last4: (r.hint ?? '').replace(/\D/g, '').slice(-4) }
+  },
+
+  async hasSavedCvv(userId: string, id: string): Promise<boolean> {
+    return !!(await vault.savedCvvCard(userId, id))
   },
 
   /** Adds or replaces fields of an item (an authenticator key the agent enrolled, a seat preference they gave). */
@@ -292,5 +311,5 @@ export async function describeVault(userId: string): Promise<string> {
   const items = await vault.list(userId)
   if (!items.length) return '(empty: request a secure link from the person when a login or card is needed)'
   // A profile's preferences are in its hint and are read there, so only the fields that are filled are listed.
-  return items.map((i) => `- ${i.id}: [${i.section}] ${i.label}${i.hint ? ` (${i.hint})` : ''}${i.sites.length ? ` for ${i.sites.join(', ')}` : ''}; fields: ${i.fields.filter((f) => !SHOWN[i.section]?.includes(f)).join(', ') || '(none to fill)'}${i.section === 'card' ? ', cvv (only after purchase confirmation), exp' : ''}${i.section === 'login' || i.section === 'agent' ? ', totp' : ''}`).join('\n')
+  return items.map((i) => `- ${i.id}: [${i.section}] ${i.label}${i.hint ? ` (${i.hint})` : ''}${i.sites.length ? ` for ${i.sites.join(', ')}` : ''}; fields: ${i.fields.filter((f) => !SHOWN[i.section]?.includes(f) && f !== 'cvv').join(', ') || '(none to fill)'}${i.section === 'card' ? `, ${i.fields.includes('cvv') ? 'cvv (saved)' : 'cvv (only after purchase confirmation)'}, exp` : ''}${i.section === 'login' || i.section === 'agent' ? ', totp' : ''}`).join('\n')
 }

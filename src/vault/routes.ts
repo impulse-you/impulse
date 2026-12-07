@@ -70,7 +70,10 @@ route('POST', '/api/links/:token', async (_req, res, ctx) => {
   if (l.purpose === 'purchase_confirm') {
     const meta = l.meta as { cardItemId?: string; taskId?: string }
     if (!meta.cardItemId) throw new AuthError('No card on this purchase.')
-    await guarded(async () => holdCvv(u.id, meta.cardItemId!, String(b.cvv ?? '').trim()))
+    const cvv = String(b.cvv ?? '').trim()
+    await guarded(async () => holdCvv(u.id, meta.cardItemId!, cvv))
+    // Kept with the card when they ask, so the next payment with it needs only their yes.
+    if (b.save === true) await guarded(() => vault.setFields(u.id, meta.cardItemId!, { cvv }))
     if (!(await useLink(token))) throw new AuthError('This link was already used.', 410)
     const taskId = meta.taskId ?? l.taskId
     const qn = taskId ? await questions.pendingPurchase(taskId) : undefined
@@ -93,6 +96,7 @@ setTaskVault({
   fill: (userId) => (itemId, field, pageUrl) => vault.reveal(userId, itemId, field, pageUrl),
   newLogin: (userId, label, site, username) => vault.newAgentLogin(userId, label, site, username),
   forgetCvv: dropCvv,
+  savedCvvCard: (userId, cardId) => vault.savedCvvCard(userId, cardId),
   saveTotp: (userId, itemId, secret) => vault.setFields(userId, itemId, { totp_secret: secret }),
 })
 
