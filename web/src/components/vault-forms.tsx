@@ -24,7 +24,7 @@ export interface Saved {
 /** What must be filled before Save can be pressed. */
 const NEEDED: Record<Kind, string[]> = {
   login: ['label', 'password'],
-  card: ['number', 'exp_month', 'exp_year'],
+  card: ['label', 'number', 'exp_month', 'exp_year'],
   personal: ['label', 'name'],
   address: ['label', 'address_line1'],
   phone: ['label', 'phone'],
@@ -85,12 +85,12 @@ export function VaultForm({ kind, site, who, onSave, onCancel, submitLabel = 'Sa
   const ready = NEEDED[kind].every((k) => (f[k] ?? '').trim() !== '')
   const addressFields = (
     <>
-      <Field label="Address"><Input autoComplete="address-line1" {...bind('address_line1')} /></Field>
-      <Input autoComplete="address-line2" {...bind('address_line2')} placeholder="Apartment, landmark (optional)" aria-label="Address, second line (optional)" />
+      <Field label="Address line 1"><Input autoComplete="address-line1" {...bind('address_line1')} /></Field>
+      <Field label="Address line 2 (optional)"><Input autoComplete="address-line2" {...bind('address_line2')} /></Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="City"><Input autoComplete="address-level2" {...bind('city')} /></Field>
-        <Field label="Postal code"><Input autoComplete="postal-code" {...bind('postal_code')} /></Field>
-        <Field label="State or region"><Input autoComplete="address-level1" {...bind('state')} /></Field>
+        <Field label="State"><Input autoComplete="address-level1" {...bind('state')} /></Field>
+        <Field label="ZIP"><Input autoComplete="postal-code" {...bind('postal_code')} /></Field>
         <Field label="Country"><Input autoComplete="country-name" {...bind('country')} /></Field>
       </div>
     </>
@@ -123,7 +123,7 @@ export function VaultForm({ kind, site, who, onSave, onCancel, submitLabel = 'Sa
           <Field label="Username"><Input {...bind('username')} autoComplete="off" /></Field>
           <Field label="Password" secret><Input type="password" {...bind('password')} autoComplete="new-password" /></Field>
           <Extra label="Authenticator" {...extra('totp', ['totp_secret'])}>
-            <Field label="Authenticator setup key" secret hint="Paste the setup key from the website's security settings. Impulse uses it to make sign-in codes.">
+            <Field label="Authenticator setup key" secret hint="Paste the setup key from the website's security settings. Impulse uses it to generate sign-in codes.">
               <Input {...bind('totp_secret')} autoComplete="off" />
             </Field>
           </Extra>
@@ -134,37 +134,33 @@ export function VaultForm({ kind, site, who, onSave, onCancel, submitLabel = 'Sa
         </>
       ) : kind === 'card' ? (
         <>
-          <Field label="Name"><Input {...bind('label')} placeholder='e.g. "Visa", "Work card"' /></Field>
+          <Field label="Name"><Input {...bind('label')} placeholder='e.g. "Amex", "Visa"' /></Field>
           <Field label="Card number" secret>
             <Input inputMode="numeric" autoComplete="cc-number" {...bind('number')} placeholder="1234 5678 9012 3456" />
           </Field>
-          <div className="grid grid-cols-3 gap-3">
-            <Field label="Month"><Input inputMode="numeric" autoComplete="cc-exp-month" maxLength={2} {...bind('exp_month')} placeholder="MM" /></Field>
-            <Field label="Year"><Input inputMode="numeric" autoComplete="cc-exp-year" maxLength={4} {...bind('exp_year')} placeholder="YYYY" /></Field>
-            <Field label="CVV" secret><Input type="password" inputMode="numeric" autoComplete="cc-csc" maxLength={4} {...bind('cvv')} /></Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Expiry month"><Input inputMode="numeric" autoComplete="cc-exp-month" maxLength={2} {...bind('exp_month')} placeholder="MM" /></Field>
+            <Field label="Expiry year"><Input inputMode="numeric" autoComplete="cc-exp-year" maxLength={4} {...bind('exp_year')} placeholder="YYYY" /></Field>
           </div>
-          <p className="-mt-2 text-xs leading-relaxed text-ink-faint">The CVV is optional. With it saved, you approve a payment with a yes in chat. Without it, Impulse asks for it each time.</p>
-          <Field label="Name on card"><Input autoComplete="cc-name" {...bind('name')} /></Field>
-          <Extra label="Billing postal code" {...extra('zip', ['zip'])}>
-            <Input autoComplete="postal-code" {...bind('zip')} aria-label="Billing postal code" />
-          </Extra>
+          <Field label="CVV (optional)" secret><Input type="password" inputMode="numeric" autoComplete="cc-csc" maxLength={4} {...bind('cvv')} /></Field>
+          <Field label="Billing ZIP (optional)"><Input autoComplete="postal-code" {...bind('zip')} /></Field>
         </>
       ) : kind === 'insurance' ? (
         <>
-          <Field label="Who it covers"><Input {...bind('label')} placeholder='e.g. "Me", "Mum"' /></Field>
+          <Field label="Name"><Input {...bind('label')} placeholder='e.g. "Aetna"' /></Field>
           <Field label="Insurance company"><Input {...bind('provider')} /></Field>
           <Field label="Plan"><Input {...bind('plan')} /></Field>
-          <Field label="Member ID" secret><Input {...bind('member_id')} autoComplete="off" /></Field>
-          <Field label="Group number" secret><Input {...bind('group_number')} autoComplete="off" /></Field>
+          <Field label="Member ID"><Input {...bind('member_id')} autoComplete="off" /></Field>
+          <Field label="Group number"><Input {...bind('group_number')} autoComplete="off" /></Field>
         </>
       ) : kind === 'address' ? (
         <>
-          <Field label="Name"><Input {...bind('label')} placeholder='e.g. "Home", "Office"' /></Field>
+          <Field label="Name"><Input {...bind('label')} placeholder='e.g. "Home", "Work"' /></Field>
           {addressFields}
         </>
       ) : kind === 'phone' ? (
         <>
-          <Field label="Name"><Input {...bind('label')} placeholder='e.g. "Work mobile"' /></Field>
+          <Field label="Name"><Input {...bind('label')} placeholder='e.g. "Mobile"' /></Field>
           <Field label="Phone number"><Input type="tel" autoComplete="tel" {...bind('phone')} /></Field>
         </>
       ) : (

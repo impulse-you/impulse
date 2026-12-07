@@ -28,9 +28,9 @@ interface Item {
 
 /** The three sections, and the kinds of item each holds. */
 const SECTIONS = [
-  { id: 'login', title: 'Logins', empty: 'No logins saved.', holds: ['login', 'agent'] },
-  { id: 'card', title: 'Cards', empty: 'No cards saved.', holds: ['card'] },
-  { id: 'personal', title: 'Personal info', empty: 'No personal info saved.', holds: ['personal', 'insurance'] },
+  { id: 'login', title: 'Logins', empty: 'No logins saved', holds: ['login', 'agent'] },
+  { id: 'card', title: 'Cards', empty: 'No cards saved', holds: ['card'] },
+  { id: 'personal', title: 'Personal info', empty: 'No personal info saved', holds: ['personal', 'insurance'] },
 ] as const
 
 const ICON = { login: KeyRound, agent: KeyRound, card: CreditCard, personal: UserRound, address: MapPin, phone: Phone, insurance: HeartPulse } as const
@@ -39,14 +39,13 @@ const ICON = { login: KeyRound, agent: KeyRound, card: CreditCard, personal: Use
 const iconOf = (i: Item) => (i.section !== 'personal' ? ICON[i.section] : i.fields.includes('name') || i.fields.includes('date_of_birth') ? ICON.personal : i.fields.includes('address_line1') ? ICON.address : i.fields.includes('phone') ? ICON.phone : ICON.personal)
 
 /** What each popup is called. */
-const TITLE: Record<Kind, string> = { login: 'Add login', card: 'Add card', address: 'Add address', phone: 'Add phone number', personal: 'Add someone else', insurance: 'Add health insurance' }
+const TITLE: Record<Kind, string> = { login: 'Add login', card: 'Add card', address: 'Add address', phone: 'Add phone', personal: 'Add details', insurance: 'Add health insurance' }
 
 /** What the + under Personal info can add. */
-const PERSONAL: { kind: Kind; title: string; detail: string }[] = [
-  { kind: 'address', title: 'Address', detail: 'Home, office or anywhere you get things delivered' },
-  { kind: 'phone', title: 'Phone number', detail: 'Another number of yours, like a work phone' },
-  { kind: 'personal', title: 'Someone you book for', detail: 'Their name and date of birth, like Mum' },
-  { kind: 'insurance', title: 'Health insurance', detail: 'Insurer, plan and member ID' },
+const PERSONAL: { kind: Kind; title: string }[] = [
+  { kind: 'address', title: 'Address' },
+  { kind: 'phone', title: 'Phone' },
+  { kind: 'insurance', title: 'Health insurance' },
 ]
 
 function detailOf(i: Item): string | undefined {
@@ -109,12 +108,9 @@ export function Vault() {
                       {PERSONAL.map((p) => {
                         const Icon = ICON[p.kind]
                         return (
-                          <button key={p.kind} type="button" className="flex min-h-14 w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-mist" onClick={() => setKind(p.kind)}>
+                          <button key={p.kind} type="button" className="flex min-h-12 w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-mist" onClick={() => setKind(p.kind)}>
                             <Icon className="size-5 shrink-0 text-ink-soft" aria-hidden />
-                            <span className="min-w-0 flex-1">
-                              <span className="block">{p.title}</span>
-                              <span className="block text-sm text-ink-soft">{p.detail}</span>
-                            </span>
+                            <span className="min-w-0 flex-1">{p.title}</span>
                             <ChevronRight className="size-4 shrink-0 text-ink-faint" aria-hidden />
                           </button>
                         )
@@ -148,7 +144,7 @@ export function Vault() {
         open={!!removing}
         onOpenChange={(o) => !o && setRemoving(undefined)}
         title={`Delete ${removing?.label ?? 'this'}?`}
-        description="It is removed from your vault, and Impulse can no longer use it. This can't be undone."
+        description="This removes it from your vault. Impulse will no longer be able to fill it in."
         action="Delete"
         onConfirm={async () => {
           if (removing && (await attempt(() => api(`/vault/${removing.id}`, undefined, 'DELETE'), 'Deleted'))) await qc.invalidateQueries({ queryKey: ['vault'] })
