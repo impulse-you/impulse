@@ -28,6 +28,9 @@ import { Edit, useChange } from './settings-pages'
 import { shownMoney } from '@/lib/money'
 import { atBreak } from '@/lib/address'
 
+/** Whether Settings lists the phone number for calling Impulse. Off for now, by the owner's choice. */
+const SHOW_CALL_NUMBER = false
+
 
 /** An account name or address, wrapping after its @ when it has one (lib/address.ts). */
 function Address({ value }: { value: string }) {
@@ -198,7 +201,8 @@ export function Settings() {
             <Button size="sm" variant="outline" asChild><a href={`mailto:${user.agentEmail}`} aria-label="Open Email"><Opens /></a></Button>
           </Row>
         ) : null}
-        {numbers.call ? (
+        {/* Hidden for now (owner, 2026-12-08): calls still reach Impulse on this number, it is just not shown. */}
+        {SHOW_CALL_NUMBER && numbers.call ? (
           <Row icon={<Phone />} title="Phone call" detail={fmt(numbers.call)}>
             <CopyButton value={numbers.call} what="phone number" />
             {/* As wide as the Open buttons above, so its copy button lines up with theirs. */}
