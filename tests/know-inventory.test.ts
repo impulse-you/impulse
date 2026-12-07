@@ -72,7 +72,7 @@ test('what_i_know gives each group, with true counts, inferences marked, and nev
   assert.match(out, /a short diary of their days with you: 2 days so far/)
   assert.match(out, /4\. What you do not hold:\n   - Their vault \(1 item: Visa for the café \(card\)\) is sealed\. You can never read what is in it\./)
   assert.match(out, /5\. What trusted people's Impulses can get:\n   - Nikos Kara: Only while the two of them are coordinating/)
-  assert.match(out, /6\. Where they manage it: To see everything, they can ask you, or download the complete copy in Settings, Data and privacy, Download my data \(https?:\/\/[^)]+\/settings\/export\)\. To forget anything, they ask you\. Settings, Connectors disconnects an account\. Settings, Data and privacy, Delete imported data removes everything taken from their accounts\./)
+  assert.match(out, /6\. Where they manage it: To see everything, they can ask you, or download the complete copy in Settings, Data and privacy, Download my data \(https?:\/\/[^)]+\/settings\/export\)\. To forget anything, they ask you\. Settings, Connectors disconnects an account\. Settings, Account management, External data removes everything taken from their accounts\./)
   assert.doesNotMatch(out, /What Impulse knows/, 'that page is gone')
   assert.doesNotMatch(out, /S3cret|ends 4242/, 'never a vault value or hint')
   assert.doesNotMatch(out, /Flew to Crete/, 'observations are counted, not listed, in the short answer')
@@ -119,10 +119,10 @@ test('with two Google accounts, what was noticed is said once for both, since it
   assert.match(out, /  Google \(ana@gmail\.com\): Held: 0 recent emails[^\n]*\n  Google \(ana@work\.example\): Held: 0 recent emails[^\n]*\n  Noticed in the recent mail and calendar of their Google accounts: 1 thing\./)
 })
 
-test('asked to delete their data, the agent points to pages that exist: account management, and Data and privacy for imported data', opts, async () => {
+test('asked to delete their data, the agent points to pages that exist: account management, for the account and for imported data', opts, async () => {
   const u = await person('Del Ete')
   const out = String(await mainTools(u, { ended: false, sent: 0, origin: 'reply' }).find((t) => t.name === 'account_deletion')!.run({}))
   assert.match(out, /To delete the account: https?:\/\/\S+\/settings\/account-management /)
-  assert.match(out, /To delete only imported data: https?:\/\/\S+\/settings\/privacy \(Delete imported data\)\./)
+  assert.match(out, /To delete only imported data: https?:\/\/\S+\/settings\/account-management \(External data, Delete\)\./)
   assert.doesNotMatch(out, /settings\/memory/)
 })

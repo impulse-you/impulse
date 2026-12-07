@@ -60,7 +60,7 @@ export function pageRedirect(url: URL, user: User | undefined): string | undefin
   if (path === '/') return user ? (complete(user) ? undefined : '/profile') : '/signin'
   // The What Impulse knows page is gone (as Instinct has none). Its address may sit in a message already sent, so it
   // lands on Data and privacy, where Delete imported data now is.
-  if (/^\/settings\/memory\/?$/.test(path)) return '/settings/privacy'
+  if (/^\/settings\/memory\/?$/.test(path)) return '/settings/account-management'
   // So is Reminders and routines: reminders are listed and cancelled by asking Impulse. Its address lands on Settings.
   if (/^\/settings\/reminders\/?$/.test(path)) return '/settings'
   // The old "Let's get started" step: new people now land on Settings, which has the same choice and more.

@@ -90,7 +90,7 @@ export function DataExport() {
         {list.data.history.length ? (
           list.data.history.map((h) => {
             const l = historyLine(h, zone)
-            return <Row key={h.id} title={l.title} detail={l.detail} />
+            return <Row key={h.id} title={l.title} detail={l.downloaded ? <>{l.detail}<span className="block text-ink-faint">{l.downloaded}</span></> : l.detail} />
           })
         ) : (
           <Empty>You haven't asked for an export yet.</Empty>

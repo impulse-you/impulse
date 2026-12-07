@@ -27,7 +27,7 @@ const NOT_LISTED = new Set(['howto', 'summary', PROFILE])
  */
 export const MANAGE = {
   accounts: 'Settings, Connectors',
-  imported: 'Settings, Data and privacy, Delete imported data',
+  imported: 'Settings, Account management, External data',
   download: 'Settings, Data and privacy, Download my data',
   export: '/settings/export',
 }

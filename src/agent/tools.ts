@@ -662,7 +662,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       description: 'When the person asks to delete their account or their data: give them the link to confirm it in Settings (you never delete it yourself). Deleting imported data only removes what came from connected accounts.',
       input_schema: { type: 'object', properties: {}, additionalProperties: false },
       async run() {
-        return `Send them the page for what they asked. To delete the account: ${appLink('/settings/account-management')} (Delete account, which asks them to type DELETE). To delete only imported data: ${appLink('/settings/privacy')} (Delete imported data).`
+        return `Send them the page for what they asked. To delete the account: ${appLink('/settings/account-management')} (Delete account, which asks them to type DELETE). To delete only imported data: ${appLink('/settings/account-management')} (External data, Delete).`
       },
     },
     {

@@ -8,6 +8,9 @@ export interface ExportView {
   readyAt: string | null
   expiresAt: string | null
   size: number | null
+  downloadedAt: string | null
+  downloadedOn: string | null
+  downloadedFrom: string | null
 }
 
 export interface Exports {
@@ -47,12 +50,14 @@ export function sizeWords(n: number | null): string {
 const STATUS_WORDS: Record<ExportView['status'], string> = { preparing: 'Preparing', ready: 'Ready', failed: 'Failed', expired: 'Expired' }
 
 /** One line of the history: when it was asked for, and then its state, expiry and size. */
-export function historyLine(e: ExportView, timeZone?: string): { title: string; detail: string } {
+export function historyLine(e: ExportView, timeZone?: string): { title: string; detail: string; downloaded?: string } {
   const parts = [STATUS_WORDS[e.status]]
   if (e.status === 'ready' && e.expiresAt) parts.push(`expires ${day(e.expiresAt, timeZone)}`)
   if (e.status === 'expired' && e.expiresAt) parts.push(`expired ${day(e.expiresAt, timeZone)}`)
   if (e.size && (e.status === 'ready' || e.status === 'expired')) parts.push(sizeWords(e.size))
-  return { title: when(e.createdAt, timeZone), detail: parts.join(' · ') }
+  // As Instinct's history does, a downloaded one says when, on what and from where.
+  const downloaded = e.downloadedAt ? ['Downloaded ' + when(e.downloadedAt, timeZone), e.downloadedOn, e.downloadedFrom].filter(Boolean).join(' · ') : undefined
+  return { title: when(e.createdAt, timeZone), detail: parts.join(' · '), ...(downloaded ? { downloaded } : {}) }
 }
 
 /**

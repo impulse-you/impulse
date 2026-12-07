@@ -1097,6 +1097,10 @@ export const dataExports = pgTable("exports", {
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 	readyAt: timestamp("ready_at", { precision: 3, mode: 'date' }),
 	expiresAt: timestamp("expires_at", { precision: 3, mode: 'date' }),
+	/** When it was last downloaded, with the browser and the place, shown in the export history as Instinct does. */
+	downloadedAt: timestamp("downloaded_at", { precision: 3, mode: 'date' }),
+	downloadAgent: text("download_agent"),
+	downloadPlace: text("download_place"),
 }, (table) => [
 	// A person's exports, newest first (the page, and the export history).
 	index("exports_user_created").on(table.userId, table.createdAt),

@@ -5,6 +5,7 @@
 // What is never written: a session's id or token (a sign-in that still works), a vault item's contents or even its
 // hint (a username, the last four digits of a card), and anything of the people who joined by their link beyond how
 // many there were.
+import { deviceWords } from './flow.ts'
 import { and, asc, eq, gt, inArray, isNotNull, isNull, or } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
@@ -58,7 +59,7 @@ export async function accountFiles(u: User, c: Clock, use: Map<string, ChannelUs
     db.select({ id: t.groups.id, name: t.groups.name, channel: t.groups.channel, trusted: t.groupMembers.trusted, declined: t.groupMembers.declined, joinedAt: t.groupMembers.joinedAt })
       .from(t.groupMembers).innerJoin(t.groups, eq(t.groups.id, t.groupMembers.groupId)).where(eq(t.groupMembers.userId, u.id)).orderBy(asc(t.groupMembers.joinedAt)),
     db.select().from(t.chatState).where(and(eq(t.chatState.userId, u.id), or(isNotNull(t.chatState.pinnedAt), eq(t.chatState.muted, true), eq(t.chatState.archived, true), eq(t.chatState.markedUnread, true)))),
-    db.select({ createdAt: t.dataExports.createdAt, status: t.dataExports.status }).from(t.dataExports).where(eq(t.dataExports.userId, u.id)).orderBy(asc(t.dataExports.createdAt)),
+    db.select({ createdAt: t.dataExports.createdAt, status: t.dataExports.status, downloadedAt: t.dataExports.downloadedAt, downloadAgent: t.dataExports.downloadAgent, downloadPlace: t.dataExports.downloadPlace }).from(t.dataExports).where(eq(t.dataExports.userId, u.id)).orderBy(asc(t.dataExports.createdAt)),
   ])
   const invitedBy = u.invitedBy ? (await db.select({ name: t.users.name }).from(t.users).where(inArray(t.users.id, [u.invitedBy])))[0]?.name : undefined
   const groupName = (g: { name: string | null; channel: string }) => g.name ?? `a group chat on ${LINKED_WORDS[g.channel] ?? 'another app'}`
@@ -172,7 +173,7 @@ export async function accountFiles(u: User, c: Clock, use: Map<string, ChannelUs
         ...(s.markedUnread ? [['Now', `${cap(chat)} is marked unread in the app`]] : []),
       ]
     }),
-    ...asked.map((x) => [c.cell(x.createdAt), `Asked for a copy of your data, and ${EXPORT_WORDS[x.status] ?? 'it was made'}`]),
+    ...asked.map((x) => [c.cell(x.createdAt), `Asked for a copy of your data, and ${EXPORT_WORDS[x.status] ?? 'it was made'}${x.downloadedAt ? `. Downloaded ${c.cell(x.downloadedAt)}${deviceWords(x.downloadAgent) ? ` with ${deviceWords(x.downloadAgent)}` : ''}${x.downloadPlace ? ` from ${x.downloadPlace}` : ''}` : ''}`]),
   ])
   return [
     { path: 'account.md', content: md.join('\n') + '\n' },

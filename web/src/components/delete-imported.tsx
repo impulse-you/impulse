@@ -7,7 +7,7 @@ import { Confirm } from '@/components/ui/dialog'
 import { attempt } from '@/components/ui/toast'
 
 /**
- * "Delete imported data", a row on Data and privacy: what Impulse kept from their connected accounts (what it
+ * "External data", a row on Account management as in Instinct: what Impulse kept from their connected accounts (what it
  * noticed in their mail and calendar, the orders it found there) goes, and the accounts are disconnected. It sat on
  * the What Impulse knows page until that page went (as Instinct has none).
  */
@@ -16,8 +16,8 @@ export function DeleteImportedRow() {
   const [clearing, setClearing] = useState(false)
   return (
     <>
-      <Row title="Delete imported data" detail="Removes what Impulse kept from your connected accounts and disconnects them.">
-        <Button size="sm" variant="outline" aria-label="Delete imported data" onClick={() => setClearing(true)}>Delete</Button>
+      <Row title="External data" detail="Manage emails, messages, and data imported from your services.">
+        <Button size="sm" variant="danger" aria-label="Delete external data" onClick={() => setClearing(true)}>Delete</Button>
       </Row>
       <Confirm
         open={clearing}

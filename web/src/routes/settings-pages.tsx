@@ -8,7 +8,7 @@
 import { useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ChevronLeft, Download, Moon, Smartphone, Sun } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Download, Moon, Smartphone, Sun } from 'lucide-react'
 import { api, type Me } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Card, Empty, LinkRow, Row, Section } from '@/components/ui/card'
@@ -193,23 +193,19 @@ export function GeneralPage() {
   )
 }
 
-/**
- * Data and privacy: all of it in one file, deleting what came from connected accounts, whether what went wrong helps
- * improve Impulse, and Google's deletion.
- */
+/** Data and privacy, as Instinct has it: whether their data helps improve Impulse, and their data to download. */
 export function PrivacyPage() {
   const me = useMe()
   const change = useChange()
   if (!me.data) return null
+  const on = me.data.user.trainingOptIn
   return (
     <SettingsPage title="Data and privacy">
       <Card className="divide-y divide-line/70">
-        <LinkRow to="/settings/export" state={{ fromSettings: true }} icon={<Download />} title="Download my data" detail="A copy of all your data" />
-        <DeleteImportedRow />
-        <Row title="Help improve Impulse" detail="Impulse learns from tasks that went wrong to get better for everyone. Names, numbers and anything personal are removed first, and what is kept is deleted after 90 days. Turning this off applies from now on.">
-          <Switch checked={me.data.user.trainingOptIn} onCheckedChange={(v) => void change({ trainingOptIn: v })} aria-label="Help improve Impulse" />
+        <Row title="Improve Impulse for everyone" detail={on ? 'What went wrong in your tasks, with anything personal removed, helps Impulse get better.' : 'Your data will no longer be used to improve Impulse.'}>
+          <Switch checked={on} onCheckedChange={(v) => void change({ trainingOptIn: v })} aria-label="Improve Impulse for everyone" />
         </Row>
-        <Row title="Google data deletion" detail="You haven't asked for your Google data to be deleted." />
+        <LinkRow to="/settings/export" state={{ fromSettings: true }} icon={<Download />} title="Download my data" />
       </Card>
     </SettingsPage>
   )
@@ -224,7 +220,10 @@ export function ExportPage() {
   )
 }
 
-/** Account management: deleting the account, behind typing DELETE. */
+/**
+ * Account management, as Instinct has it: deleting what came from connected accounts (External data), whether Google's
+ * data was asked to be deleted, and deleting the account, behind typing DELETE.
+ */
 export function AccountManagementPage() {
   const qc = useQueryClient()
   const [confirm, setConfirm] = useState('')
@@ -232,11 +231,19 @@ export function AccountManagementPage() {
   const [deleteError, setDeleteError] = useState<string>()
   return (
     <SettingsPage title="Account management">
-      <Card>
-        <Row title="Delete account" detail="Erases your account, memory, vault and files. This can't be undone.">
+      <Card className="divide-y divide-line/70">
+        <DeleteImportedRow />
+        <details className="group px-4 py-3">
+          <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 text-[15px] [&::-webkit-details-marker]:hidden">
+            <ChevronRight className="size-4 shrink-0 text-ink-soft transition-transform group-open:rotate-90" aria-hidden />
+            Google data deletion status
+          </summary>
+          <p className="pb-1 pl-6 text-sm text-ink-soft">No Google data deletions.</p>
+        </details>
+        <Row title="Delete account" detail="Delete your account and associated data.">
           <Dialog onOpenChange={() => (setConfirm(''), setDeleteError(undefined))}>
             <DialogTrigger asChild>
-              <Button size="sm" variant="danger">Delete account</Button>
+              <Button size="sm" variant="danger">Delete</Button>
             </DialogTrigger>
             <DialogContent title="Delete your account?" description="Your conversations, memory, vault, connections, pages and files are erased. This can't be undone.">
               <form

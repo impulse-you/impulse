@@ -9,7 +9,7 @@ import { route, json, body, notFoundHtml, type Ctx } from '../server.ts'
 import { onJob } from '../runnow.ts'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
-import { AuthError, sendConfirm, verifyConfirm } from '../web/auth.ts'
+import { AuthError, sendConfirm, signInFrom, verifyConfirm } from '../web/auth.ts'
 import { createLink, findLink, useLink } from '../agent/links.ts'
 import { appLink } from '../agent/outbox.ts'
 import { openObject } from '../storage/r2.ts'
@@ -75,6 +75,9 @@ route('GET', DOWNLOAD_PATH, async (_req, res, ctx) => {
     await stored.body.cancel().catch(() => {})
     return spent()
   }
+  // Kept for the export history, as Instinct shows it: when, on what and from where.
+  const from = signInFrom(_req.headers, _req.socket.remoteAddress)
+  await orm().update(t.dataExports).set({ downloadedAt: new Date(), downloadAgent: from.agent ?? null, downloadPlace: [from.city, from.region].filter(Boolean).join(', ') || from.country || null }).where(eq(t.dataExports.id, r.id))
   const day = (r.readyAt ?? r.createdAt).toISOString().slice(0, 10)
   res.writeHead(200, {
     'content-type': 'application/zip',

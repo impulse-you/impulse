@@ -150,8 +150,8 @@ const settingsPages = [
   settingsPage('/settings/account-management', 'AccountManagementPage'),
 ] as const
 // What Impulse knows had a page here until it went (as Instinct has none). Its address may sit in a message already
-// sent, so it lands on Data and privacy, where Delete imported data now is. The server answers the same (boot.ts).
-const retiredMemory = createRoute({ getParentRoute: () => workspace, path: '/settings/memory', beforeLoad: () => { throw redirect({ to: '/settings/privacy', replace: true }) } })
+// sent, so it lands on Account management, where deleting imported data (External data) now is, as in Instinct. The server answers the same (boot.ts).
+const retiredMemory = createRoute({ getParentRoute: () => workspace, path: '/settings/memory', beforeLoad: () => { throw redirect({ to: '/settings/account-management', replace: true }) } })
 // Reminders and routines had a page too, gone for the same reason: reminders are listed and cancelled by asking
 // Impulse. Its address lands on Settings.
 const retiredReminders = createRoute({ getParentRoute: () => workspace, path: '/settings/reminders', beforeLoad: () => { throw redirect({ to: '/settings', replace: true }) } })

@@ -22,15 +22,28 @@ export interface ExportView {
   readyAt: Date | null
   expiresAt: Date | null
   size: number | null
+  /** When it was last downloaded, on what ("Safari on iPhone") and from where ("Ahmedabad, GJ"), as Instinct shows. */
+  downloadedAt: Date | null
+  downloadedOn: string | null
+  downloadedFrom: string | null
 }
 
 type Row = typeof t.dataExports.$inferSelect
+
+/** A browser and its device in words ("Safari on iPhone"), from its user agent; null for what it cannot tell. */
+export function deviceWords(agent: string | null | undefined): string | null {
+  const a = agent ?? ''
+  const device = /iPhone/.test(a) ? 'iPhone' : /iPad/.test(a) ? 'iPad' : /Android/.test(a) ? 'Android' : /Macintosh|Mac OS X/.test(a) ? 'Mac' : /Windows/.test(a) ? 'Windows' : /Linux|X11/.test(a) ? 'Linux' : undefined
+  // Order matters: Chrome and Edge also say Safari, and Samsung Internet also says Chrome.
+  const browser = /SamsungBrowser/.test(a) ? 'Samsung Internet' : /Edg(?:e|A|iOS)?\//.test(a) ? 'Edge' : /Firefox\/|FxiOS/.test(a) ? 'Firefox' : /CriOS|Chrome\//.test(a) ? 'Chrome' : /Safari\//.test(a) ? 'Safari' : undefined
+  return device && browser ? `${browser} on ${device}` : null
+}
 
 export function viewOf(r: Row, now = new Date()): ExportView {
   let status = r.status as ExportView['status']
   if (status === 'preparing' && now.getTime() - r.createdAt.getTime() > STALE_MS) status = 'failed'
   if (status === 'ready' && r.expiresAt && r.expiresAt <= now) status = 'expired'
-  return { id: r.id, status, createdAt: r.createdAt, readyAt: r.readyAt, expiresAt: r.expiresAt, size: r.size }
+  return { id: r.id, status, createdAt: r.createdAt, readyAt: r.readyAt, expiresAt: r.expiresAt, size: r.size, downloadedAt: r.downloadedAt, downloadedOn: deviceWords(r.downloadAgent), downloadedFrom: r.downloadPlace }
 }
 
 /** The person's exports, newest first (exports_user_created). */
@@ -54,7 +67,7 @@ export async function requestExport(u: User, now = new Date()): Promise<ExportVi
     await queueOrRun(EXPORT_JOB, u.id, { exportId: rows[0]!.id }, { c, id: `export:${rows[0]!.id}` })
     return rows[0]!
   })
-  return { id: row.id, status: 'preparing', createdAt: row.created_at, readyAt: null, expiresAt: null, size: null }
+  return { id: row.id, status: 'preparing', createdAt: row.created_at, readyAt: null, expiresAt: null, size: null, downloadedAt: null, downloadedOn: null, downloadedFrom: null }
 }
 
 /** The words the person is sent when their export is ready. One place, so the test reads the same. */

@@ -155,10 +155,10 @@ test("Settings' own pages are pages of the workspace, each sent with Settings' d
   const html = await (await get('/settings/general', cookie)).text()
   assert.deepEqual(Object.keys(bootOf(html)!).sort(), ['connectors', 'invites', 'me', 'passkeys', 'usage'])
   // The What Impulse knows page is gone (as Instinct has none): its address, which may sit in a message already
-  // sent, lands on Data and privacy, where Delete imported data now is.
-  assert.deepEqual(await where('/settings/memory', cookie), [302, '/settings/privacy'])
-  assert.deepEqual(await where('/settings/memory/', cookie), [302, '/settings/privacy'])
-  assert.deepEqual(await where('/settings/memory'), [302, '/settings/privacy'], 'signed out too, then on to sign-in from there')
+  // sent, lands on Account management, where deleting imported data (External data) now is, as in Instinct.
+  assert.deepEqual(await where('/settings/memory', cookie), [302, '/settings/account-management'])
+  assert.deepEqual(await where('/settings/memory/', cookie), [302, '/settings/account-management'])
+  assert.deepEqual(await where('/settings/memory'), [302, '/settings/account-management'], 'signed out too, then on to sign-in from there')
   // So is Reminders and routines (reminders are listed and cancelled by asking Impulse): its address lands on Settings.
   assert.deepEqual(await where('/settings/reminders', cookie), [302, '/settings'])
   assert.deepEqual(await where('/settings/reminders/', cookie), [302, '/settings'])

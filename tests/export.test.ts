@@ -454,6 +454,10 @@ test('downloading takes a fresh code; the right one gives a link that downloads 
   assert.equal(got.headers.get('cache-control'), 'no-store')
   const files = unzip(new Uint8Array(await got.arrayBuffer()))
   assert.ok(files.has('README.md') && files.has('to-read/account.md'))
+  // As in Instinct's export history, the download is shown with when, on what and from where.
+  const listed = (await api('/api/me/exports', { cookie: sam.cookie })).data.history.find((h: { id: string }) => h.id === id)
+  assert.ok(listed.downloadedAt && Date.now() - Date.parse(listed.downloadedAt) < 60_000, 'when')
+  assert.equal(listed.downloadedOn, null, 'a fetch from a test names no browser')
   const again = await fetch(`${(await import('./helpers/acct-standins.ts')).base}${url.pathname}${url.search}`)
   assert.equal(again.status, 410, 'once only')
   await again.text()
@@ -855,4 +859,20 @@ test('a storage fault leaves the download link for another try, and two at once 
   assert.equal(await status(url), 410, 'and then once only')
   const again = await link()
   assert.deepEqual((await Promise.all([status(again), status(again)])).sort(), [200, 410], 'two at once: one download')
+})
+
+test('a download names the browser and the device in words, as Instinct does, or nothing it cannot tell', async () => {
+  const { deviceWords } = await import('../src/export/flow.ts')
+  const cases: Array<[string, string | null]> = [
+    ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1', 'Safari on iPhone'],
+    ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0 Mobile/15E148 Safari/604.1', 'Chrome on iPhone'],
+    ['Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36', 'Chrome on Android'],
+    ['Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/26.0 Chrome/122.0 Mobile Safari/537.36', 'Samsung Internet on Android'],
+    ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15', 'Safari on Mac'],
+    ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0', 'Edge on Windows'],
+    ['Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0', 'Firefox on Linux'],
+    ['node', null],
+    ['', null],
+  ]
+  for (const [agent, words] of cases) assert.equal(deviceWords(agent), words, agent)
 })
