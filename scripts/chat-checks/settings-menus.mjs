@@ -81,6 +81,9 @@ for (const [name, engine, device, plat] of DEVICES) {
   // The Action Button was removed (owner, 2026-12-08): no row offers it on any device.
   const actionButton = await p.getByRole('link', { name: 'Set up the Action Button' }).count()
   say(`${name}, no row offers the Action Button`, actionButton === 0)
+  // Installing was removed from Settings too (owner, 2026-12-08), on every device.
+  const install = await p.getByRole('button', { name: 'Install' }).count() + (await p.getByText('Add to Home Screen').count())
+  say(`${name}, Settings offers no install option`, install === 0)
 
   if (!phone) {
     // A row is a link with the hand, lit on hover like the app's other clickable rows.

@@ -19,7 +19,6 @@ import { attempt } from '@/components/ui/toast'
 import { RowsSkeleton, useMe } from '@/components/shell'
 import { useTitle } from '@/lib/page'
 import { SayHi } from '@/components/say-hi'
-import { AddToHomeScreen } from '@/components/install'
 import { addPasskey as addPasskeyNow } from '@/components/passkey-offer'
 import { useTheme } from '@/lib/theme'
 import { connectError } from '@/lib/connect-error'
@@ -177,8 +176,6 @@ export function Settings() {
       <h1 className="font-serif text-3xl max-sm:sr-only">Settings</h1>
       {connectNotice ? <p role="alert" className="rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-ink-soft">{connectNotice}</p> : null}
       {user.chatted ? null : <SayHi />}
-      {/* First thing until Impulse has been installed on a phone once; then last, still there for another phone. */}
-      {user.appInstalled ? null : <AddToHomeScreen />}
 
       <Section title="Contact">
         {/* Each shown only when Impulse has that way in for them (see numbersFor on the server). */}
@@ -314,7 +311,6 @@ export function Settings() {
           <LinkRow to="/settings/account-management" {...opens} icon={<UserCog />} title="Account management" detail="Delete your account" />
         </Card>
       </nav>
-      {user.appInstalled ? <AddToHomeScreen /> : null}
 
       <Confirm
         open={!!disconnecting}

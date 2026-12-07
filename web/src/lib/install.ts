@@ -20,7 +20,7 @@ const changed = () => listeners.forEach((l) => l())
 /** Starts listening. Called once, as early as the app starts, because the browser's offer is not repeated. */
 export function watchInstall() {
   window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault() // keep the browser's own banner back; the button in Settings asks instead
+    e.preventDefault() // keep the browser's own banner back: Impulse offers no install prompt (owner, 2026-12-08)
     offered = e as InstallPrompt
     changed()
   })
@@ -86,8 +86,8 @@ export interface InstallState {
 
 /**
  * Whether Chat is offered here (issue #172): in the installed app on any device, and in a computer's browser,
- * which can show notifications. Never in a phone's or tablet's browser, where it could not alert anyone: there
- * the person is offered Add to Home Screen instead, which brings Chat.
+ * which can show notifications. Never in a phone's or tablet's browser, where it could not alert anyone: there the
+ * person uses Impulse from their messaging apps, and Chat comes with the app if they add it from the browser's menu.
  */
 export const canChat = (s: Pick<InstallState, 'done' | 'platform'> = { done: runningAsApp(), platform: platform() }): boolean => s.done || s.platform === 'other'
 

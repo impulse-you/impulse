@@ -1,31 +1,17 @@
-// "Add to Home Screen": the option in Settings (first until Impulse has been opened as the app once, last
-// after), and what tapping Install does.
+// Installing Impulse. Settings no longer offers it (owner, 2026-12-08), so nothing asks for the dialogs below today;
+// they stay with lib/install.ts so an install option can come back in one change. Opening Impulse as the app is
+// still recorded on the account, for the admin dashboard.
 // Android installs the app in one tap, through the browser's own dialog, and a toast says it is done. An iPhone
 // or iPad has no such dialog, so it is shown a real recording of doing it by hand (install-guide.tsx).
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Smartphone } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { Row, Section } from '@/components/ui/card'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { toast } from '@/components/ui/toast'
 import { api } from '@/lib/api'
-import { askToInstall, browser, noDialogNote, onInstallRequest, requestInstall, shouldOffer, useInstall } from '@/lib/install'
+import { askToInstall, browser, noDialogNote, onInstallRequest, useInstall } from '@/lib/install'
 import { InstallGuide } from '@/components/install-guide'
 
 /** The option itself. Settings decides where it sits. */
-export function AddToHomeScreen() {
-  const s = useInstall()
-  if (!shouldOffer(s)) return null
-  return (
-    <Section title="App">
-      <Row icon={<Smartphone />} title="Add to Home Screen" detail="Open Impulse like an app, and get extra features.">
-        <Button size="sm" variant="outline" onClick={requestInstall}>Install</Button>
-      </Row>
-    </Section>
-  )
-}
-
 /** The demo dialog, mounted once for the whole workspace. */
 export function InstallDialogs({ installed }: { installed?: boolean }) {
   const s = useInstall()
