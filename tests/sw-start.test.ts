@@ -6,7 +6,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
-import { PHONE_PAGES } from '../web/src/lib/phonecopy.ts'
+import { PHONE_PAGES, listSettling, watchKeptList } from '../web/src/lib/phonecopy.ts'
+import { QueryClient } from '@tanstack/react-query'
 
 const ORIGIN = 'https://app.impulse.you'
 type Answer = { status?: number; body?: string; type?: string; html?: boolean; fail?: boolean }
@@ -98,32 +99,60 @@ test('signing in, a redirect or any answer that is not a page drops what was kep
   assert.equal(await w.kept('/'), undefined, 'an error is not kept, and drops the old copy')
 })
 
-test('a build’s files are kept on the phone, and a new build drops the old ones', async () => {
+test('signing in from any page, signing out and deleting the account drop what was kept before the server answers', async () => {
+  for (const path of ['/api/auth/verify', '/api/auth/passkey/verify', '/api/auth/signout', '/api/me/delete']) {
+    const w = worker()
+    w.net.set('/chats', { body: page('Sam') })
+    await w.go('/chats')
+    let keptWhenAsked: string | undefined = 'not asked'
+    w.net.set(path, { body: '{"ok":true}', html: false })
+    const was = w.net.get(path)!
+    // What the server sees: is the kept page already gone by then?
+    w.net.set(path, new Proxy(was, { get: (t, k) => (k === 'body' ? (void w.kept('/chats').then((v) => (keptWhenAsked = v)), t.body) : (t as Record<string | symbol, unknown>)[k]) }))
+    const r = await w.go(path, { method: 'POST', mode: 'cors' })
+    assert.equal(r?.status, 200, `${path} still reaches the server`)
+    assert.equal(await w.kept('/chats'), undefined, path)
+    assert.equal(keptWhenAsked, undefined, `${path}: dropped before the request went out`)
+  }
+  // Any other request is left to the browser.
   const w = worker()
-  w.net.set('/chats', { body: page('Sam', 'b1') })
-  w.net.set('/assets/index-b1.js', { body: 'one', html: false })
-  await w.go('/chats')
-  assert.equal(await (await w.go('/assets/index-b1.js', { mode: 'no-cors' }))!.text(), 'one')
-  w.net.set('/assets/index-b1.js', { fail: true })
-  assert.equal(await (await w.go('/assets/index-b1.js', { mode: 'no-cors' }))!.text(), 'one', 'from the phone, with no network')
-  // A deploy: the page behind the kept one is build 2, so build 1's files go.
-  w.net.set('/chats', { body: page('Sam', 'b2') })
-  await w.go('/chats')
-  w.net.set('/assets/index-b1.js', { status: 404, html: false })
-  assert.equal((await w.go('/assets/index-b1.js', { mode: 'no-cors' }))!.status, 404)
-})
-
-test('a file of the app the server no longer has drops the kept pages, so the next load is the new build', async () => {
-  const w = worker()
-  w.net.set('/chats', { body: page('Sam', 'b1') })
-  await w.go('/chats')
-  w.net.set('/assets/chat-b1.js', { status: 404, html: false })
-  await w.go('/assets/chat-b1.js', { mode: 'no-cors' })
-  assert.equal(await w.kept('/chats'), undefined)
+  assert.equal(await w.go('/api/chat/send', { method: 'POST', mode: 'cors' }), undefined)
+  assert.equal(await w.go('/assets/index-b1.js', { mode: 'no-cors' }), undefined, 'the app’s files are left to the browser’s cache')
 })
 
 test('the app, the page and the worker name the kept pages the same way', () => {
   assert.match(readFileSync(new URL('../web/public/sw.js', import.meta.url), 'utf8'), new RegExp(`const PAGES = '${PHONE_PAGES}'`))
   // The page's own guard, for a file of its build that is gone, drops the same cache before it reloads.
   assert.match(readFileSync(new URL('../web/index.html', import.meta.url), 'utf8'), new RegExp(`caches\\.delete\\('${PHONE_PAGES}'\\)`))
+})
+
+test('at a start from the phone, a first tap waits until the server’s list is in; a start from the server never waits', async () => {
+  const client = new QueryClient()
+  const now = Date.now()
+  watchKeptList(client, now - 1000, now)
+  assert.equal(listSettling(), undefined, 'a page straight from the server')
+  // Kept a few seconds only, and still within the list's own freshness: asked for again all the same.
+  const recent = new QueryClient()
+  recent.setQueryData(['chats'], { chats: ['old'] }, { updatedAt: now - 6000 })
+  watchKeptList(recent, now - 6000, now)
+  assert.equal(recent.getQueryState(['chats'])!.isInvalidated, true)
+  await recent.fetchQuery({ queryKey: ['chats'], queryFn: async () => ({ chats: ['new'] }) })
+  await listSettling()
+  const madeAt = now - 86400_000
+  client.setQueryData(['chats'], { chats: ['old'] }, { updatedAt: madeAt })
+  watchKeptList(client, madeAt, now)
+  const settling = listSettling()
+  assert.ok(settling, 'kept: taps wait')
+  let fetched = false
+  await client.fetchQuery({ queryKey: ['chats'], queryFn: async () => (await new Promise((r) => setTimeout(r, 20)), (fetched = true), { chats: ['new'] }) })
+  await settling
+  assert.ok(fetched)
+  assert.equal(listSettling(), undefined, 'the server’s list is in: taps open at once')
+  // A failed refetch ends the wait too, rather than holding every tap.
+  const again = new QueryClient()
+  again.setQueryData(['chats'], { chats: ['old'] }, { updatedAt: madeAt })
+  watchKeptList(again, madeAt, now)
+  await again.fetchQuery({ queryKey: ['chats'], queryFn: async () => { throw new Error('offline') }, retry: false }).catch(() => {})
+  await listSettling()
+  assert.equal(listSettling(), undefined)
 })

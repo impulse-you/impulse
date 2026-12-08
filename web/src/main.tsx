@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, redirect, RouterProvider } from '@tanstack/react-router'
 import './styles.css'
 import { startFromPage, visitor } from './lib/boot'
-import { dropPhoneCopy, keepStartOnPhone } from './lib/phonecopy'
+import { dropPhoneCopy, keepStartOnPhone, watchKeptList } from './lib/phonecopy'
 import { canChat, watchInstall } from './lib/install'
 import { keepFresh } from './lib/fresh'
 import { ApiError } from './lib/api'
@@ -35,11 +35,13 @@ watchInstall()
 // The server sends a signed-in page with its data in it; the app starts from that.
 startFromPage(queryClient)
 // A page left open, or the app on a home screen, moves itself to a new build when it comes back into view. A start
-// drawn from the copy kept on the phone (web/public/sw.js) may be of an older build, so that one asks at once.
-const checkBuild = keepFresh(() => reloadOverList(!backToListByItself()))
-if (((window as { __bootAt?: number }).__bootAt ?? Date.now()) < Date.now() - 60_000) checkBuild()
+// drawn from the copy kept on the phone (web/public/sw.js) may be of the build before: it is not reloaded under the
+// person's eyes, since the worker keeps the server's new page for the next start.
+keepFresh(() => reloadOverList(!backToListByItself()))
 // The start is kept on the phone for someone signed in, so the next start draws without waiting for the server.
 if (!visitor.signedOut) keepStartOnPhone()
+// Drawn from that copy, a first tap on a row waits for the server's list (lib/phonecopy.ts).
+watchKeptList(queryClient, (window as { __bootAt?: number }).__bootAt ?? Date.now())
 
 import { NotFound } from './routes/not-found'
 import { pageChanged } from './lib/analytics'

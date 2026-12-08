@@ -50,10 +50,9 @@ async function current(): Promise<string | null> {
  * when its window is clicked back into. The last is for a laptop, where a browser window beside another window
  * never leaves view, so it would otherwise stay on the build it was opened with.
  */
-export function keepFresh(reload?: () => void): () => void {
+export function keepFresh(reload?: () => void) {
   const check = () => void refreshIfBehind(current, Date.now(), reload)
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check() })
   window.addEventListener('focus', check)
   window.addEventListener('pageshow', (e) => { if (e.persisted) check() })
-  return check
 }

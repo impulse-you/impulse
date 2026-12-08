@@ -7,7 +7,7 @@
 import { GroupFace, ImpulseAvatar } from '@/components/chat/wa-icons'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { Archive, BellOff, Bell, Camera, Check, ChevronDown, FileText, LogOut, MailCheck, MailOpen, MapPin, Mic, Pin, PinOff, Video, VolumeX } from 'lucide-react'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
 import { habits } from '@/lib/habits'
@@ -21,6 +21,7 @@ import { api } from '@/lib/api'
 import { attempt } from '@/components/ui/toast'
 import { draftKey } from '@/lib/keys'
 import { chatRoute } from '@/lib/chat-route'
+import { listSettling, TAP_WAIT_MS } from '@/lib/phonecopy'
 
 export interface ChatRow {
   id: string
@@ -103,6 +104,7 @@ const W = 74
 let closeOpen: (() => void) | undefined
 
 export function ChatListRow({ c, active, onAction, onHold, onLeave, selected, selecting }: { c: ChatRow; active?: boolean; onAction: (a: RowAction) => void; onHold: () => void; onLeave?: () => void; selected?: boolean; selecting?: boolean }) {
+  const navigate = useNavigate()
   const ios = habits() === 'ios'
   // On a computer, as WhatsApp Web: hovering a row shows an arrow, and it (or a right-click) opens the row's menu.
   const web = habits() === 'web'
@@ -208,6 +210,15 @@ export function ChatListRow({ c, active, onAction, onHold, onLeave, selected, se
             // A row that is slid open closes on a tap, and opens nothing; while rows are selected a tap selects.
             if (tx.current) (e.preventDefault(), close())
             else if (selecting) (e.preventDefault(), onHold())
+            else {
+              // At a start drawn from the phone, the chat opens once the server's list is on screen (a moment, at
+              // most TAP_WAIT_MS), so the list an iPhone pictures under it is the current one (lib/phonecopy.ts).
+              const settling = listSettling()
+              if (!settling) return
+              e.preventDefault()
+              const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+              void Promise.race([settling, new Promise((r) => setTimeout(r, TAP_WAIT_MS))]).then(frame).then(() => navigate(chatRoute(c.id)))
+            }
           }}
           aria-selected={selecting ? !!selected : undefined}
           className={cn('flex items-center gap-3 pl-4 pr-0 sm:mx-2 sm:rounded-[12px] sm:pl-2', selected || active ? 'bg-[var(--chat-selected)]' : 'active:bg-[var(--chat-press)] sm:hover:bg-[var(--chat-press)]')}

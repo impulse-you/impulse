@@ -68,9 +68,24 @@ for (const [name, eng, dev] of [['iphone', webkit, devices['iPhone 15']], ['andr
   await p.waitForTimeout(4500)
   say(`${name}: the server was still asked for the page, to keep for the next start`, served >= 1, { served })
 
-  // A deploy behind a kept start, with the phone's copy of its files gone: the kept page's main script is no longer on
-  // the server. The app must not stay blank: it drops the kept start and loads once from the server.
-  await p.evaluate(() => caches.delete('impulse-files-v1'))
+  // A tap at once on a kept start: the chat opens only once the server's list is in (held back 600 ms here), so the
+  // list pictured under it for the swipe back is the current one.
+  let listAt = 0
+  // The kept page is made a few seconds old first: one just kept is read as fresh from the server.
+  await p.waitForTimeout(6000)
+  await ctx.route((u) => u.pathname === '/api/chats', async (r) => { await new Promise((x) => setTimeout(x, 600)); await r.continue(); listAt = Date.now() })
+  await p.goto(base + '/chats', { waitUntil: 'commit' })
+  await p.waitForSelector('ul[data-ready] li a', { timeout: 10000 })
+  await p.evaluate(() => { window.__pushedAt = 0; const push = history.pushState.bind(history); history.pushState = (a, b2, c) => (window.__pushedAt ||= Date.now(), push(a, b2, c)) })
+  const tapAt = Date.now()
+  await p.locator('ul[data-ready] li a').first().click()
+  await p.waitForFunction(() => window.__pushedAt > 0, null, { timeout: 5000 }).catch(() => {})
+  const pushedAt = await p.evaluate(() => window.__pushedAt)
+  await ctx.unroute((u) => u.pathname === '/api/chats')
+  say(`${name}: a tap at once on a kept start opens the chat after the server's list is in, within a second`, listAt > 0 && pushedAt >= listAt && pushedAt - tapAt < 1500, { afterList: pushedAt - listAt, afterTap: pushedAt - tapAt })
+
+  // A deploy behind a kept start, with the browser's copy of its files gone: the kept page's main script is no longer
+  // on the server. The app must not stay blank: it drops the kept start and loads once from the server.
   let gone = 0
   await ctx.route((u) => /^\/assets\/index-[^/]+\.js$/.test(u.pathname), async (r) => { if (gone++ === 0) return r.fulfill({ status: 404, body: 'gone' }); return r.continue() })
   await p.goto(base + '/chats', { waitUntil: 'load' })

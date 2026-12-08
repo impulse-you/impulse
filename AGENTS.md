@@ -125,10 +125,12 @@ Impulse is built for millions of people. Every change holds these:
   - Never push in the same moment as a step back (use `handOff` or `afterHistory`). Never push on Android from
     code with no tap behind it (Chrome then skips the step beneath on Back). Never push before the page beneath
     has drawn (the launch waits for the list, its fonts and two frames).
-  - The list drawn at launch is the server's current one (it comes in the page), so the iPhone's picture of it
-    matches the list shown after the swipe.
+  - A chat opened at launch (a notification, a link) has the server's current list beneath it (it comes in the page),
+    so the iPhone's picture of it matches the list shown after the swipe. The start itself may be drawn from the copy
+    kept on the phone (`web/public/sw.js`); then a first tap on a row waits for the server's list
+    (`web/src/lib/phonecopy.ts`), for the same reason.
   - The checks are `scripts/chat-checks/settings-menus.mjs`, `iphone-swipe-back.mjs`, `launch-order.mjs`,
-    `android-back.mjs`, `list-back-no-flash.mjs` and `reload-in-chat.mjs`.
+    `android-back.mjs`, `list-back-no-flash.mjs`, `reload-in-chat.mjs` and `start-from-phone.mjs`.
 - **Keep the main pages uncluttered.** What people use often stays on top. The rest goes in sub-pages with
   their own addresses, opened from rows that show a short live summary.
 
