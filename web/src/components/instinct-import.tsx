@@ -52,7 +52,7 @@ export function InstinctImportRow() {
     }
   }
   return (
-    <Row icon={<FileUp />} title="Bring your data from Instinct" detail={busy ? `Sending your file, ${Math.round((share ?? 0) * 100)}% done.` : done ? DONE : IDLE}>
+    <Row wide icon={<FileUp />} title="Bring your data from Instinct" detail={busy ? `Sending your file, ${Math.round((share ?? 0) * 100)}% done.` : done ? DONE : IDLE}>
       <input ref={input} type="file" accept=".zip,application/zip" className="hidden" onChange={(e) => void pick(e.target.files?.[0])} aria-label="Instinct export file" />
       <Button size="sm" variant="outline" aria-busy={busy} disabled={busy} onClick={() => input.current?.click()}>
         {busy ? 'Sending…' : 'Choose file'}
