@@ -1,19 +1,20 @@
 // The Vault (R5.1), as plain as Instinct's: Logins, Cards and Personal info, each with a + to add one. Accounts
 // Impulse made for you are logins too, so they sit under Logins. Travel profiles and health insurance are personal
-// info. Items can be deleted.
+// info. An item opens to be edited, as in Instinct's vault (owner, 2026-12-08): its everyday details filled in, a
+// saved password or card number only as dots, to type over. Delete is in that popup.
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronRight, CreditCard, HeartPulse, KeyRound, MapPin, Phone, Plus, Trash2, UserRound } from 'lucide-react'
+import { ChevronRight, CreditCard, HeartPulse, KeyRound, MapPin, Phone, Plus, UserRound } from 'lucide-react'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Empty, Row, Section } from '@/components/ui/card'
 import { Confirm, Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog'
-import { LoadError } from '@/components/ui/misc'
+import { LoadError, Spinner } from '@/components/ui/misc'
 import { attempt, toast } from '@/components/ui/toast'
 import { RowsSkeleton } from '@/components/shell'
 import { useTitle } from '@/lib/page'
 import { useBackClose } from '@/lib/back'
-import { SECTION_OF, VaultForm, type Kind } from '@/components/vault-forms'
+import { SECTION_OF, VaultForm, kindOf, type Editing, type Kind } from '@/components/vault-forms'
 
 type Stored = (typeof SECTION_OF)[Kind] | 'agent'
 interface Item {
@@ -62,6 +63,9 @@ export function Vault() {
   const [open, setOpen] = useState<(typeof SECTIONS)[number]['id']>()
   const [kind, setKind] = useState<Kind>()
   const [removing, setRemoving] = useState<Item>()
+  // The item opened to edit, and what its form starts from (asked for when it opens, never cached: it is the vault).
+  const [editing, setEditing] = useState<Item>()
+  const opened = useQuery({ queryKey: ['vault-item', editing?.id], enabled: !!editing, gcTime: 0, staleTime: 0, queryFn: () => api<Editing & { section: string }>(`/vault/${editing!.id}`) })
   const close = () => {
     setOpen(undefined)
     setKind(undefined)
@@ -70,6 +74,7 @@ export function Vault() {
   // closes, then Back leaves the page.
   useBackClose(!!open, close)
   useBackClose(open === 'personal' && !!kind, () => setKind(undefined))
+  useBackClose(!!editing, () => setEditing(undefined))
   useBackClose(!!removing, () => setRemoving(undefined))
   return (
     <div className="space-y-10">
@@ -127,11 +132,11 @@ export function Vault() {
               list.map((i) => {
                 const Icon = iconOf(i)
                 return (
-                  <Row key={i.id} icon={<Icon />} title={i.label} detail={detailOf(i)}>
-                    <Button size="icon" variant="ghost" className="size-10" aria-label={`Delete ${i.label}`} onClick={() => setRemoving(i)}>
-                      <Trash2 aria-hidden />
-                    </Button>
-                  </Row>
+                  <button key={i.id} type="button" className="block w-full text-left transition-colors hover:bg-mist/60 active:bg-mist/60" aria-label={`Open ${i.label}`} onClick={() => setEditing(i)}>
+                    <Row icon={<Icon />} title={i.label} detail={detailOf(i)}>
+                      <ChevronRight className="size-5 text-ink-faint" aria-hidden />
+                    </Row>
+                  </button>
                 )
               })
             ) : (
@@ -140,6 +145,33 @@ export function Vault() {
           </Section>
         )
       })}
+      <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(undefined)}>
+        <DialogContent title={editing?.label ?? 'Item'} top>
+          {opened.data && editing ? (
+            <VaultForm
+              key={editing.id}
+              kind={kindOf(opened.data.section, opened.data.fields)}
+              editing={opened.data}
+              onCancel={() => setEditing(undefined)}
+              onDelete={() => {
+                const item = editing
+                setEditing(undefined)
+                setRemoving(item)
+              }}
+              onSave={async (v) => {
+                await api(`/vault/${editing.id}`, v, 'PUT')
+                await qc.invalidateQueries({ queryKey: ['vault'] })
+                setEditing(undefined)
+                toast('Saved to your vault')
+              }}
+            />
+          ) : opened.isError ? (
+            <LoadError what="this item" retry={() => void opened.refetch()} busy={opened.isFetching} />
+          ) : (
+            <div className="flex justify-center py-10"><Spinner /></div>
+          )}
+        </DialogContent>
+      </Dialog>
       <Confirm
         open={!!removing}
         onOpenChange={(o) => !o && setRemoving(undefined)}

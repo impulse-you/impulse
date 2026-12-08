@@ -5,7 +5,7 @@
 // an address, a passport) waits behind an "Add" row, as Instinct's vault does: the owner found the long forms
 // overwhelming (2026-12-07).
 import { useState } from 'react'
-import { Lock } from 'lucide-react'
+import { Eye, EyeOff, Lock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DateInput, Input } from '@/components/ui/input'
 import { ErrorText, Spinner } from '@/components/ui/misc'
@@ -19,6 +19,46 @@ export interface Saved {
   label: string
   sites: string[]
   fields: Record<string, string>
+}
+
+/** A saved item as its edit form opens (GET /api/vault/:id): everyday details, and which secrets are kept, never their values. */
+export interface Editing {
+  label: string
+  sites: string[]
+  fields: Record<string, string>
+  kept: string[]
+  last4?: string
+}
+
+/** Dots in an empty secret field that holds a saved value: typing replaces it, leaving it keeps it. */
+const KEPT = '••••••••••'
+
+/**
+ * A password typed in, with an eye that shows it while typing, as Instinct's vault has. Only what was typed here can
+ * be shown: a saved password is never sent back to the page (vault.forEdit).
+ */
+function SecretInput(props: React.ComponentProps<typeof Input>) {
+  const [shown, setShown] = useState(false)
+  const typed = !!String(props.value ?? '')
+  return (
+    <div className="relative">
+      <Input {...props} type={shown && typed ? 'text' : 'password'} className="pr-11" />
+      {typed ? (
+        <button type="button" className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-ink-soft hover:text-ink" aria-label={shown ? 'Hide what you typed' : 'Show what you typed'} onClick={() => setShown((v) => !v)}>
+          {shown ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+/** Which form a saved item opens in: the section, and for personal info, what it holds. */
+export function kindOf(section: string, fields: Record<string, string>): Kind {
+  if (section === 'login' || section === 'agent') return 'login'
+  if (section === 'card' || section === 'insurance') return section
+  if (fields.address_line1 && !fields.name) return 'address'
+  if (fields.phone && !fields.name) return 'phone'
+  return 'personal'
 }
 
 /** What must be filled before Save can be pressed. */
@@ -60,12 +100,24 @@ function Extra({ label, open, onOpen, onRemove, children }: { label: string; ope
   )
 }
 
-export function VaultForm({ kind, site, who, onSave, onCancel, submitLabel = 'Save' }: { kind: Kind; site?: string; who?: string; onSave: (v: Saved) => Promise<void>; onCancel?: () => void; submitLabel?: string }) {
+export function VaultForm({ kind, site, who, editing, onSave, onCancel, onDelete, submitLabel = 'Save' }: { kind: Kind; site?: string; who?: string; editing?: Editing; onSave: (v: Saved) => Promise<void>; onCancel?: () => void; onDelete?: () => void; submitLabel?: string }) {
   // Nothing is typed for the person except what the request already named: the site of a login, or who a profile
   // is for when Impulse sent the link for someone else ("Mum"). The owner did not want "Me" typed in (2026-12-07).
-  const [f, setF] = useState<Record<string, string>>({ label: site ?? who ?? '', sites: site ?? '' })
-  // The parts behind an Add row that are open. A login sent for one site shows that site.
-  const [open, setOpen] = useState<Set<string>>(new Set(site ? ['sites'] : []))
+  // An item opened to edit starts from its everyday details; its secrets start empty, showing dots (KEPT).
+  const [f, setF] = useState<Record<string, string>>(editing ? { label: editing.label, sites: editing.sites.join(', '), ...editing.fields } : { label: site ?? who ?? '', sites: site ?? '' })
+  const kept = new Set(editing?.kept ?? [])
+  // The parts behind an Add row that are open. A login sent for one site shows that site, and an item opened to edit
+  // shows each part it has.
+  const [open, setOpen] = useState<Set<string>>(
+    new Set([
+      ...(site || editing?.sites.length ? ['sites'] : []),
+      ...(kept.has('totp_secret') ? ['totp'] : []),
+      ...(editing?.fields.phone ? ['phone'] : []),
+      ...(editing?.fields.address_line1 ? ['address'] : []),
+    ]),
+  )
+  /** A secret field's placeholder: dots when one is saved, a card number's last four. */
+  const keptHint = (k: string, other?: string) => (kept.has(k) ? (k === 'number' && editing?.last4 ? `•••• •••• •••• ${editing.last4}` : KEPT) : other)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const bind = (k: string) => ({ value: f[k] ?? '', onChange: (e: { target: { value: string } }) => setF((v) => ({ ...v, [k]: e.target.value })) })
@@ -82,7 +134,8 @@ export function VaultForm({ kind, site, who, onSave, onCancel, submitLabel = 'Sa
       setF((v) => Object.fromEntries(Object.entries(v).filter(([k]) => !keys.includes(k))))
     },
   })
-  const ready = NEEDED[kind].every((k) => (f[k] ?? '').trim() !== '')
+  // A secret already saved counts as filled: left empty, it is kept.
+  const ready = NEEDED[kind].every((k) => (f[k] ?? '').trim() !== '' || kept.has(k))
   const addressFields = (
     <>
       <Field label="Address line 1"><Input autoComplete="address-line1" {...bind('address_line1')} /></Field>
@@ -121,10 +174,10 @@ export function VaultForm({ kind, site, who, onSave, onCancel, submitLabel = 'Sa
         <>
           <Field label="Name"><Input {...bind('label')} placeholder='e.g. "Gmail", "GitHub"' /></Field>
           <Field label="Username"><Input {...bind('username')} autoComplete="off" /></Field>
-          <Field label="Password" secret><Input type="password" {...bind('password')} autoComplete="new-password" /></Field>
+          <Field label="Password" secret><SecretInput {...bind('password')} autoComplete="new-password" placeholder={keptHint('password')} /></Field>
           <Extra label="Authenticator" {...extra('totp', ['totp_secret'])}>
             <Field label="Authenticator setup key" secret hint="Paste the setup key from the website's security settings. Impulse uses it to generate sign-in codes.">
-              <Input {...bind('totp_secret')} autoComplete="off" />
+              <Input {...bind('totp_secret')} autoComplete="off" placeholder={keptHint('totp_secret')} />
             </Field>
           </Extra>
           <Extra label="Website" {...extra('sites', ['sites'])}>
@@ -136,13 +189,13 @@ export function VaultForm({ kind, site, who, onSave, onCancel, submitLabel = 'Sa
         <>
           <Field label="Name"><Input {...bind('label')} placeholder='e.g. "Amex", "Visa"' /></Field>
           <Field label="Card number" secret>
-            <Input inputMode="numeric" autoComplete="cc-number" {...bind('number')} placeholder="1234 5678 9012 3456" />
+            <Input inputMode="numeric" autoComplete="cc-number" {...bind('number')} placeholder={keptHint('number', '1234 5678 9012 3456')} />
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Expiry month"><Input inputMode="numeric" autoComplete="cc-exp-month" maxLength={2} {...bind('exp_month')} placeholder="MM" /></Field>
             <Field label="Expiry year"><Input inputMode="numeric" autoComplete="cc-exp-year" maxLength={4} {...bind('exp_year')} placeholder="YYYY" /></Field>
           </div>
-          <Field label="CVV (optional)" secret><Input type="password" inputMode="numeric" autoComplete="cc-csc" maxLength={4} {...bind('cvv')} /></Field>
+          <Field label="CVV (optional)" secret><Input type="password" inputMode="numeric" autoComplete="cc-csc" maxLength={4} {...bind('cvv')} placeholder={keptHint('cvv')} /></Field>
           <Field label="Billing ZIP (optional)"><Input autoComplete="postal-code" {...bind('zip')} /></Field>
         </>
       ) : kind === 'insurance' ? (
@@ -150,7 +203,7 @@ export function VaultForm({ kind, site, who, onSave, onCancel, submitLabel = 'Sa
           <Field label="Name"><Input {...bind('label')} placeholder='e.g. "Aetna"' /></Field>
           <Field label="Insurance company"><Input {...bind('provider')} /></Field>
           <Field label="Plan"><Input {...bind('plan')} /></Field>
-          <Field label="Member ID"><Input {...bind('member_id')} autoComplete="off" /></Field>
+          <Field label="Member ID" secret><Input {...bind('member_id')} autoComplete="off" placeholder={keptHint('member_id')} /></Field>
           <Field label="Group number"><Input {...bind('group_number')} autoComplete="off" /></Field>
         </>
       ) : kind === 'address' ? (
@@ -180,7 +233,9 @@ export function VaultForm({ kind, site, who, onSave, onCancel, submitLabel = 'Sa
       <ErrorText>{error}</ErrorText>
       {onCancel ? (
         // In a popup, Cancel and Save sit apart at the foot, as in Instinct's vault.
+        // An item opened to edit has Delete on the left, as Instinct's.
         <div className="-mx-6 flex justify-end gap-2 border-t border-line px-6 pt-4">
+          {onDelete ? <Button type="button" variant="danger" className="mr-auto" onClick={onDelete}>Delete</Button> : null}
           <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
           <Button type="submit" disabled={!ready} aria-busy={busy}>{busy ? <Spinner /> : null} {submitLabel}</Button>
         </div>

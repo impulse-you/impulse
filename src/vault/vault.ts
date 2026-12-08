@@ -29,6 +29,9 @@ export interface VaultEntry {
   createdAt: Date
 }
 
+/** Values never shown again once saved, only typed over (forEdit): what would let someone sign in, pay or be impersonated. */
+export const SECRETS = new Set(['password', 'totp_secret', 'number', 'cvv', 'id_number', 'member_id'])
+
 const FIELDS: Record<Section, string[]> = {
   login: ['username', 'password', 'totp_secret'],
   card: ['name', 'number', 'exp_month', 'exp_year', 'zip', 'cvv'],
@@ -147,6 +150,41 @@ export const vault = {
 
   async remove(userId: string, id: string) {
     await orm().delete(vaultItems).where(mine(userId, id))
+  },
+
+  /**
+   * An item as its edit form shows it (owner, 2026-12-08, as Instinct's vault): its everyday details, and only the
+   * names of the secrets it keeps, never their values. A card says its last four, as its row does.
+   */
+  async forEdit(userId: string, id: string): Promise<{ section: Section; label: string; sites: string[]; fields: Record<string, string>; kept: string[]; last4?: string } | undefined> {
+    const [row] = await orm().select({ sealed: vaultItems.sealed, section: vaultItems.section, sites: vaultItems.sites, label: vaultItems.label }).from(vaultItems).where(mine(userId, id))
+    if (!row) return undefined
+    const f = await unseal<Record<string, string>>(row.sealed, aad(userId, id))
+    const section = row.section as Section
+    const fields = Object.fromEntries(Object.entries(f).filter(([k]) => !SECRETS.has(k)))
+    const kept = FIELDS[section].filter((k) => SECRETS.has(k) && f[k])
+    return { section, label: row.label, sites: row.sites ?? [], fields, kept, ...(f.number ? { last4: f.number.slice(-4) } : {}) }
+  },
+
+  /**
+   * Saves an edited item. Everyday details are taken as given (one left empty is cleared). A secret left empty keeps
+   * the one saved, since the form never had it, and one typed replaces it. A card's security code belongs to its card:
+   * a new number drops the saved code unless a new one comes with it. Checked whole, as a new item is.
+   */
+  async edit(userId: string, id: string, label: string, input: Record<string, unknown>, sites?: string[]): Promise<VaultEntry> {
+    const [row] = await orm().select({ sealed: vaultItems.sealed, section: vaultItems.section, sites: vaultItems.sites, label: vaultItems.label }).from(vaultItems).where(mine(userId, id))
+    if (!row) throw new VaultError('No such vault item.')
+    const section = row.section as Section
+    const had = await unseal<Record<string, string>>(row.sealed, aad(userId, id))
+    const typed = (k: string) => String(input[k] ?? '').trim()
+    const merged: Record<string, unknown> = {}
+    for (const k of FIELDS[section]) merged[k] = SECRETS.has(k) ? typed(k) || had[k] : input[k]
+    if (section === 'card' && typed('number') && typed('number').replace(/\D/g, '') !== had.number && !typed('cvv')) delete merged.cvv
+    const fields = clean(section, merged)
+    const cleanSites = sites ? sites.map((s) => s.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')).filter(Boolean) : row.sites ?? []
+    const name = label.trim() || row.label
+    await orm().update(vaultItems).set({ label: name, sites: cleanSites, hint: hintFor(section, fields, cleanSites), filled: Object.keys(fields), sealed: Buffer.from(await seal(fields, aad(userId, id))) }).where(mine(userId, id))
+    return (await vault.get(userId, id))!
   },
 
   /** A field's value, for the server to type into a page. 'totp' gives the current code; 'cvv' the one held for this checkout. */

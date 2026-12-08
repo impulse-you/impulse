@@ -45,6 +45,21 @@ route('POST', '/api/vault', async (_req, res, ctx) => {
   json(res, 200, { item })
 })
 
+// An item's edit form: everyday details, and only which secrets are kept (vault.forEdit). Never cached.
+route('GET', '/api/vault/:id', async (_req, res, ctx) => {
+  const item = await vault.forEdit(me(ctx).id, ctx.params.id!)
+  if (!item) throw new AuthError('No such vault item.', 404)
+  json(res, 200, item)
+})
+
+route('PUT', '/api/vault/:id', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const b = parse(ctx)
+  if (!(await vault.get(u.id, ctx.params.id!))) throw new AuthError('No such vault item.', 404)
+  const item = await guarded(() => vault.edit(u.id, ctx.params.id!, String(b.label ?? ''), b.fields ?? {}, Array.isArray(b.sites) ? b.sites.map(String) : undefined))
+  json(res, 200, { item })
+})
+
 route('DELETE', '/api/vault/:id', async (_req, res, ctx) => {
   await vault.remove(me(ctx).id, ctx.params.id!)
   json(res, 200, { ok: true })
