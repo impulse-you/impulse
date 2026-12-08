@@ -205,13 +205,29 @@ export function Conversation({ thread }: { thread: string }) {
     setBarHeight(el.offsetHeight)
     return () => o.disconnect()
   }, [])
-  const [readMark] = useState(() => {
+  const [readMark, setReadMark] = useState(() => {
     try {
       return localStorage.getItem(readKey(thread)) ?? ''
     } catch {
       return ''
     }
   })
+  // Put away and brought back, the line moves on as WhatsApp's does (owner, 2026-12-08): what was read while the chat
+  // was on screen is no longer new, so the line goes, and only what arrived while away is marked. The mark taken is
+  // the one kept as the person read (below), so a chat left scrolled up keeps its line where reading stopped.
+  useEffect(() => {
+    let away: string | null = null
+    const on = () => {
+      try {
+        if (document.visibilityState === 'hidden') away = localStorage.getItem(readKey(thread))
+        else if (away !== null) (setReadMark(away), (away = null))
+      } catch {
+        /* nothing to keep it in */
+      }
+    }
+    document.addEventListener('visibilitychange', on)
+    return () => document.removeEventListener('visibilitychange', on)
+  }, [thread])
   const isGroup = thread !== 'impulse'
   const title = chat.info?.title ?? (isGroup ? 'Group' : 'Impulse')
   // The tab says which chat this is (and the unread count before it on a computer).
@@ -772,7 +788,8 @@ export function Conversation({ thread }: { thread: string }) {
             {d.rows.map(({ item, first, last, label }) => (
               <div key={item.cid ?? item.id} id={`m-${item.id}`} className={cn('relative', fresh(item) ? (item.from === 'me' ? 'chat-in-mine' : 'chat-in-theirs') : '')}>
                 {firstUnread && firstUnread.id === item.id ? (
-                  <div id={`unread-${thread}`} className="my-3 flex items-center gap-3 px-4 text-bad">
+                  // Neutral ink, like the day's chip above (the owner did not want red, 2026-12-08).
+                  <div id={`unread-${thread}`} className="my-3 flex items-center gap-3 px-4 text-[var(--chat-ink-soft)]">
                     <span className="h-px flex-1 bg-current opacity-50" aria-hidden />
                     <span className="text-[11.5px] font-semibold uppercase tracking-[0.06em]">{unreadCount} new message{unreadCount > 1 ? 's' : ''}</span>
                     <span className="h-px flex-1 bg-current opacity-50" aria-hidden />
