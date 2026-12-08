@@ -367,6 +367,7 @@ company's public post or page.
 | R5.1 (vault sections) | `mUAsaprJ66s`, `lsc3hhHSy98`, `qr51FlkRGLU` |
 | R5.2 (link to a web form for a missing login) | `RkoXIAZo9b4`, `xNPC_t3ZEgQ` (11:20, request-scoped URL), `6Yeo6M8-W_8`, `8_zPVCoO1NM` (4:48 to 5:25, forms); The Verge hands-on |
 | R5.4 (authenticator codes from stored keys) | official post of 11 Sep |
+| R5.9 | A saved item opens to be edited, as in Instinct's vault (owner, 2026-12-08): its everyday details filled in (name, username, websites, a card's name, expiry and ZIP, an address), and each secret (a password, an authenticator key, a card number, a security code, an ID or member number) only as dots, never sent to the page. A secret left empty keeps the saved one, and one typed replaces it; the eye shows only what was typed. A new card number drops a saved security code unless a new one comes with it. Delete is in the popup, asking first | built | `tests/vault-edit.test.ts`, `scripts/chat-checks/vault-edit.mjs` |
 | R6.2 (Link approval page) | official post of 28 Aug (demo); `8_zPVCoO1NM` (15:22 to 15:28, chat card and Link page); `6Yeo6M8-W_8` |
 | R6.9 (hotel checkout, card only at checkout) | official post of 9 Oct; Instinct's own demo `H3hp7XO0Q9U` |
 | R7.2 to R7.4 (connector list) | `mUAsaprJ66s`, `qr51FlkRGLU`, `Q_K-HwnzfWU`, `xNPC_t3ZEgQ` |
