@@ -20,7 +20,7 @@ const changed = () => listeners.forEach((l) => l())
 /** Starts listening. Called once, as early as the app starts, because the browser's offer is not repeated. */
 export function watchInstall() {
   window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault() // keep the browser's own banner back: Impulse offers no install prompt (owner, 2026-12-08)
+    e.preventDefault() // keep the browser's own banner back; the option at the bottom of Settings asks instead
     offered = e as InstallPrompt
     changed()
   })
@@ -87,12 +87,17 @@ export interface InstallState {
 /**
  * Whether Chat is offered here (issue #172): in the installed app on any device, and in a computer's browser,
  * which can show notifications. Never in a phone's or tablet's browser, where it could not alert anyone: there the
- * person uses Impulse from their messaging apps, and Chat comes with the app if they add it from the browser's menu.
+ * person is offered Add to Home Screen at the bottom of Settings, which brings Chat.
  */
 export const canChat = (s: Pick<InstallState, 'done' | 'platform'> = { done: runningAsApp(), platform: platform() }): boolean => s.done || s.platform === 'other'
 
-/** Whether to offer it: on a phone, in the browser. Not on a computer, and not inside the app itself. */
-export const shouldOffer = (s: Pick<InstallState, 'done' | 'platform'>): boolean => !s.done && s.platform !== 'other'
+/**
+ * Whether to offer it: on a phone, in the browser. Not on a computer, not inside the app itself, and not in Samsung
+ * Internet, where installing proved unreliable (a Play Protect warning, and no sign that it finished): the owner's
+ * choice, 2026-12-08.
+ */
+export const shouldOffer = (s: Pick<InstallState, 'done' | 'platform'>, ua = navigator.userAgent): boolean =>
+  !s.done && s.platform !== 'other' && !/SamsungBrowser\//.test(ua)
 
 /**
  * What to say when someone taps Install on Android and the browser has no install dialog to show. Chrome (and

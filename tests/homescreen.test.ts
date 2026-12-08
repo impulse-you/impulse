@@ -121,6 +121,11 @@ test('the option is on real phones, in the browser, and never inside the app or 
     assert.equal(shouldOffer({ done: true, platform }), false, `${platform}, open as the app`)
   }
   assert.equal(shouldOffer({ done: false, platform: 'other' }), false, 'a computer, even one whose browser could install it')
+  // Never in Samsung Internet (owner, 2026-12-08), after installing from it proved unreliable.
+  const samsung = 'Mozilla/5.0 (Linux; Android 15; SM-S921B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/28.0 Chrome/130.0.0.0 Mobile Safari/537.36'
+  const chrome = 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36'
+  assert.equal(shouldOffer({ done: false, platform: 'android' }, samsung), false, 'Samsung Internet')
+  assert.equal(shouldOffer({ done: false, platform: 'android' }, chrome), true, 'Chrome on the same phone')
 })
 
 test('Install on Android with no install dialog to show says why', () => {
