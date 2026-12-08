@@ -179,6 +179,10 @@ export const ceilings = {
   linkCardsPerPersonPerDay: () => num('IMPULSE_LINK_CARDS_PER_PERSON_PER_DAY', 200),
   /** Exports of everything Impulse keeps, asked for per person per day. Each reads every message, note, page and file they have. */
   exportsPerPersonPerDay: () => num('IMPULSE_EXPORTS_PER_PERSON_PER_DAY', 5),
+  /** Instinct exports brought in per person a day: one is the need, a few allow a retry with another file. */
+  importsPerPersonPerDay: () => num('IMPULSE_IMPORTS_PER_PERSON_PER_DAY', 3),
+  /** The largest Instinct export taken, in MB. Only its notes are read, by range, so its photos cost only storage for minutes. */
+  importMb: () => num('IMPULSE_IMPORT_MB', 1024),
   /** Codes sent to a signed-in person to confirm a step (downloading their export), per person per day. Each is a paid message. */
   confirmCodesPerPersonPerDay: () => num('IMPULSE_CONFIRM_CODES_PER_PERSON_PER_DAY', 5),
   /** Changes a minute to what is entered on one page (pages/store.ts). A few people ticking a list by hand make a handful; a script fills it in a second. */

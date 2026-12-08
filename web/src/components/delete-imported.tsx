@@ -23,7 +23,7 @@ export function DeleteImportedRow() {
         open={clearing}
         onOpenChange={setClearing}
         title="Delete imported data?"
-        description="What Impulse kept from your connected accounts is removed, including what it noticed in your mail and calendar and the orders it found there. Your accounts are disconnected, and you can connect them again at any time."
+        description="What Impulse kept from your connected accounts is removed, including what it noticed in your mail and calendar, the orders it found there and what it brought over from an Instinct export. Your accounts are disconnected, and you can connect them again at any time."
         action="Delete"
         onConfirm={async () => {
           if (await attempt(() => api('/me/delete-imported', {}), 'Imported data deleted')) await qc.invalidateQueries()

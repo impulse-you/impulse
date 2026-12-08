@@ -62,13 +62,14 @@ async function theirs(userId: string, user: { name: string | null; email: string
 
 /**
  * Whether the person's Impulse holds anything from their Google account: an account connected now, an observation
- * noticed in their mail or calendar, a note with a Google source left by the read dropped in #304, or an order taken
- * from their mail. One indexed read each
+ * noticed in their mail or calendar, a note with a Google source left by the read dropped in #304, a note brought over
+ * from an Instinct export (Instinct read their Google account, so its notes may hold what it read there), or an
+ * order taken from their mail. One indexed read each
  * (connectors_user_provider_account_key, memory_notes_user_id_kind_idx, orders_user_id_ordered_at).
  */
 export async function holdsGoogleData(userId: string): Promise<boolean> {
   const [r] = await q<{ yes: boolean }>(`SELECT EXISTS (SELECT 1 FROM connectors WHERE user_id = $1 AND provider = 'google')
-      OR EXISTS (SELECT 1 FROM memory_notes WHERE user_id = $1 AND (kind = 'observation' OR source LIKE 'google:%'))
+      OR EXISTS (SELECT 1 FROM memory_notes WHERE user_id = $1 AND (kind = 'observation' OR source LIKE 'google:%' OR source = 'instinct'))
       OR EXISTS (SELECT 1 FROM orders WHERE user_id = $1 AND source = 'mail') AS yes`, [userId])
   return !!r?.yes
 }

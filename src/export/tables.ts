@@ -5,6 +5,7 @@
 // fixed words are plain English. Nothing only the system needs is written: no ids, keys, codes, hashes, tokens,
 // flags or bookkeeping times. tests/export.test.ts holds this.
 import { and, asc, desc, eq, inArray, or } from 'drizzle-orm'
+import { INSTINCT_SOURCE } from '../import/instinct.ts'
 import { orm } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
 import { memory, type User } from '../db/repo.ts'
@@ -53,7 +54,8 @@ const KIND_WORDS: Record<string, string> = {
 export function knownBy(n: { kind: string; basis: string | null; source: string | null; subject: string | null }): string {
   const basis = n.basis === 'said' ? 'You told Impulse' : n.basis === 'inferred' ? 'Impulse inferred it' : n.basis === 'unconfirmed' ? 'Not confirmed yet' : undefined
   let from: string | undefined
-  if (n.source) {
+  if (n.source === INSTINCT_SOURCE) from = 'brought over from your Instinct export'
+  else if (n.source) {
     const [service, , ...account] = n.source.split(':')
     from = `read from your ${accountName(service ?? '')} account${account.length ? ` ${account.join(':')}` : ''}`
   } else if (n.kind === 'observation') {

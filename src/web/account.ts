@@ -12,7 +12,7 @@ import { changed } from '../db/changes.ts'
 import * as t from '../db/schema.ts'
 import { pages } from '../pages/pages.ts'
 import { deleteObject, deletePrefix } from '../storage/r2.ts'
-import { EXPORTS_FOLDER, OWN_PREFIXES } from '../storage/keys.ts'
+import { EXPORTS_FOLDER, IMPORTS_FOLDER, OWN_PREFIXES } from '../storage/keys.ts'
 import { events, identities, jobs, PgSandboxRegistry, TRIES, users, type UserFields } from '../db/repo.ts'
 import { config } from '../config.ts'
 import { currencyInfo, currencyOfCountry, formatMoney } from '../money.ts'
@@ -26,7 +26,8 @@ import { BIRTHDAY } from '../schedule/list.ts'
 
 /**
  * Removes everything Impulse kept from connected accounts and disconnects them: every note with a source (written
- * by the year-long read that was removed, until the cleanup takes them), the observations noticed in new mail and
+ * by the year-long read that was removed, until the cleanup takes them, and those brought over from an Instinct
+ * export, import/run.ts), the observations noticed in new mail and
  * the calendar (those from before sources were kept too), the orders read from mail, any birthday reminders the
  * read planned, and the accounts themselves, which takes with them the copies of their mail and calendar
  * (google_mail, google_events) and their push watches (google_watches). They can be connected again at any time.
@@ -61,7 +62,7 @@ export async function deleteImportedData(userId: string) {
  * voice replies, made images, the pictures of links they shared, files they sent a trusted contact, and their data
  * exports. An export is not among their own files (OWN_PREFIXES): it leaves only through the code check.
  */
-export const PERSON_FOLDERS = [...OWN_PREFIXES, 'previews', 'shared', EXPORTS_FOLDER]
+export const PERSON_FOLDERS = [...OWN_PREFIXES, 'previews', 'shared', EXPORTS_FOLDER, IMPORTS_FOLDER]
 
 /** When the erase is run once more after an account is deleted, to sweep late writes: an hour, and a day. */
 const ERASE_AGAIN: Array<[string, number]> = [['hour', 3600_000], ['day', 86400_000]]
