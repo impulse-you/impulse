@@ -11,11 +11,16 @@ export function startFromPage(client: QueryClient) {
   if (!el?.textContent) return
   try {
     const data = JSON.parse(el.textContent) as Record<string, unknown>
+    // When the server made the page. A page kept on the phone (web/public/sw.js) may be days old: its data counts as
+    // made then, so each query is asked again at once and the list changes to the server's as it comes.
+    const said = Number(el.getAttribute('data-at'))
+    const updatedAt = Number.isFinite(said) && said > 0 ? Math.min(said, Date.now()) : Date.now()
     for (const [key, value] of Object.entries(data)) {
       // "Nobody is signed in" is an answer too: the app need not ask the server to hear it again.
       if (key === 'me' && value === null) visitor.signedOut = true
-      else client.setQueryData([key], value)
+      else client.setQueryData([key], value, { updatedAt })
     }
+    ;(window as { __bootAt?: number }).__bootAt = updatedAt
     ;(window as { __hadBoot?: boolean }).__hadBoot = true
   } catch {
     // A page without usable data just asks the server, as before.

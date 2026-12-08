@@ -107,5 +107,6 @@ const UNSAFE = new RegExp(`[<>&${String.fromCharCode(0x2028)}${String.fromCharCo
  */
 export function embed(html: string, boot: Record<string, unknown>): string {
   const json = JSON.stringify(boot).replace(UNSAFE, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
-  return html.replace('<div id="root"></div>', `<script id="boot" type="application/json">${json}</script><div id="root"></div>`)
+  // When it was made: a page kept on the phone (web/public/sw.js) is read as that old, so the app asks again at once.
+  return html.replace('<div id="root"></div>', `<script id="boot" type="application/json" data-at="${Date.now()}">${json}</script><div id="root"></div>`)
 }

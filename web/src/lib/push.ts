@@ -13,7 +13,7 @@ export function pushState(): PushState {
 }
 
 let registration: Promise<ServiceWorkerRegistration | undefined> | undefined
-/** The service worker, registered once. It has no fetch handler: it never serves pages, only notifications. */
+/** The service worker, registered once: notifications, and the start of the app kept on the phone (lib/phonecopy.ts). */
 export function worker(): Promise<ServiceWorkerRegistration | undefined> {
   if (!pushSupported()) return Promise.resolve(undefined)
   registration ??= navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => undefined)

@@ -5,6 +5,7 @@
 import type { ChatItem } from '@/lib/chat'
 import { warmItems } from '@/lib/warm'
 import { CACHE_PREFIX as PREFIX, PERSONAL } from '@/lib/keys'
+import { dropPhoneCopy } from '@/lib/phonecopy'
 
 /** A chat's name, picture and members, as GET /api/chat sends them with its messages. */
 export interface ThreadInfo { title: string; picture?: string; members?: Array<{ id: string; name: string }>; isGroup?: boolean; invite?: string }
@@ -47,6 +48,8 @@ export function writeCache(thread: string, c: Omit<Cached, 'at'>): void {
 /** Forgets every chat kept on this phone (signing out). */
 export function clearCaches(): void {
   mem.clear()
+  // The start of the app kept on the phone (web/public/sw.js) is this person's list too.
+  void dropPhoneCopy()
   try {
     // Unsent drafts go too, the message a reply was being written to, and where each chat was read to: the next person
     // to sign in on this browser must not see them, send a reply to a message that is not theirs (review of PR #243), or

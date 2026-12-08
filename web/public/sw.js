@@ -1,7 +1,80 @@
-// Impulse's service worker: notifications for Chat (issue #172), nothing else. It has no fetch handler, so it
-// never serves a page or a file: the app always comes from the server, fresh.
+// Impulse's service worker: notifications for Chat (issue #172), and the start of the app kept on the phone.
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()))
+
+// The start of the app, kept on the phone (owner, 2026-12-08). The installed app waited about 1.5 seconds on black
+// for the server while WhatsApp opened at once. Now its start (/) and the Chats list (/chats) are answered from the
+// last copy the server sent, and the server's answer is kept behind it for the next start. The page carries the
+// time it was made, so the app asks again at once for anything older (web/src/lib/boot.ts).
+//
+// Only those two pages: a chat opened at launch has the list beneath it, and an iPhone pictures that list for its
+// swipe back, which must be the server's current one (src/web/boot.ts). Never the API, a file of a person's or the
+// live stream. A kept page is one person's data, and the worker cannot tell who is signed in, so it is dropped when
+// the sign-in page opens and whenever the server answers the start with anything but a page (a redirect, an error).
+// Files of the app are kept too, by build: a new build drops the old ones, and a file the server no longer has drops
+// the kept pages, so a page from an old build never strands the app. Anything that goes wrong here falls back to the
+// server, as if there were no worker.
+const PAGES = 'impulse-pages-v1'
+const FILES = 'impulse-files-v1'
+const FROM_PHONE = ['/', '/chats']
+const BUILD = '/__impulse-build'
+
+const dropPages = () => caches.delete(PAGES)
+
+self.addEventListener('fetch', (e) => {
+  const req = e.request
+  if (req.method !== 'GET') return
+  let url
+  try {
+    url = new URL(req.url)
+  } catch {
+    return
+  }
+  if (url.origin !== self.location.origin) return
+  if (req.mode === 'navigate') {
+    if (/^\/(signin|start)\/?$/.test(url.pathname)) return void e.waitUntil(dropPages().catch(() => {}))
+    if (!FROM_PHONE.includes(url.pathname) || url.search) return
+    e.respondWith(page(e, url.pathname).catch(() => fetch(req)))
+    return
+  }
+  if (/^\/(assets|fonts)\//.test(url.pathname)) e.respondWith(file(req).catch(() => fetch(req)))
+})
+
+async function page(e, path) {
+  const cache = await caches.open(PAGES)
+  const kept = await cache.match(path)
+  const fresh = fetch(e.request).then(async (r) => {
+    if (r.status === 200 && r.type === 'basic' && /^text\/html/.test(r.headers.get('content-type') || '')) await keep(cache, path, r.clone())
+    else await dropPages()
+    return r
+  })
+  if (!kept) return fresh
+  // No network leaves the kept page as it is.
+  e.waitUntil(fresh.catch(() => {}))
+  return kept
+}
+
+/** Keeps a page, and drops the files of the build before it when its build is new. */
+async function keep(cache, path, r) {
+  const html = await r.clone().text()
+  const build = (/<meta name="impulse-build" content="([^"]*)"/.exec(html) || [])[1] || ''
+  const was = await cache.match(BUILD)
+  if (!was || (await was.text()) !== build) {
+    await caches.delete(FILES)
+    await cache.put(BUILD, new Response(build))
+  }
+  await cache.put(path, r)
+}
+
+async function file(req) {
+  const cache = await caches.open(FILES)
+  const kept = await cache.match(req)
+  if (kept) return kept
+  const r = await fetch(req)
+  if (r.status === 200 && r.type === 'basic') await cache.put(req, r.clone())
+  else if (r.status === 404 && new URL(req.url).pathname.startsWith('/assets/')) await dropPages()
+  return r
+}
 
 // A message from Impulse. iOS shows every push received (the server sends none while the chat is open).
 self.addEventListener('push', (e) => {

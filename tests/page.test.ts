@@ -63,7 +63,7 @@ async function person(o: { name?: string | null; email?: string | null; phone?: 
 }
 const get = (path: string, cookie?: string) => fetch(base + path, { redirect: 'manual', headers: cookie ? { cookie } : {} })
 const bootOf = (html: string) => {
-  const m = html.match(/<script id="boot" type="application\/json">(.*?)<\/script>/s)
+  const m = html.match(/<script id="boot" type="application\/json" data-at="\d+">(.*?)<\/script>/s)
   return m ? (JSON.parse(m[1]!) as Record<string, any>) : undefined
 }
 
