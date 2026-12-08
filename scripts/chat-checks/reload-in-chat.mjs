@@ -1,4 +1,4 @@
-// The app comes back into view while a chat is open. On the same build the list under the chat is asked for again,
+// The app comes back into view while a chat is open (opened onto it from a notification's address, /chat). On the same build the list under the chat is asked for again,
 // so what shows after Back is current. On an old build it loads the new one (lib/fresh.ts), and Back must then go to
 // the Chats list once and leave it the next time, as before the reload. The reload used to put a second list under
 // the chat, so the second Back stayed on the list. On an iPhone the list beneath is also drawn again by the new build
@@ -32,7 +32,7 @@ for (const [name, eng, dev, ios] of [['iphone', webkit, devices['iPhone 15'], tr
     }
   }, ios)
   const p = await ctx.newPage()
-  await p.goto(base + '/', { waitUntil: 'load' }); await p.waitForTimeout(2500)
+  await p.goto(base + '/chat', { waitUntil: 'load' }); await p.waitForTimeout(2500)
   const opened = new URL(p.url()).pathname
   const flip = () => p.evaluate(() => {
     for (const v of ['hidden', 'visible']) {

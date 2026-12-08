@@ -76,7 +76,10 @@ for (const start of ['/', '/chat']) {
   await p.keyboard.press('Escape'); await p.waitForTimeout(800)
   const alonePanel = { aloneAgain, overAlone, backAlone, at: new URL(p.url()).pathname }
   console.log(`opened at ${start}: showing ${at}, history ${len}, close watchers ${watched}, after Back: ${after} | chat then its back arrow: ${again}`)
-  console.log(`opened at ${start}: Android's Back (a close request, no tap first) reaches the list, and the list has no close watcher:`, at.startsWith('/chat') && watched === 1 && after === '/chats' && listWatchers === 0)
+  // From its icon (/) the app now stays on the list, as WhatsApp does (owner, 2026-12-08), with no close watcher, so
+  // Android's Back leaves the app as it does from WhatsApp's list. From a chat's address it opens on the chat.
+  if (start === '/') console.log(`opened at /: the app stays on the list, which has no close watcher:`, at === '/chats' && watched === 0)
+  else console.log(`opened at ${start}: Android's Back (a close request, no tap first) reaches the list, and the list has no close watcher:`, at.startsWith('/chat') && watched === 1 && after === '/chats' && listWatchers === 0)
   console.log(`opened at ${start}: a chat opened from the list, and a panel over it, leave Back to Chrome (no close watcher); Back closes the panel first, then reaches the list:`, panel, panel ? '' : JSON.stringify({ open, closed, fromList, panelWatchers }))
   console.log(`opened at ${start}: a panel over a chat with nothing beneath takes the close watcher away while open, and Back then reaches the list:`, aloneAgain === 1 && overAlone === 0 && backAlone === 1 && alonePanel.at === '/chats', JSON.stringify(alonePanel))
   await ctx.close()

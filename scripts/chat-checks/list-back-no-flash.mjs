@@ -1,4 +1,5 @@
-// Back from a chat to the Chats list, on an installed app just opened: the list must show at once, whole and still,
+// Back from a chat to the Chats list, on an installed app just opened onto a chat (a notification's address, /chat;
+// from its icon the app stays on the list): the list must show at once, whole and still,
 // and be the same list an iPhone pictured under the chat for its swipe back. The owner saw the list flash as a swipe
 // back ended (2026-12-05). The list drawn at launch came from last time's copy on the phone while the server's
 // answer was on the way, so the iPhone's picture was out of date and the list changed as the swipe ended.
@@ -66,7 +67,7 @@ for (const [name, eng, dev, ios] of [['iphone', webkit, devices['iPhone 15'], tr
   const now = (await (await ctx.request.get(base + '/api/chats')).json()).chats
   // A first launch leaves its copy of the list on the phone, then the copy is made out of date.
   const first = await ctx.newPage()
-  await first.goto(base + '/', { waitUntil: 'load' }); await first.waitForTimeout(2500)
+  await first.goto(base + '/chat', { waitUntil: 'load' }); await first.waitForTimeout(2500)
   await first.evaluate(() => localStorage.setItem('check:stale', '1'))
   await first.close()
   const p = await ctx.newPage()
@@ -75,7 +76,7 @@ for (const [name, eng, dev, ios] of [['iphone', webkit, devices['iPhone 15'], tr
   // The first open after a deploy: the pictures the rows show are fetched again, and take a while (the owner saw the
   // list flash on the first swipe back after a deploy, 2026-12-05: its picture of the list had none drawn yet).
   await p.route('**/brand/impulse-avatar-*', async (r) => { await new Promise((res) => setTimeout(res, 1500)); await r.continue().catch(() => {}) })
-  await p.goto(base + '/', { waitUntil: 'load' }); await p.waitForTimeout(2500)
+  await p.goto(base + '/chat', { waitUntil: 'load' }); await p.waitForTimeout(2500)
   if (ios) {
     // The edge swipe: the phone slides the screen itself, then steps back.
     const touch = (type, x) => p.evaluate(({ type, x }) => { const e = new Event(type, { bubbles: true }); Object.defineProperty(e, 'touches', { value: type === 'touchend' ? [] : [{ clientX: x, clientY: 400, identifier: 7 }] }); window.dispatchEvent(e) }, { type, x })
