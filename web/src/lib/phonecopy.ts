@@ -7,12 +7,30 @@ import type { QueryClient } from '@tanstack/react-query'
 export const PHONE_PAGES = 'impulse-pages-v1'
 
 /**
+ * What to do with the worker here. The installed app keeps its start with it. Safari on an iPhone shows no Chat and
+ * gets no notifications (lib/install.ts canChat), so the worker does nothing for it, and with one running there Safari
+ * stopped tinting its top and bottom bars to the theme as the phone switched (owner, 2026-12-08): one already there is
+ * removed. An iPhone keeps Safari and the app on its Home Screen apart, so the app's own is untouched. Android's
+ * Chrome shares one worker with the installed app, so a Chrome tab leaves it be, as a computer's browser does (it
+ * registers it only for notifications, lib/push.ts).
+ */
+export function workerHere(o: { app: boolean; iphone: boolean }): 'start' | 'remove' | 'leave' {
+  if (o.app) return 'start'
+  return o.iphone ? 'remove' : 'leave'
+}
+
+/**
  * Starts the worker that keeps the start on the phone, for someone signed in, once the page is up: registering it
  * never holds back the first draw. The same worker shows notifications (lib/push.ts registers the same file).
  */
-export function keepStartOnPhone(): void {
+export function keepStartOnPhone(o: { app: boolean; iphone: boolean }): void {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
-  const go = () => void navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {})
+  const what = workerHere(o)
+  if (what === 'leave') return
+  const go = () =>
+    void (what === 'start'
+      ? navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {})
+      : navigator.serviceWorker.getRegistrations().then((all) => Promise.all(all.map((r) => r.unregister())), () => {}).then(() => dropPhoneCopy()))
   if (document.readyState === 'complete') setTimeout(go, 1000)
   else window.addEventListener('load', () => setTimeout(go, 1000), { once: true })
 }

@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
-import { PHONE_PAGES, listSettling, watchKeptList } from '../web/src/lib/phonecopy.ts'
+import { PHONE_PAGES, listSettling, watchKeptList, workerHere } from '../web/src/lib/phonecopy.ts'
 import { QueryClient } from '@tanstack/react-query'
 
 const ORIGIN = 'https://app.impulse.you'
@@ -155,4 +155,14 @@ test('at a start from the phone, a first tap waits until the server’s list is 
   await again.fetchQuery({ queryKey: ['chats'], queryFn: async () => { throw new Error('offline') }, retry: false }).catch(() => {})
   await listSettling()
   assert.equal(listSettling(), undefined)
+})
+
+test('the worker keeps the start in the installed app; Safari on an iPhone has it removed; other browsers leave it be', () => {
+  assert.equal(workerHere({ app: true, iphone: true }), 'start', 'the app on an iPhone’s Home Screen keeps its start')
+  assert.equal(workerHere({ app: true, iphone: false }), 'start', 'and the installed app elsewhere')
+  // Safari on an iPhone shows no Chat and gets no notifications, and stopped tinting its bars to the theme as it
+  // changed while one ran there (owner, 2026-12-08). Its Home Screen app keeps a worker of its own.
+  assert.equal(workerHere({ app: false, iphone: true }), 'remove')
+  // Android's Chrome shares one worker with the installed app: removing it from a tab would stop the app's notifications.
+  assert.equal(workerHere({ app: false, iphone: false }), 'leave')
 })
