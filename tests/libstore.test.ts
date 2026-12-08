@@ -198,6 +198,24 @@ test('light or dark: the phone’s setting by default, or the choice made in Set
   assert.equal(theme.themeChoice(), 'system', 'anything else is System')
 })
 
+test('on an iPhone a theme change has Safari read its bars’ colour again: the edge bars are hidden for a frame', (t) => {
+  // Safari 26 colours its top and bottom bars from a bar fixed at the page's edge, and reads it again only when such a
+  // bar appears, not when its colour changes (owner's recording, 2026-12-08).
+  const bars = [new El('header'), new El('nav')]
+  bars[0]!.style.display = ''
+  bars[1]!.style.display = 'flex'
+  const frames: Array<() => void> = []
+  const doc = { querySelectorAll: (q: string) => (q === '[data-edge-bar]' ? bars : []) }
+  theme.showEdgeBarsAgain(doc as never, (f) => void frames.push(f))
+  assert.deepEqual(bars.map((b) => b.style.display), ['none', 'none'], 'hidden at once')
+  while (frames.length) frames.shift()!()
+  assert.deepEqual(bars.map((b) => b.style.display), ['', 'flex'], 'and shown again as they were, a frame or two later')
+  // Only an iPhone, and only for a change of theme, never at the first draw.
+  assert.equal(theme.nudgesBars('Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 Version/26.1 Mobile/15E148 Safari/604.1'), true)
+  assert.equal(theme.nudgesBars('Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/142.0 Mobile Safari/537.36'), false)
+  void t
+})
+
 test('a Chat page’s own top colour is left alone, and a page without the meta tag is fine', (t) => {
   const s = screen(t)
   s.root.style.backgroundColor = '#0b141a'
