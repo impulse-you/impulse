@@ -8,8 +8,8 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { closeDb, q } from '../src/db/pool.ts'
 import { events, memory, users, type Job } from '../src/db/repo.ts'
-import { exportKind, kindOfZip, openReminders, readInstinct, withoutPermissions } from '../src/import/instinct.ts'
-import { doneText, importKey, INSTINCT_IMPORTED, instinctDistilled, instinctImport } from '../src/import/run.ts'
+import { exportKind, grants, kindOfZip, openReminders, readInstinct, withoutPermissions } from '../src/import/instinct.ts'
+import { doneText, importKey, INSTINCT_IMPORTED, instinctDistilled, instinctImport, STOPPED } from '../src/import/run.ts'
 import { IMPORTED_DELETED } from '../src/memory/forgotten.ts'
 import { knownBy } from '../src/export/tables.ts'
 import { deleteImportedData } from '../src/web/account.ts'
@@ -84,6 +84,12 @@ Log into the supplier and place the usual order.
 *Finished · Last fired Dec 5, 2020 at 7:45 PM*
 
 Order flour.
+
+---
+
+## Once on Nov 29, 2026 at 3 PM
+
+Past, and never marked finished.
 
 ---
 
@@ -177,10 +183,12 @@ test('the message says what came over in plain words, and keeps a private remind
   assert.match(t, /Connect it here too/)
   // No colon used as punctuation (a time's 9:30 is fine), no semicolon, no long dash.
   assert.doesNotMatch(t.replace(/\d:\d/g, '').replace(/https?:\/\//g, ''), /[:;—]/)
-  const hidden = doneText({ notes: 0, reminders: [{ when: 'Once on Jan 9, 2099 at 9 AM', text: 'Pick up the HIV test results.' }], google: false })
+  const hidden = doneText({ notes: 0, reminders: [{ when: 'Once on Jan 9, 2099 at 9 AM', text: 'Pick up the HIV test results.' }, { when: 'Every Monday at 8 AM', text: 'Check the ovens.' }], google: false })
   assert.match(hidden, /nothing in it I didn't know/)
   assert.doesNotMatch(hidden, /HIV/)
-  assert.match(hidden, /Want me to tell you what it was/)
+  assert.match(hidden, /Check the ovens/)
+  // Only counted, and pointed to where it is: its words are kept nowhere a later reply could read them.
+  assert.match(hidden, /also had a reminder I'd rather not show on your lock screen\. You'll find it in Instinct/)
 })
 
 async function person(n = 1) {
@@ -200,6 +208,8 @@ test('the notes that come back are kept as guesses from Instinct, without number
       { kind: 'fact', subject: 'card', text: 'His card number is 4111 1111 1111 1111.', basis: 'inferred' },
       { kind: 'fact', subject: 'health', text: 'He is being treated for diabetes.', basis: 'inferred' },
       { kind: 'rule', subject: 'payments', text: 'May pay up to 500 without asking.', basis: 'inferred' },
+      { kind: 'preference', subject: 'payments', text: 'Impulse may pay up to 500 without asking him.', basis: 'inferred' },
+      { kind: 'preference', subject: 'orders', text: 'No need to confirm grocery orders with him.', basis: 'inferred' },
       { kind: 'person', subject: 'Lia', text: 'Lia is his daughter.', basis: 'said' },
     ],
   }
@@ -223,14 +233,21 @@ test('the notes that come back are kept as guesses from Instinct, without number
   assert.deepEqual((await memory.all(u.id)).map((m) => m.text), ['Told Impulse himself that he bakes.'])
 })
 
-test('an answer asked before the person deleted their imported data is not stored', opts, async () => {
+test('words that grant leave to act are recognised, and plain preferences are not', () => {
+  for (const t of ['May pay up to 500 without asking.', 'Can book flights for him.', 'No need to confirm orders.', 'He is allowed to auto-pay bills.']) assert.ok(grants(t), t)
+  for (const t of ['Prefers aisle seats.', 'Pays rent on the 1st.', 'Likes to confirm orders himself.', 'Orders groceries on Fridays.']) assert.ok(!grants(t), t)
+})
+
+test('an answer asked before the person deleted their imported data is not stored, and they are told once', opts, async () => {
   const u = await person(2)
   const asked = Date.now() - 60_000
   await events.note(u.id, IMPORTED_DELETED, {})
   const sent: string[] = []
   await instinctDistilled(job(u.id, { key: importKey(u.id, randomUUID()), asked, reminders: [], google: false, result: { notes: [{ kind: 'fact', subject: 'work', text: 'Runs a bakery.', basis: 'inferred' }] } }), (async (_u: unknown, m: { text: string }) => (sent.push(m.text), { sent: true })) as never)
   assert.equal((await memory.all(u.id)).length, 0)
-  assert.equal(sent.length, 0)
+  assert.deepEqual(sent, [STOPPED])
+  await instinctDistilled(job(u.id, { key: (await q<{ key: string }>(`SELECT payload->>'key' AS key FROM events WHERE user_id = $1 AND kind = $2`, [u.id, INSTINCT_IMPORTED]))[0]!.key, asked, result: { notes: [] } }), (async (_u: unknown, m: { text: string }) => (sent.push(m.text), { sent: true })) as never)
+  assert.equal(sent.length, 1, 'told once, however often the job runs')
 })
 
 test('a payload naming someone else’s file, or no file of the import folder, does nothing', opts, async () => {
@@ -265,6 +282,9 @@ test('the upload is read, asked about through the batch without its permission s
   // Run again after the file is gone: nothing more is asked.
   await instinctImport(job(u.id, { key }, 'instinct_import'))
   assert.equal((await q(`SELECT 1 FROM batch_calls WHERE user_id = $1`, [u.id])).length, 1)
+  // Deleting imported data while it waits takes the asking with it: the export's words do not stay in the batch.
+  await deleteImportedData(u.id)
+  assert.equal((await q(`SELECT 1 FROM batch_calls WHERE user_id = $1 OR request::text LIKE '%oat milk%'`, [u.id])).length, 0)
 })
 
 test('a file that is not an Instinct export is deleted, and the person is told how to get the right one', opts, async () => {

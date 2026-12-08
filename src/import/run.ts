@@ -20,11 +20,11 @@ import { markProfileDue } from '../memory/profile.ts'
 import { notForLockScreen, sensitive } from '../memory/sensitive.ts'
 import { deleteObject, headObject, openObject } from '../storage/r2.ts'
 import { IMPORTS_FOLDER } from '../storage/keys.ts'
-import { BadZip, INSTINCT_SOURCE, readInstinct, type InstinctExport, type Reminder } from './instinct.ts'
+import { BadZip, grants, INSTINCT_DISTILLED, INSTINCT_IMPORT, INSTINCT_SOURCE, readInstinct, type InstinctExport, type Reminder } from './instinct.ts'
+
+export { INSTINCT_DISTILLED, INSTINCT_IMPORT }
 import type { ReadAt } from './zip.ts'
 
-export const INSTINCT_IMPORT = 'instinct_import'
-export const INSTINCT_DISTILLED = 'instinct_distilled'
 /** Recorded once per uploaded file when the person has been told, so the message is never sent twice. */
 export const INSTINCT_IMPORTED = 'instinct_imported'
 /** Where an upload waits until it is read: the person's own folder, removed with their account. */
@@ -88,6 +88,9 @@ export const storageReader = (key: string): ReadAt => async (start, end) => {
 /** Whether `key` is one of this person's uploads: a payload's key is never trusted to be theirs. */
 const theirs = (userId: string, key: unknown): key is string => typeof key === 'string' && /^imports\/[^/]+\/[0-9a-f-]{36}\.zip$/.test(key) && key.startsWith(`imports/${userId}/`)
 
+/** Said when the notes came back after the person deleted their imported data or forgot something. */
+export const STOPPED = "I stopped bringing over your Instinct data, because you deleted some of what I know while I was reading it. Send the file again if you still want it brought over."
+
 const COULD_NOT_READ = "I couldn't read that file as an Instinct export. In Instinct, download your data again, then send me the zip file it gives you."
 
 /** Reads the upload and asks for the notes. The file is deleted as soon as the asking is stored. */
@@ -132,12 +135,12 @@ export function doneText(o: { notes: number; reminders: Reminder[]; google: bool
     ? `I've brought over ${o.notes === 1 ? 'one thing' : `${o.notes} things`} Instinct knew about you. I'll treat them as my best guesses until you confirm them, so correct me if anything is off.`
     : "I read your Instinct file, and there was nothing in it I didn't know already.")
   if (o.reminders.length) {
+    // Only what is fit for a locked screen is named. The rest are only counted: their words are not kept anywhere the
+    // next reply could read them, so Impulse could not keep an offer to say them later.
     const shown = o.reminders.filter((r) => !notForLockScreen(`${r.when} ${r.text}`))
-    const n = o.reminders.length
-    const head = `Instinct still had ${n === 1 ? 'a reminder' : `${n} reminders`} set.`
-    parts.push(shown.length === n
-      ? `${head}\n${shown.map((r) => `${r.when}. ${r.text}`).join('\n')}\nWant me to set ${n === 1 ? 'it' : 'them'} here too?`
-      : `${head} Want me to tell you what ${n === 1 ? 'it was' : 'they were'} and set ${n === 1 ? 'it' : 'them'} here too?`)
+    const kept = o.reminders.length - shown.length
+    if (shown.length) parts.push(`Instinct still had ${shown.length === 1 ? 'a reminder' : `${shown.length} reminders`} set.\n${shown.map((r) => `${r.when}. ${r.text}`).join('\n')}\nWant me to set ${shown.length === 1 ? 'it' : 'them'} here too?`)
+    if (kept) parts.push(`Instinct ${shown.length ? 'also ' : ''}had ${kept === 1 ? 'a reminder' : `${kept} reminders`} I'd rather not show on your lock screen. You'll find ${kept === 1 ? 'it' : 'them'} in Instinct, and I can set ${kept === 1 ? 'it' : 'them'} here when you tell me.`)
   }
   if (o.google) parts.push(`You had Google connected in Instinct. Connect it here too and I can help with your mail and calendar the same way. ${appLink('/connections')}`)
   return parts.join('\n\n')
@@ -149,24 +152,30 @@ export async function instinctDistilled(job: Job, send = sendToUser) {
   if (!job.userId || !theirs(job.userId, p.key)) return
   const user = await users.byId(job.userId)
   if (!user || user.status === 'deleted') return
-  // Asked before they deleted their imported data or forgot a note: storing it now would bring that back.
-  if (p.asked !== undefined && (await forgottenSince(user.id, p.asked))) return
+  // Told once per uploaded file: recorded before sending, so a run after a crash between the two never sends it
+  // again. Served by events_user_id_kind_created_at.
+  const [told] = await q<{ n: number }>(`SELECT count(*)::int AS n FROM events WHERE user_id = $1 AND kind = $2 AND payload->>'key' = $3`, [user.id, INSTINCT_IMPORTED, p.key])
+  // Asked before they deleted their imported data or forgot a note: storing it now would bring that back. The upload
+  // is gone already, so they are told to send it again if they still want it.
+  if (p.asked !== undefined && (await forgottenSince(user.id, p.asked))) {
+    if (told!.n) return
+    await events.note(user.id, INSTINCT_IMPORTED, { key: p.key, notes: 0, dropped: true })
+    await send(user, { kind: 'text', text: STOPPED }, { origin: 'task' })
+    return
+  }
   const notes = Array.isArray(p.result?.notes) ? (p.result.notes as Array<Record<string, unknown>>).slice(0, MAX_IMPORTED) : []
   let added = 0
   for (const n of notes) {
     const kind = String(n.kind ?? '')
     const text = String(n.text ?? '').trim().slice(0, 300)
     let subject = String(n.subject ?? '').trim().slice(0, 80)
-    if (!(IMPORTED_KINDS as readonly string[]).includes(kind) || !text || sensitive(`${subject} ${text}`)) continue
+    if (!(IMPORTED_KINDS as readonly string[]).includes(kind) || !text || sensitive(`${subject} ${text}`) || grants(`${subject} ${text}`)) continue
     // "home" is read as where they live (memory.home), so only a fact may have it as its subject.
     if (kind !== 'fact' && /^home$/i.test(subject)) subject = ''
     const basis = n.basis === 'unconfirmed' ? 'unconfirmed' : 'inferred'
     if ((await memory.keep(user.id, kind, text, subject || undefined, basis, INSTINCT_SOURCE)).added) added++
   }
   if (added) await markProfileDue(user.id)
-  // Told once: recorded before sending, so a run after a crash between the two never sends it again. Served by
-  // events_user_id_kind_created_at.
-  const [told] = await q<{ n: number }>(`SELECT count(*)::int AS n FROM events WHERE user_id = $1 AND kind = $2 AND payload->>'key' = $3`, [user.id, INSTINCT_IMPORTED, p.key])
   if (told!.n) return
   await events.note(user.id, INSTINCT_IMPORTED, { key: p.key, notes: added })
   const [google] = await q<{ n: number }>(`SELECT count(*)::int AS n FROM connectors WHERE user_id = $1 AND provider = 'google'`, [user.id])

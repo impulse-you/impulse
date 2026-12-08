@@ -13,6 +13,7 @@ import * as t from '../db/schema.ts'
 import { pages } from '../pages/pages.ts'
 import { deleteObject, deletePrefix } from '../storage/r2.ts'
 import { EXPORTS_FOLDER, IMPORTS_FOLDER, OWN_PREFIXES } from '../storage/keys.ts'
+import { INSTINCT_DISTILLED } from '../import/instinct.ts'
 import { events, identities, jobs, PgSandboxRegistry, TRIES, users, type UserFields } from '../db/repo.ts'
 import { config } from '../config.ts'
 import { currencyInfo, currencyOfCountry, formatMoney } from '../money.ts'
@@ -51,9 +52,10 @@ export async function deleteImportedData(userId: string) {
     // A profile or habits rewrite asked before this, whose answer is already back, is refused (memory/forgotten.ts).
     await c.query(`INSERT INTO events (id, user_id, kind, payload, created_at, consumed_at) VALUES (gen_random_uuid()::text, $1, $2, '{}', now(), now())`, [userId, IMPORTED_DELETED])
   })
-  // Model calls still out that hold what was read (a profile rewrite, habits being learned), so none writes it back
+  // Model calls still out that hold what was read (a profile rewrite, habits being learned, an Instinct export being
+  // read), so none writes it back
   // later. One already in a batch is scrubbed rather than deleted, so its batch is still collected and deleted at the API.
-  await forgetCalls(userId, [PROFILE_WRITTEN, PATTERNS_WRITTEN])
+  await forgetCalls(userId, [PROFILE_WRITTEN, PATTERNS_WRITTEN, INSTINCT_DISTILLED])
 }
 
 /**

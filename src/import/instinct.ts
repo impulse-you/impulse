@@ -17,6 +17,18 @@ import { BadZip, listZip, readEntry, type ReadAt, type ZipEntry } from './zip.ts
 
 /** The source every note brought over from Instinct carries, so "Delete imported data" removes them all. */
 export const INSTINCT_SOURCE = 'instinct'
+/** The job that reads an upload, and the one that stores the notes when the batch answers (run.ts). */
+export const INSTINCT_IMPORT = 'instinct_import'
+export const INSTINCT_DISTILLED = 'instinct_distilled'
+
+/**
+ * Words that grant leave to act: "may pay up to 500 without asking", "no need to confirm". The model is told to
+ * leave such things out, and a note that still says one is dropped, since a note read back in every turn would act
+ * as permission the person never gave Impulse.
+ */
+export function grants(text: string): boolean {
+  return /\bwithout (asking|confirm|confirmation|checking|approval|permission)\b|\bno need to (ask|confirm|check)\b|\b(may|can|is allowed to|allowed to|permitted to|authori[sz]ed to)\s+(pay|spend|book|buy|order|charge|purchase|transfer|share|sign)\b|\bauto-?(pay|approve)/i.test(text)
+}
 
 export const INSTINCT_CAPS = {
   /** The largest file read from the zip. Instinct's notes are a few kilobytes; a conversation can be megabytes. */
@@ -99,9 +111,10 @@ export function openReminders(tasks: string, now = new Date()): Reminder[] {
     const rest = lines.slice(1).map((l) => l.trim()).filter((l) => l && l !== '---' && !/^#/.test(l))
     const status = rest[0]?.match(/^\*(.+)\*$/)?.[1] ?? ''
     if (/^(deleted|finished|cancel|done|expired|completed)/i.test(status)) continue
-    const once = when.match(/^Once on (.+?)(?: at (.+))?$/i)
+    // Its date alone, since "3 PM" without minutes does not parse: the day of slack covers the time.
+    const once = when.match(/^Once on (.+?)(?: at .+)?$/i)
     if (once) {
-      const at = Date.parse(`${once[1]} ${once[2] ?? ''}`.trim())
+      const at = Date.parse(once[1]!)
       if (Number.isFinite(at) && at < now.getTime() - 86400_000) continue
     }
     const text = rest.filter((l) => l !== `*${status}*`).join(' ').slice(0, 300)
