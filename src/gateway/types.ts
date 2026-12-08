@@ -10,6 +10,8 @@ export interface Attachment {
   url: string
   mime: string
   name?: string
+  /** An Instinct data export, its import started (import/chat.ts): the agent acknowledges it rather than opening it. */
+  instinct?: true
   /** A voice note's length in seconds, and its size in bytes, when they are known. */
   seconds?: number
   size?: number

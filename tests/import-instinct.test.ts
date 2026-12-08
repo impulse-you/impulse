@@ -250,14 +250,14 @@ test('an answer asked before the person deleted their imported data is not store
   assert.equal(sent.length, 1, 'told once, however often the job runs')
 })
 
-test('a payload naming someone else’s file, or no file of the import folder, does nothing', opts, async () => {
+test('a payload naming someone else’s file, in either folder, or a file of another folder, does nothing', opts, async () => {
   const u = await person(3)
   const other = await person(4)
   const sent: string[] = []
   const send = (async (_u: unknown, m: { text: string }) => (sent.push(m.text), { sent: true })) as never
   const result = { notes: [{ kind: 'fact', subject: 'work', text: 'Runs a bakery.', basis: 'inferred' }] }
   await instinctDistilled(job(u.id, { key: importKey(other.id, randomUUID()), asked: Date.now(), result }), send)
-  await instinctDistilled(job(u.id, { key: `inbound/${u.id}/${randomUUID()}.zip`, asked: Date.now(), result }), send)
+  await instinctDistilled(job(u.id, { key: `inbound/${other.id}/${randomUUID()}.zip`, asked: Date.now(), result }), send)
   await instinctImport(job(u.id, { key: `exports/${u.id}/${randomUUID()}.zip` }, 'instinct_import'), send)
   assert.equal((await memory.all(u.id)).length, 0)
   assert.equal(sent.length, 0)

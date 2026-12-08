@@ -67,7 +67,7 @@ export function describeEvent(e: AgentEvent, tz: string): string {
       else if (p.kind === 'location') s += `(shared location ${p.lat}, ${p.lon})`
       else if (p.kind === 'reaction') s += `(reacted ${p.text} to your message ${p.target}: read it as their answer to that message; a reaction is never approval of a purchase, which needs the purchase confirmation)`
       else s += p.text ?? ''
-      if (p.attachments?.length) s += `\n(attachments: ${p.attachments.map((a: any) => `${a.name ?? a.mime} ${a.url}`).join('; ')}. Photos and small PDFs are shown to you below; open anything else with read_attachment; a video needs a task)`
+      if (p.attachments?.length) s += `\n(attachments: ${describeAttachments(p.attachments)}. Photos and small PDFs are shown to you below; open anything else with read_attachment; a video needs a task)`
       return s
     }
     case 'answer':
@@ -348,4 +348,14 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   }
   lines.push(`\n## What just happened (respond to this)\n${happened.join('\n\n')}`)
   return lines.join('\n')
+}
+
+/**
+ * A message's files as the agent reads them. An Instinct export is being brought over already (import/chat.ts): the
+ * agent acknowledges it and says a message follows when it is done, rather than opening it.
+ */
+export function describeAttachments(list: Array<{ url: string; mime: string; name?: string; instinct?: true }>): string {
+  return list
+    .map((a) => `${a.name ?? a.mime} ${a.url}${a.instinct ? ' (their Instinct data export: it is being brought over into what you know about them, and they get a message when it is done; acknowledge it in a line and do not open it)' : ''}`)
+    .join('; ')
 }

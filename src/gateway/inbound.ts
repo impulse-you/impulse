@@ -23,6 +23,7 @@ import { deliver } from './deliver.ts'
 import { config } from '../config.ts'
 import { findLink, useLink } from '../agent/links.ts'
 import { fetchWith } from '../http.ts'
+import { instinctsIn } from '../import/chat.ts'
 
 export interface InboundResult {
   userId?: string
@@ -320,6 +321,8 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = liveDeps): P
     ? ackCh.send(e.threadId, { kind: 'reaction', emoji: ack, target: e.id }).then(() => true, (err) => (console.warn('[inbound] reaction', String(err).slice(0, 160)), false))
     : Promise.resolve(false)
   if (e.kind === 'text' && e.attachments?.length) e = { ...e, attachments: await keepAttachments(user.id, e.attachments, deps, e.channel) }
+  // An Instinct export sent here starts the same import as one uploaded in Settings, once admitted (import/chat.ts).
+  if (e.kind === 'text' && e.attachments?.length && user.status === 'active') e = { ...e, attachments: await instinctsIn(user, e.attachments) }
   // Voice notes are transcribed before the agent sees them (R2.5).
   let transcript: string | undefined
   if (e.kind === 'voice_note') {
