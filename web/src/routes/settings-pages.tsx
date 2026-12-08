@@ -23,6 +23,7 @@ import { NotificationsRow, notificationsOffered } from '@/components/chat/push-c
 import { DeleteImportedRow } from '@/components/delete-imported'
 import { DataExport } from '@/components/data-export'
 import { InstinctImportRow } from '@/components/instinct-import'
+import { AddToHomeScreen } from '@/components/install'
 import { usageNote } from '@/lib/usage'
 import { setThemeChoice, useTheme, type ThemeChoice } from '@/lib/theme'
 import { shownMoney } from '@/lib/money'
@@ -178,6 +179,9 @@ export function GeneralPage() {
           </div>
         </Row>
       </Section>
+
+      {/* Installing, in General (owner, 2026-12-08): on a phone's browser only, never in Samsung Internet (lib/install.ts shouldOffer). */}
+      <AddToHomeScreen />
 
       <Section title="Notifications">
         {notificationsOffered() ? <NotificationsRow /> : <Empty>Notifications come with the Impulse app on your Home Screen.</Empty>}
