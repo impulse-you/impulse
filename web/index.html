@@ -15,6 +15,16 @@
         document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
         if (dark) document.querySelector('meta[name="theme-color"]').setAttribute('content', '#111214')
       })()
+      // A start kept on the phone (web/public/sw.js) names the files of its build. Should one of them be gone, the app
+      // never runs and the page stays blank: so the kept start is dropped and the page loaded once from the server.
+      window.addEventListener('error', function (e) {
+        var t = e.target
+        if (!t || t.tagName !== 'SCRIPT' || !/\/assets\//.test(t.src || '')) return
+        try { if (sessionStorage.getItem('impulse:script-reload')) return; sessionStorage.setItem('impulse:script-reload', '1') } catch (x) { return }
+        var go = function () { location.reload() }
+        if (window.caches) caches.delete('impulse-pages-v1').then(go, go)
+        else go()
+      }, true)
     </script>
     <meta name="description" content="Your Impulse settings, vault and connections." />
     <link rel="icon" href="/brand/impulse-icon-light.svg" type="image/svg+xml" />

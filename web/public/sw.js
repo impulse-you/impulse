@@ -1,7 +1,59 @@
-// Impulse's service worker: notifications for Chat (issue #172), nothing else. It has no fetch handler, so it
-// never serves a page or a file: the app always comes from the server, fresh.
+// Impulse's service worker: notifications for Chat (issue #172), and the start of the app kept on the phone.
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()))
+
+// The start of the app, kept on the phone (owner, 2026-12-08). The installed app waited about 1.5 seconds on black
+// for the server while WhatsApp opened at once. Now its start (/) and the Chats list (/chats) are answered from the
+// last copy the server sent, and the server's answer is kept behind it for the next start. The page carries the
+// time it was made, so the app asks again at once for anything older (web/src/lib/boot.ts). The app's own files are
+// left to the browser's cache, where each build's files keep their own names for a year: nothing is deleted from
+// under a page that is running.
+//
+// Only those two pages: a chat opened at launch has the list beneath it, and an iPhone pictures that list for its
+// swipe back, which must be the server's current one (src/web/boot.ts). Never the API, a file of a person's or the
+// live stream. A kept page is one person's data, and the worker cannot tell who is signed in, so it is dropped
+// before any request that starts or ends a session reaches the server (signing in by code or passkey, from any page,
+// signing out, deleting the account), when the sign-in page opens, and whenever the server answers the start with
+// anything but a page (a redirect, an error). Anything that goes wrong here falls back to the server, as if there
+// were no worker.
+const PAGES = 'impulse-pages-v1'
+const FROM_PHONE = ['/', '/chats']
+const SESSION = /^\/api\/(auth\/(verify|passkey\/verify|signout)|me\/delete)\/?$/
+
+const dropPages = () => caches.delete(PAGES)
+
+self.addEventListener('fetch', (e) => {
+  const req = e.request
+  let url
+  try {
+    url = new URL(req.url)
+  } catch {
+    return
+  }
+  if (url.origin !== self.location.origin) return
+  if (req.method === 'POST' && SESSION.test(url.pathname)) {
+    e.respondWith(dropPages().catch(() => {}).then(() => fetch(req)))
+    return
+  }
+  if (req.method !== 'GET' || req.mode !== 'navigate') return
+  if (/^\/(signin|start)\/?$/.test(url.pathname)) return void e.waitUntil(dropPages().catch(() => {}))
+  if (!FROM_PHONE.includes(url.pathname) || url.search) return
+  e.respondWith(page(e, url.pathname).catch(() => fetch(req)))
+})
+
+async function page(e, path) {
+  const cache = await caches.open(PAGES)
+  const kept = await cache.match(path)
+  const fresh = fetch(e.request).then(async (r) => {
+    if (r.status === 200 && r.type === 'basic' && /^text\/html/.test(r.headers.get('content-type') || '')) await cache.put(path, r.clone())
+    else await dropPages()
+    return r
+  })
+  if (!kept) return fresh
+  // No network leaves the kept page as it is.
+  e.waitUntil(fresh.catch(() => {}))
+  return kept
+}
 
 // A message from Impulse. iOS shows every push received (the server sends none while the chat is open).
 self.addEventListener('push', (e) => {

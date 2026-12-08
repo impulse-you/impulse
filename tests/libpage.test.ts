@@ -136,6 +136,23 @@ test('the page’s own data seeds the app’s queries once, and "nobody is signe
   startFromPage(client as never)
 })
 
+test('data from a page kept on the phone counts as made when the server made it, so the app asks again at once', (t) => {
+  const set: Array<[unknown, unknown, unknown]> = []
+  const client = { setQueryData: (k: unknown, v: unknown, o: unknown) => void set.push([k, v, o]) }
+  const madeAt = Date.now() - 3 * 86400_000
+  const el = Object.assign(new El('script', { 'data-at': String(madeAt) }), { textContent: '{"chats":[1]}' })
+  new El('body').append(el)
+  t.after(put({ window: win(), document: { getElementById: (id: string) => (id === 'boot' ? el : null) } }))
+  startFromPage(client as never)
+  assert.deepEqual(set, [[['chats'], [1], { updatedAt: madeAt }]])
+  // A time in the future, or none, is read as now: never fresher than the moment it is read.
+  const future = Object.assign(new El('script', { 'data-at': String(Date.now() + 60_000) }), { textContent: '{"chats":[2]}' })
+  new El('body').append(future)
+  t.after(put({ window: win(), document: { getElementById: (id: string) => (id === 'boot' ? future : null) } }))
+  startFromPage(client as never)
+  assert.ok((set[1]![2] as { updatedAt: number }).updatedAt <= Date.now())
+})
+
 test('the tab’s title names the page, after the unread count; focus goes to the new page’s heading', (t) => {
   const frames: Array<() => void> = []
   let links: El[] = []
@@ -259,8 +276,12 @@ test('an open page behind the server’s build reloads, at most one ask a minute
   page.d = doc({ build: 'b1' })
   // The app loads its new build its own way (from the list under a chat, lib/back.ts), given here.
   const own: number[] = []
-  assert.equal(await refreshIfBehind(ask('b2'), t0 + 240_000, () => void own.push(1)), true)
+  // The start kept on the phone (web/public/sw.js) is dropped first, or the reload would bring the old build back.
+  const order: string[] = []
+  t.after(put({ caches: { delete: async (name: string) => (order.push(`drop ${name}`), true) } }))
+  assert.equal(await refreshIfBehind(ask('b2'), t0 + 240_000, () => void (own.push(1), order.push('reload'))), true)
   assert.deepEqual([reloads, own], [[], [1]])
+  assert.deepEqual(order, ['drop impulse-pages-v1', 'reload'])
   assert.equal(await refreshIfBehind(ask('b3'), t0 + 400_000), false, 'already reloading')
 })
 

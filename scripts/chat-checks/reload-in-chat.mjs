@@ -12,7 +12,9 @@ const base = CHAT_BASE
 
 for (const [name, eng, dev, ios] of [['iphone', webkit, devices['iPhone 15'], true], ['android', chromium, devices['Pixel 7'], false]]) {
   const b = await eng.launch()
-  const ctx = await b.newContext({ ...dev })
+  // The service worker is kept out: in WebKit, Playwright cannot stage an answer (the new build below) for a page a
+  // worker controls. What the worker does around a reload is checked in start-from-phone.mjs and tests/sw-start.test.ts.
+  const ctx = await b.newContext({ ...dev, serviceWorkers: 'block' })
   await ctx.addCookies([{ name: 'imp_s', value: CHAT_SESSION, url: base, httpOnly: true, sameSite: 'Lax' }])
   await ctx.addInitScript((ios) => {
     if (ios) { Object.defineProperty(navigator, 'platform', { get: () => 'iPhone' }); Object.defineProperty(navigator, 'standalone', { get: () => true }) }
@@ -41,10 +43,10 @@ for (const [name, eng, dev, ios] of [['iphone', webkit, devices['iPhone 15'], tr
     }
   })
   // A new build has gone out; the app is put away and brought back.
-  await p.route('**/api/version', (r) => r.fulfill({ contentType: 'application/json', body: '{"build":"a-newer-build"}' }))
+  await ctx.route('**/api/version', (r) => r.fulfill({ contentType: 'application/json', body: '{"build":"a-newer-build"}' }))
   await flip()
   await p.waitForFunction(() => window.__load > 1, null, { timeout: 15000 }).catch(() => {})
-  await p.unroute('**/api/version')
+  await ctx.unroute('**/api/version')
   await p.waitForTimeout(3000)
   // Brought back again, now on the same build: the list under the chat is asked for again (the live stream opens again and says
   // "ready"), so what shows after Back is current. Its picture is not drawn again (see lib/back.ts reloadOverList).

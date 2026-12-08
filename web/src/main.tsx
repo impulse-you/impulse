@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, redirect, RouterProvider } from '@tanstack/react-router'
 import './styles.css'
-import { startFromPage } from './lib/boot'
+import { startFromPage, visitor } from './lib/boot'
+import { dropPhoneCopy, keepStartOnPhone, watchKeptList } from './lib/phonecopy'
 import { canChat, watchInstall } from './lib/install'
 import { keepFresh } from './lib/fresh'
 import { ApiError } from './lib/api'
@@ -31,10 +32,16 @@ const queryClient = new QueryClient({
 // The browser's offer to install the app comes once, early: listen for it before anything else is shown.
 startTheme()
 watchInstall()
-// A page left open, or the app on a home screen, moves itself to a new build when it comes back into view.
-keepFresh(() => reloadOverList(!backToListByItself()))
 // The server sends a signed-in page with its data in it; the app starts from that.
 startFromPage(queryClient)
+// A page left open, or the app on a home screen, moves itself to a new build when it comes back into view. A start
+// drawn from the copy kept on the phone (web/public/sw.js) may be of the build before: it is not reloaded under the
+// person's eyes, since the worker keeps the server's new page for the next start.
+keepFresh(() => reloadOverList(!backToListByItself()))
+// The start is kept on the phone for someone signed in, so the next start draws without waiting for the server.
+if (!visitor.signedOut) keepStartOnPhone()
+// Drawn from that copy, a first tap on a row waits for the server's list (lib/phonecopy.ts).
+watchKeptList(queryClient, (window as { __bootAt?: number }).__bootAt ?? Date.now())
 
 import { NotFound } from './routes/not-found'
 import { pageChanged } from './lib/analytics'
@@ -219,7 +226,8 @@ watchAndroidBack(router as never, habits() === 'android')
 window.addEventListener('vite:preloadError', () => {
   if (sessionStorage.getItem('impulse-reloaded')) return
   sessionStorage.setItem('impulse-reloaded', '1')
-  window.location.reload()
+  // The start kept on the phone names the files that are gone: dropped first, so the reload is the server's build.
+  void dropPhoneCopy().then(() => window.location.reload())
 })
 
 // Whether the page was reached through the history (Back, Forward, the iPhone's edge swipe) rather than as a new

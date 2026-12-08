@@ -23,6 +23,7 @@ import { NotificationsRow, notificationsOffered } from '@/components/chat/push-c
 import { DeleteImportedRow } from '@/components/delete-imported'
 import { DataExport } from '@/components/data-export'
 import { InstinctImportRow } from '@/components/instinct-import'
+import { clearCaches } from '@/lib/chat-cache'
 import { AddToHomeScreen } from '@/components/install'
 import { usageNote } from '@/lib/usage'
 import { setThemeChoice, useTheme, type ThemeChoice } from '@/lib/theme'
@@ -262,6 +263,7 @@ export function AccountManagementPage() {
                   try {
                     await api('/me/delete', { confirm })
                     qc.clear()
+                    clearCaches()
                     window.location.href = 'https://impulse.you'
                   } catch (err) {
                     setDeleteError(reason(err))
