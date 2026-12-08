@@ -26,10 +26,28 @@ export function resolvedTheme(choice: ThemeChoice = themeChoice()): 'light' | 'd
   return choice === 'system' ? (media().matches ? 'dark' : 'light') : choice
 }
 
+/** An iPhone or iPad, whose Safari colours its bars from the page (showEdgeBarsAgain). */
+export const nudgesBars = (ua = typeof navigator === 'undefined' ? '' : navigator.userAgent) => /\b(iPhone|iPad|iPod)\b/.test(ua)
+
+/**
+ * Has Safari read the colour of its top and bottom bars again. Safari 26 on an iPhone takes it from a bar fixed at the
+ * page's edge (the header and the tab bar, marked data-edge-bar), and reads it only when such a bar appears, not when
+ * its colour changes: switched to light, the bars stayed as dark as at the first draw (owner's recording,
+ * 2026-12-08). So the edge bars are taken away for a frame and put back as they were, which it reads as new.
+ */
+export function showEdgeBarsAgain(doc: Pick<Document, 'querySelectorAll'> = document, frame: (f: () => void) => void = requestAnimationFrame): void {
+  const bars = [...doc.querySelectorAll<HTMLElement>('[data-edge-bar]')]
+  const was = bars.map((b) => b.style.display)
+  bars.forEach((b) => (b.style.display = 'none'))
+  frame(() => frame(() => bars.forEach((b, i) => (b.style.display = was[i]!))))
+}
+
 function apply(): void {
   const t = resolvedTheme()
   const root = document.documentElement
+  const changed = !!root.dataset.theme && root.dataset.theme !== t
   if (root.dataset.theme !== t) root.dataset.theme = t
+  if (changed && nudgesBars()) showEdgeBarsAgain()
   // The page's own colour for the bar; a Chat page sets its own top colour while it is open (lib/frame.ts).
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
   if (meta && !root.style.backgroundColor) meta.content = PAPER[t]

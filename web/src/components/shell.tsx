@@ -137,7 +137,7 @@ function TabBar({ unread }: { unread: number }) {
   // The same bar under every page, the Chats list included: Chat is part of Impulse (issue #242).
   const tab = 'relative flex h-full flex-1 flex-col items-center justify-center gap-1 text-[11px] text-ink-soft'
   return (
-    <nav data-bottom-nav className={cn('fixed inset-x-0 bottom-0 z-30 flex h-[calc(var(--tab-h)+var(--tab-under))] border-t pb-[calc(var(--tab-under)-var(--tab-lift))] backdrop-blur sm:hidden', 'border-line bg-paper/95')} aria-label="Sections">
+    <nav data-bottom-nav data-edge-bar className={cn('fixed inset-x-0 bottom-0 z-30 flex h-[calc(var(--tab-h)+var(--tab-under))] border-t pb-[calc(var(--tab-under)-var(--tab-lift))] backdrop-blur sm:hidden', 'border-line bg-paper/95')} aria-label="Sections">
       {nav(true).map((n) => (
         <Link key={n.to} to={n.to} className={tab} activeProps={{ className: '!text-ink font-semibold' }}>
           <n.icon className="size-5" aria-hidden />
@@ -240,7 +240,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       </a>
       {/* Fixed to the screen, like the bottom bar: a sticky bar moves with the page when a browser pulls or
           bounces it at the top (the installed app does not), so in the browser it slid down with the content. */}
-      <header ref={setHeader} className={cn('fixed inset-x-0 top-0 z-30 border-b border-line bg-paper/85 pt-[env(safe-area-inset-top)] backdrop-blur', chatty ? 'hidden sm:block' : '')}>
+      <header ref={setHeader} data-edge-bar className={cn('fixed inset-x-0 top-0 z-30 border-b border-line bg-paper/85 pt-[env(safe-area-inset-top)] backdrop-blur', chatty ? 'hidden sm:block' : '')}>
         <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-6 px-5 sm:h-16 sm:justify-start">
           <Link to="/settings" aria-label="Impulse, your workspace" className="rounded-lg">
             <Logo />
