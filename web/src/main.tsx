@@ -5,7 +5,7 @@ import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet,
 import './styles.css'
 import { startFromPage, visitor } from './lib/boot'
 import { dropPhoneCopy, keepStartOnPhone, watchKeptList } from './lib/phonecopy'
-import { canChat, watchInstall } from './lib/install'
+import { canChat, platform, runningAsApp, watchInstall } from './lib/install'
 import { keepFresh } from './lib/fresh'
 import { ApiError } from './lib/api'
 import { focusHeading } from './lib/page'
@@ -39,7 +39,7 @@ startFromPage(queryClient)
 // person's eyes, since the worker keeps the server's new page for the next start.
 keepFresh(() => reloadOverList(!backToListByItself()))
 // The start is kept on the phone for someone signed in, so the next start draws without waiting for the server.
-if (!visitor.signedOut) keepStartOnPhone()
+if (!visitor.signedOut) keepStartOnPhone({ app: runningAsApp(), iphone: platform() === 'ios' })
 // Drawn from that copy, a first tap on a row waits for the server's list (lib/phonecopy.ts).
 watchKeptList(queryClient, (window as { __bootAt?: number }).__bootAt ?? Date.now())
 
