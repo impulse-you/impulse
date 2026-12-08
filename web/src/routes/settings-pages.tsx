@@ -22,6 +22,7 @@ import { habits } from '@/lib/habits'
 import { NotificationsRow, notificationsOffered } from '@/components/chat/push-card'
 import { DeleteImportedRow } from '@/components/delete-imported'
 import { DataExport } from '@/components/data-export'
+import { InstinctImportRow } from '@/components/instinct-import'
 import { usageNote } from '@/lib/usage'
 import { setThemeChoice, useTheme, type ThemeChoice } from '@/lib/theme'
 import { shownMoney } from '@/lib/money'
@@ -206,6 +207,7 @@ export function PrivacyPage() {
           <Switch checked={on} onCheckedChange={(v) => void change({ trainingOptIn: v })} aria-label="Improve Impulse for everyone" />
         </Row>
         <LinkRow to="/settings/export" state={{ fromSettings: true }} icon={<Download />} title="Download my data" />
+        <InstinctImportRow />
       </Card>
     </SettingsPage>
   )

@@ -14,6 +14,13 @@ export const OWN_PREFIXES = ['inbound', 'shots', 'images', 'files', 'voice']
  */
 export const EXPORTS_FOLDER = 'exports'
 
+/**
+ * The folder of uploads waiting to be read (an Instinct export, import/run.ts), followed by the person's id. Like an
+ * export it holds everything another assistant kept about them, so it is not one of OWN_PREFIXES and is never
+ * sent. Deleted once read, and erased with the account (web/account.ts PERSON_FOLDERS).
+ */
+export const IMPORTS_FOLDER = 'imports'
+
 /** Where one export's zip is kept. */
 export const exportKey = (userId: string, exportId: string) => `${EXPORTS_FOLDER}/${userId}/${exportId}.zip`
 

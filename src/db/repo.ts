@@ -1024,9 +1024,12 @@ const sameWords = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu
 const mine = (userId: string, id: string) => and(eq(t.memoryNotes.id, id), eq(t.memoryNotes.userId, userId))
 
 export const memory = {
-  /** Adds a note. `basis` says how Impulse knows it; none (as for every note from before it was kept) when not given. */
-  async add(userId: string, kind: string, text: string, subject?: string, basis?: Basis | null): Promise<string> {
-    const [r] = await orm().insert(t.memoryNotes).values({ userId, kind, text, subject: subject ?? null, basis: basisOf(basis) }).returning({ id: t.memoryNotes.id })
+  /**
+   * Adds a note. `basis` says how Impulse knows it; none (as for every note from before it was kept) when not given.
+   * `source` names where it was brought from (an Instinct export), so "Delete imported data" removes it.
+   */
+  async add(userId: string, kind: string, text: string, subject?: string, basis?: Basis | null, source?: string): Promise<string> {
+    const [r] = await orm().insert(t.memoryNotes).values({ userId, kind, text, subject: subject ?? null, basis: basisOf(basis), source: source ?? null }).returning({ id: t.memoryNotes.id })
     return r!.id
   },
   /**
@@ -1038,7 +1041,7 @@ export const memory = {
    * otherwise keeps its own basis. A note with none is from before bases were kept, and most of those are what the
    * person said, so being inferred again never marks one as inferred.
    */
-  async keep(userId: string, kind: string, text: string, subject?: string, basis?: Basis | null): Promise<{ id: string; added: boolean }> {
+  async keep(userId: string, kind: string, text: string, subject?: string, basis?: Basis | null, source?: string): Promise<{ id: string; added: boolean }> {
     const same = sameWords
     const given = basisOf(basis)
     const kept = await orm().select({ id: t.memoryNotes.id, text: t.memoryNotes.text }).from(t.memoryNotes).where(and(eq(t.memoryNotes.userId, userId), eq(t.memoryNotes.kind, kind)))
@@ -1047,7 +1050,7 @@ export const memory = {
       await orm().update(t.memoryNotes).set({ updatedAt: new Date(), ...(given === 'said' ? { basis: given } : {}) }).where(mine(userId, old.id))
       return { id: old.id, added: false }
     }
-    return { id: await memory.add(userId, kind, text, subject, given), added: true }
+    return { id: await memory.add(userId, kind, text, subject, given, source), added: true }
   },
   /**
    * Rewrites a note, as the person corrected it. A note that came from an account becomes theirs (no source): what

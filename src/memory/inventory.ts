@@ -5,6 +5,7 @@
 //
 // Nothing here reads a sealed value: vault items are listed by kind and name only, never their hint or contents.
 import { q } from '../db/pool.ts'
+import { INSTINCT_SOURCE } from '../import/instinct.ts'
 import { memory, type MemoryNote, type User } from '../db/repo.ts'
 import { appLink } from '../agent/outbox.ts'
 import { contacts, TRUSTED_ACCESS } from '../people/people.ts'
@@ -108,6 +109,8 @@ export async function inventory(user: User, o: { full?: boolean } = {}): Promise
   const g = lines(guesses, room, true)
   out.push(`3. What you inferred or have not confirmed (${plural(guesses.length, 'note')}; say "correct me if wrong" on these):${guesses.length ? `\n${g.text}${g.left ? `\n   (and ${g.left} more)` : ''}` : ' nothing.'}`)
   if (days!.n) out.push(`  You also keep a short diary of their days with you: ${plural(days!.n, 'day')} so far.`)
+  const brought = notes.filter((n) => n.source === INSTINCT_SOURCE).length
+  if (brought) out.push(`  ${plural(brought, 'note')} of these were brought over from their Instinct export, as your best guesses until they confirm them. ${MANAGE.imported} removes them.`)
 
   // 4. What Impulse does not hold.
   const vault = await q<{ section: string; label: string }>(`SELECT section, label FROM vault_items WHERE user_id = $1 ORDER BY section, label`, [user.id])

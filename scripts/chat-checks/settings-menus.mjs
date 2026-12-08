@@ -168,6 +168,10 @@ for (const [name, engine, device, plat] of DEVICES) {
   await p.waitForURL((u) => u.pathname === '/settings/privacy', { timeout: 5000 }).catch(() => {})
   const exportRow = p.locator('main a[href="/settings/export"]')
   await exportRow.waitFor({ timeout: 6000 })
+  // Bring your data from Instinct: its row, a Choose file button, and a hidden picker that takes a zip.
+  const picker = await p.locator('main input[type="file"][aria-label="Instinct export file"]').evaluate((i) => ({ accept: i.accept, hidden: getComputedStyle(i).display === 'none' })).catch(() => undefined)
+  const choose = await p.getByRole('button', { name: 'Choose file' }).count()
+  say(`${name}, Data and privacy offers Bring your data from Instinct, taking a zip`, !!picker && picker.hidden && /\.zip/.test(picker.accept) && choose === 1 && (await p.getByText('Bring your data from Instinct').count()) === 1, picker)
   for (const byArrow of [true, false]) {
     await p.evaluate(() => ((window.__steps = []), (window.__slides = 0)))
     await press(exportRow)
@@ -215,7 +219,7 @@ for (const [name, engine, device, plat] of DEVICES) {
   const asked = p.getByRole('alertdialog').or(p.getByRole('dialog'))
   const opened = await asked.waitFor({ timeout: 4000 }).then(() => true, () => false)
   const words = opened ? await asked.textContent() : ''
-  say(`${name}, External data's Delete asks first, saying what is removed and that accounts are disconnected`, opened && /Delete imported data\?/.test(words) && words.includes('What Impulse kept from your connected accounts is removed, including what it noticed in your mail and calendar and the orders it found there. Your accounts are disconnected, and you can connect them again at any time.'))
+  say(`${name}, External data's Delete asks first, saying what is removed and that accounts are disconnected`, opened && /Delete imported data\?/.test(words) && words.includes('What Impulse kept from your connected accounts is removed, including what it noticed in your mail and calendar, the orders it found there and what it brought over from an Instinct export. Your accounts are disconnected, and you can connect them again at any time.'))
   await press(asked.getByRole('button', { name: 'Cancel' }))
   await asked.waitFor({ state: 'hidden', timeout: 4000 }).catch(() => {})
   say(`${name}, Cancel closes it and stays on Account management`, (await asked.count()) === 0 && path(p) === '/settings/account-management')
