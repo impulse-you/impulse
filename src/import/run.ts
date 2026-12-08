@@ -86,7 +86,14 @@ export const storageReader = (key: string): ReadAt => async (start, end) => {
 }
 
 /** Whether `key` is one of this person's uploads: a payload's key is never trusted to be theirs. */
-const theirs = (userId: string, key: unknown): key is string => typeof key === 'string' && /^imports\/[^/]+\/[0-9a-f-]{36}\.zip$/.test(key) && key.startsWith(`imports/${userId}/`)
+/**
+ * Whether `key` is one of this person's files to import: an upload from Settings, or a zip they sent in a chat
+ * (import/chat.ts). A payload's key is never trusted to be theirs.
+ */
+const theirs = (userId: string, key: unknown): key is string =>
+  typeof key === 'string' && ((/^imports\/[^/]+\/[0-9a-f-]{36}\.zip$/.test(key) && key.startsWith(`imports/${userId}/`)) || (/^inbound\/[^/]+\/[0-9a-f-]{36}\.[a-z0-9]{1,5}$/.test(key) && key.startsWith(`inbound/${userId}/`)))
+/** A file sent in a chat is the person's own attachment there: it is read, never deleted. */
+const dropUpload = (key: string) => (key.startsWith('imports/') ? deleteObject(key) : Promise.resolve())
 
 /** Said when the notes came back after the person deleted their imported data or forgot something. */
 export const STOPPED = "I stopped bringing over your Instinct data, because you deleted some of what I know while I was reading it. Send the file again if you still want it brought over."
@@ -99,7 +106,7 @@ export async function instinctImport(job: Job, send = sendToUser, read = storage
   if (!job.userId || !theirs(job.userId, p.key)) return
   const key = p.key
   const user = await users.byId(job.userId)
-  if (!user || user.status === 'deleted') return void (await deleteObject(key))
+  if (!user || user.status === 'deleted') return void (await dropUpload(key))
   const head = await headObject(key)
   // Gone already: a run of this job before this one asked, and deleted it.
   if (!head) return
@@ -111,7 +118,7 @@ export async function instinctImport(job: Job, send = sendToUser, read = storage
     x = 'other'
   }
   if (typeof x === 'string') {
-    await deleteObject(key)
+    await dropUpload(key)
     await send(user, { kind: 'text', text: COULD_NOT_READ }, { origin: 'task' })
     return
   }
@@ -125,7 +132,7 @@ export async function instinctImport(job: Job, send = sendToUser, read = storage
     then: INSTINCT_DISTILLED,
     payload: { key, asked: Date.now(), reminders: x.reminders, google: x.google },
   })
-  await deleteObject(key)
+  await dropUpload(key)
 }
 
 /** The words of the message that says it is done. Only what is fit for a locked screen names a reminder. */
