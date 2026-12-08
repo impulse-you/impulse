@@ -84,18 +84,21 @@ const workspace = createRoute({
     </WorkspaceShell>
   ),
 })
-// One rule: opened from its own icon, the app starts on Chat; opened in a browser, on Settings.
-// The app opens on the chat, with the chat list put under it first, so Back (the arrow, Android's button, iOS's
-// edge swipe) goes from the chat to the list exactly as when the chat was opened from the list.
+// One rule: opened from its own icon, the app starts on Chats; opened in a browser, on Settings. On a phone it
+// stays on the Chats list, as WhatsApp does, and one tap opens a chat (owner, 2026-12-08: the list showing for a
+// moment and then the chat jumping in over it made the start feel slower than WhatsApp's). This replaces opening
+// straight on the chat, on iPhone and Android alike. A computer, which shows the list and the chat side by side,
+// still starts on the chat.
 /*
- * Where to go once the Chats list beneath has been drawn. An iPhone's swipe back shows a picture of the page
+ * Where to go once the Chats list beneath has been drawn, when the app was opened straight onto a chat (a
+ * notification, a link, a new build loaded over a chat; below). An iPhone's swipe back shows a picture of the page
  * underneath taken as it was left: a list never drawn shows white (owner's recording, 2026-12-03), so the
  * list is drawn first and the chat opened over it a frame later.
  */
 let launchTo: string | undefined
 /*
- * Android opens straight on the chat, with no list drawn first (owner, 2026-12-05: the list showing for a moment
- * at every start). Its Back has no picture to take, and is answered by our own watcher (lib/back.ts
+ * Android, opened straight onto a chat (a notification, a link), opens on it with no list drawn first (owner,
+ * 2026-12-05: the list showing for a moment before the chat). Its Back has no picture to take, and is answered by our own watcher (lib/back.ts
  * watchAndroidBack), which goes to the list when none is under the chat. Where that watcher cannot be made (a
  * Chrome before CloseWatcher), the list is still put beneath, or Back would close the app.
  */
@@ -105,10 +108,7 @@ const index = createRoute({
   path: '/',
   beforeLoad: () => {
     const app = matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true
-    if (app && matchMedia('(max-width: 639px)').matches && !backToListByItself()) {
-      launchTo = '/chat'
-      throw redirect({ to: '/chats', replace: true })
-    }
+    if (app && matchMedia('(max-width: 639px)').matches) throw redirect({ to: '/chats', replace: true })
     throw redirect({ to: app ? '/chat' : '/settings', replace: true })
   },
 })

@@ -1,4 +1,6 @@
-// At the moment the chat is pushed over the list on launch, is the list on screen with its chats?
+// Where the installed app starts on a phone. From its icon (/): on the Chats list, with nothing pushed over it, as
+// WhatsApp does (owner, 2026-12-08). From a notification (a chat's address): on that chat, with the list beneath it
+// on an iPhone, drawn before the chat is pushed, so the swipe back shows it; Android opens on the chat by itself.
 import { createRequire } from 'node:module'
 const CHAT_BASE = process.env.CHAT_BASE ?? 'http://localhost:3110'
 const CHAT_SESSION = process.env.CHAT_SESSION ?? ''
@@ -35,14 +37,20 @@ for (const [name, eng, dev, ios] of [['iphone', webkit, devices['iPhone 15'], tr
     await p.goto(base + start, { waitUntil: 'load' }); await p.waitForTimeout(2200)
     const pushes = await p.evaluate(() => window.__pushes)
     const shown = new URL(p.url()).pathname + ' len ' + (await p.evaluate(() => history.length))
-    if (ios) {
+    if (start === '/') {
+      const at = new URL(p.url()).pathname
+      const rows = await p.locator('li[data-id]').count()
+      console.log(`${name} ${label}: stays on the Chats list with its chats and nothing pushed over it: ${at === '/chats' && pushes.length === 0 && rows > 0}`)
+    } else if (ios) {
+      const first = pushes[0]
+      const ok = pushes.length === 1 && !!first && first.listRowVisible && first.rows > 0 && first.at === '/chats'
       await p.goBack({ timeout: 3000 }).catch(() => {}); await p.waitForTimeout(800)
-      console.log(`${name} ${label}: showing ${shown}; chat pushed over ${JSON.stringify(pushes[0] ?? null)}; Back -> ${new URL(p.url()).pathname}`)
+      console.log(`${name} ${label}: the chat is pushed once over the drawn list, and Back goes to the list: ${ok && new URL(p.url()).pathname === '/chats'}`)
     } else {
       // Android opens straight on the chat with no list drawn first, and its Back (heard by the close watcher, as
       // Escape is in a test browser) goes to the list.
       const chatAt = new URL(p.url()).pathname
-      const straight = pushes.length === 0 && chatAt === (start === '/' ? '/chat' : start)
+      const straight = pushes.length === 0 && chatAt === start
       await p.keyboard.press('Escape'); await p.waitForTimeout(800)
       console.log(`${name} ${label}: opened straight on ${chatAt} with no list first: ${straight}; Back to the list: ${new URL(p.url()).pathname === '/chats'}`)
     }
