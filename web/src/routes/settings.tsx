@@ -19,6 +19,7 @@ import { attempt } from '@/components/ui/toast'
 import { RowsSkeleton, useMe } from '@/components/shell'
 import { useTitle } from '@/lib/page'
 import { SayHi } from '@/components/say-hi'
+import { AddToHomeScreen } from '@/components/install'
 import { addPasskey as addPasskeyNow } from '@/components/passkey-offer'
 import { useTheme } from '@/lib/theme'
 import { connectError } from '@/lib/connect-error'
@@ -311,6 +312,8 @@ export function Settings() {
           <LinkRow to="/settings/account-management" {...opens} icon={<UserCog />} title="Account management" detail="Delete your account" />
         </Card>
       </nav>
+      {/* Always last: offered on a phone's browser, never in Samsung Internet (lib/install.ts shouldOffer). */}
+      <AddToHomeScreen />
 
       <Confirm
         open={!!disconnecting}
