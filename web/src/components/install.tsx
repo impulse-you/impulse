@@ -1,5 +1,4 @@
-// "Add to Home Screen": the option at the bottom of Settings, always there (owner, 2026-12-08), and what tapping
-// Install does. Opening Impulse as the app is recorded on the account, for the admin dashboard's count.
+// "Add to Home Screen": the option in General settings (owner, 2026-12-08), and what tapping Install does. Opening Impulse as the app is recorded on the account, for the admin dashboard's count.
 // Android installs the app in one tap, through the browser's own dialog, and a toast says it is done. An iPhone
 // or iPad has no such dialog, so it is shown a real recording of doing it by hand (install-guide.tsx).
 import { useEffect, useState } from 'react'

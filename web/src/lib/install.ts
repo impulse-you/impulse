@@ -20,7 +20,7 @@ const changed = () => listeners.forEach((l) => l())
 /** Starts listening. Called once, as early as the app starts, because the browser's offer is not repeated. */
 export function watchInstall() {
   window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault() // keep the browser's own banner back; the option at the bottom of Settings asks instead
+    e.preventDefault() // keep the browser's own banner back; the option in General settings asks instead
     offered = e as InstallPrompt
     changed()
   })
@@ -87,7 +87,7 @@ export interface InstallState {
 /**
  * Whether Chat is offered here (issue #172): in the installed app on any device, and in a computer's browser,
  * which can show notifications. Never in a phone's or tablet's browser, where it could not alert anyone: there the
- * person is offered Add to Home Screen at the bottom of Settings, which brings Chat.
+ * person is offered Add to Home Screen in General settings, which brings Chat.
  */
 export const canChat = (s: Pick<InstallState, 'done' | 'platform'> = { done: runningAsApp(), platform: platform() }): boolean => s.done || s.platform === 'other'
 

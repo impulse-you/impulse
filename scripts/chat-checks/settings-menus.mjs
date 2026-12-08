@@ -81,13 +81,16 @@ for (const [name, engine, device, plat] of DEVICES) {
   // The Action Button was removed (owner, 2026-12-08): no row offers it on any device.
   const actionButton = await p.getByRole('link', { name: 'Set up the Action Button' }).count()
   say(`${name}, no row offers the Action Button`, actionButton === 0)
-  // Add to Home Screen: on a phone's browser, always the last thing in Settings; never on a computer (owner, 2026-12-08).
-  const install = await p.evaluate(() => {
-    const blocks = [...document.querySelectorAll('main > *, main > div > *')].filter((e) => e.matches('section, nav'))
-    const at = blocks.findIndex((e) => /Add to Home Screen/.test(e.textContent ?? ''))
-    return { at, count: blocks.length }
-  })
-  say(`${name}, Add to Home Screen is ${phone ? 'the last thing in Settings' : 'not offered'}`, phone ? install.at >= 0 && install.at === install.count - 1 : install.at === -1, install)
+  // Add to Home Screen: in General settings on a phone's browser, never on Settings itself, never on a computer (owner,
+  // 2026-12-08).
+  const onSettings = await p.getByText('Add to Home Screen').count()
+  const general = await p.context().newPage()
+  await general.goto(base + '/settings/general', { waitUntil: 'load' })
+  await general.locator('main h1').waitFor({ timeout: 6000 }).catch(() => {})
+  await general.getByText('Appearance').waitFor({ timeout: 6000 }).catch(() => {})
+  const inGeneral = await general.getByRole('button', { name: 'Install' }).count()
+  await general.close()
+  say(`${name}, Add to Home Screen is ${phone ? 'in General settings' : 'not offered'}, and not on Settings itself`, onSettings === 0 && inGeneral === (phone ? 1 : 0), { onSettings, inGeneral })
 
   if (!phone) {
     // A row is a link with the hand, lit on hover like the app's other clickable rows.
