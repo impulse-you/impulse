@@ -12,7 +12,7 @@ import { saveTokens } from '../src/connect/oauth.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
 import { ensureWatches, tendWatch } from '../src/connect/push.ts'
 import { syncMail } from '../src/connect/mailsync.ts'
-import { observe, observeJob } from '../src/connect/observe.ts'
+import { DISTIL_RULE, observe, observeJob } from '../src/connect/observe.ts'
 import { BODY_CHARS, MOST_BODIES, pacing } from '../src/connect/google.ts'
 import { BulkWait } from '../src/connect/quota.ts'
 import { planDeadlines, type Due } from '../src/connect/deadlines.ts'
@@ -277,6 +277,21 @@ test('the regular look reads a mail in full once: not at the next look, and agai
   m.done()
 })
 
+test('the regular look shows a promotion but plans no deadline for it, and its line says it is not given in full', opts, async () => {
+  const p = await connected()
+  const tz = p.user.timeZone
+  const day = localDate(new Date(Date.now() + 9 * DAY), tz)
+  mail('promo', { from: 'Shop <offers@shop.example>', subject: 'Your 40% discount ends soon', snippet: 'Use it before it ends', labels: ['INBOX', 'CATEGORY_PROMOTIONS'] })
+  mail('real', { ...NOTICE, at: Date.now() - DAY })
+  const m = new ScriptedModel([], [{ ...NOTHING, deadlines: [{ what: 'Use the 40% discount at the shop before it ends.', by: day, mail: 2, about_them: true }, { what: 'Verify your contact details at the registrar or example.you is suspended.', by: day, mail: 1, about_them: true }] }]).install()
+  await observe(p.userId, 'google')
+  // Newest first: the notice is #1 and may be asked for, the promotion is #2 and may not.
+  assert.match(sent(m, 0), /Action required[^\n]* \| #1\n/)
+  assert.match(sent(m, 0), /Your 40% discount ends soon[^\n]* \| #2 \(not given in full\)\n/)
+  assert.deepEqual((await planned(p.userId)).map((s) => s.key).sort(), [`due-support-registrar-example-${day}`, `due-support-registrar-example-${day}-last`])
+  m.done()
+})
+
 test('the bulk budget is asked for the mails that may be read in full, by the daily look and the daily turn', opts, async () => {
   const p = await connected()
   await ensureWatches(p.userId)
@@ -364,6 +379,10 @@ test('a deadline is planned only when it is theirs, still ahead, names its mail 
     due('2026-12-10', { what: 'https://raa.registrar.example/verify' }),
   ]
   for (const d of refused) assert.equal(await planDeadlines(u, [d], SHOWN, now), 0, JSON.stringify(d))
+  // A promotion is never a deadline, whatever the reading made of "offer ends on the 12th": the regular look shows
+  // promotions too, and these reminders go at every pace.
+  const promo: Shown[] = [{ ...SHOWN[0]!, promo: true }]
+  assert.equal(await planDeadlines(u, [due('2026-12-12', { what: 'Use the 40% discount at the shop before it ends.' })], promo, now), 0)
   assert.equal(await planDeadlines(u, undefined, SHOWN, now), 0)
   assert.equal(await planDeadlines(u, [due('2026-12-10')], [], now), 0, 'no numbered mails, so none can be named')
   assert.deepEqual(await planned(u.id), [])
@@ -567,6 +586,12 @@ test('a mail whose date cannot be read is still read in full and planned for', o
 // ---- The rule ----------------------------------------------------------------------------------------------------
 
 test('mail is raised for a notice that something of theirs is lost by a date, automated or not, and once more when it is due', () => {
+  // What the reading is told: a mail it asks for is still written about from its line, since it is not always given,
+  // only a line that may be given is asked for, and an offer that ends is not a deadline.
+  assert.match(DISTIL_RULE, /Still write what its line tells: it is given to you in full only when it can be/)
+  assert.match(DISTIL_RULE, /Never list a line marked \(not given in full\), a newsletter, a promotion or a mail that carries a code/)
+  assert.doesNotMatch(DISTIL_RULE, /write nothing else about a mail you list|or an offer gone/)
+  assert.match(DISTIL_RULE, /a penalty or a late fee, a place lost\)\. Never for a promotion or an offer that ends/)
   assert.match(MAIL_WORTH_RAISING, /or a notice, automated or not, says something of theirs \(a domain, an account, a service, a subscription, a policy, a document\) will be suspended, cancelled, closed, charged a penalty or lost unless they act by a date/)
   assert.match(MAIL_WORTH_RAISING, /Never raise other automated mail on your own: security alerts, sign-in codes, password resets/)
   assert.match(MAIL_WORTH_RAISING, /that they did not take up, unless it has a deadline that is now today or tomorrow\.$/)

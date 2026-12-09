@@ -56,7 +56,8 @@ const long = (d: Date, timeZone: string, weekday = false) => new Intl.DateTimeFo
  *
  * Checked here, whatever the model wrote: the day is a real one and not past; the deadline is theirs; it names one of
  * the mails that were read, whose sender's address and the day give its key (so the same notice sent four times plans one
- * pair, whatever words each reading used); and its wording holds no link and nothing memory/sensitive.ts refuses.
+ * pair, whatever words each reading used); that mail is no promotion (the regular look shows those too, and an
+ * offer that ends is not a deadline); and its wording holds no link and nothing memory/sensitive.ts refuses.
  *
  * The two reminders of a deadline are one matter under its key: once planned it is never planned again, whether its
  * reminders are still to come, have gone off or were stopped. Counted and written under the person's planning lock,
@@ -80,7 +81,7 @@ export async function planDeadlines(user: User, found: Due[] | undefined, mail: 
     const host = address?.[1]
     // A link is never kept: the person is sent to the service itself, never to where a mail points.
     const what = String(d.what ?? '').replace(/https?:\/\/\S+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240)
-    if (!next || !eve || d.by < today || d.about_them === false || !from || !address || !host || !what || sensitive(what)) continue
+    if (!next || !eve || d.by < today || d.about_them === false || !from || from.promo || !address || !host || !what || sensitive(what)) continue
     // By the whole address, not its host: two people at one mail host (a landlord and a school, both at a free
     // mail service) are two matters, and the second must not be taken for a repeat of the first.
     const key = `due-${address[0].replace(/[^a-z0-9]+/g, '-')}-${d.by}`
