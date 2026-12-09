@@ -20,6 +20,13 @@ import { tx } from '../db/pool.ts'
 import { plan, planLock, type Plan } from '../schedule/plan.ts'
 import type { Shown } from './observe.ts'
 
+/**
+ * A link as a mail writes one: with its scheme, from "www.", or a host with a path after it. None is ever kept or
+ * passed on (one in a notice is often a key that acts for the person, and the classic lure): the person is sent to
+ * the service itself. A bare name with no path (example.you) is the thing the notice is about, and stays.
+ */
+export const LINK = /https?:\/\/\S+|\bwww\.\S+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\/\S+/gi
+
 /** A deadline as the model's reading of mail gives it (observe.ts distil). `mail` is the number of the mail that says so. */
 export interface Due { what: string; by: string; mail: number; about_them?: boolean }
 
@@ -80,7 +87,7 @@ export async function planDeadlines(user: User, found: Due[] | undefined, mail: 
     const address = /^[^\s<>"]+@([a-z0-9-]+(?:\.[a-z0-9-]+)+)$/i.exec((/<([^<>]*)>\s*$/.exec(from?.from ?? '')?.[1] ?? from?.from ?? '').trim().toLowerCase())
     const host = address?.[1]
     // A link is never kept: the person is sent to the service itself, never to where a mail points.
-    const what = String(d.what ?? '').replace(/https?:\/\/\S+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240)
+    const what = String(d.what ?? '').replace(LINK, ' ').replace(/\s+/g, ' ').trim().slice(0, 240)
     if (!next || !eve || d.by < today || d.about_them === false || !from || from.promo || !address || !host || !what || sensitive(what)) continue
     // By the whole address, not its host: two people at one mail host (a landlord and a school, both at a free
     // mail service) are two matters, and the second must not be taken for a repeat of the first.

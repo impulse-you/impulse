@@ -413,12 +413,20 @@ test('a deadline is planned only when it is theirs, still ahead, names its mail 
     due('2026-02-31'),
     due('2026-12-10', { what: '  ' }),
     due('2026-12-10', { what: 'https://raa.registrar.example/verify' }),
+    due('2026-12-10', { what: 'www.registrar-verify.example/confirm?key=abc' }),
+    due('2026-12-10', { what: 'registrar-verify.example/confirm?key=abc' }),
   ]
   for (const d of refused) assert.equal(await planDeadlines(u, [d], SHOWN, now), 0, JSON.stringify(d))
   // A promotion is never a deadline, whatever the reading made of "offer ends on the 12th": the regular look shows
   // promotions too, and these reminders go at every pace.
   const promo: Shown[] = [{ ...SHOWN[0]!, promo: true }]
   assert.equal(await planDeadlines(u, [due('2026-12-12', { what: 'Use the 40% discount at the shop before it ends.' })], promo, now), 0)
+  // A link written without its scheme is left out as any link is, and what names the thing itself stays.
+  assert.equal(await planDeadlines(u, [due('2026-12-10', { what: 'Verify at www.registrar-verify.example/confirm?key=abc or at registrar-verify.example/confirm?key=abc, or example.you is suspended by 12/10/2026.' })], SHOWN, now), 1)
+  const [kept] = await planned(u.id)
+  assert.equal(kept!.title, 'Verify at or at or example.you is suspended by 12/10/2026.')
+  assert.doesNotMatch(kept!.instructions, /registrar-verify|confirm\?key/)
+  await q(`DELETE FROM schedules WHERE user_id = $1`, [u.id])
   assert.equal(await planDeadlines(u, undefined, SHOWN, now), 0)
   assert.equal(await planDeadlines(u, [due('2026-12-10')], [], now), 0, 'no numbered mails, so none can be named')
   assert.deepEqual(await planned(u.id), [])

@@ -18,7 +18,7 @@ import { drain } from '../passes.ts'
 import { connectors } from '../db/schema.ts'
 import { BODY_CHARS, BODY_UNITS, GoogleError, inFlight, MOST_BODIES, readMail, searchMail, type MailHead } from './google.ts'
 import { hideBankCodes } from './codes.ts'
-import { planDeadlines, type Due } from './deadlines.ts'
+import { LINK, planDeadlines, type Due } from './deadlines.ts'
 import { mailBodiesRead } from '../metrics.ts'
 import { upcomingEvents } from './calsync.ts'
 import { keepReadMail, leftOut, mayBeReadInFull } from './mailsync.ts'
@@ -141,7 +141,7 @@ async function inFull(userId: string, wanted: Array<{ n: number; m: Shown }>): P
   const texts = await inFlight(wanted, MOST_BODIES, async ({ n, m }) => {
     try {
       const { text } = await (m.account ? currentAccount.run(m.account, () => readMail(userId, m.id)) : readMail(userId, m.id))
-      const shown = hideBankCodes(text, m.subject).replace(/https?:\/\/\S+/g, '[link]').trim().slice(0, BODY_CHARS)
+      const shown = hideBankCodes(text, m.subject).replace(LINK, '[link]').trim().slice(0, BODY_CHARS)
       return shown ? `#${n} | sent ${m.at.toISOString()} | ${m.from} | ${m.subject}\n${shown}` : undefined
     } catch (e) {
       // Gone since it came, or refused for good: passed over, and the read goes on with what the preview gave. The
