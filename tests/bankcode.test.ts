@@ -238,6 +238,15 @@ test('a bank’s payment code is never read from the inbox; a sign-in code still
   // An ordinary order mail keeps its numbers: only a code for paying is hidden.
   const order = 'Your order #48291 of ₹1,250 is confirmed. Paid with card ending 4242. Delivery code 4821, valid till 6 pm.'
   assert.equal(hideBankCodes(order), order)
+  // A bank that calls it a one-time password, before the number or after it, is hidden the same.
+  // And with the amount or the shop between the word and the number, as banks often write it.
+  for (const said of ['Your one-time password is 482911 for the payment of USD 40.00.', 'Payment of USD 40.00 at QUICKMART. 482911 is your one-time password.', 'Your one time password for the purchase of EUR 12 is 482911', 'Your OTP for a transaction of USD 40.00 at QUICKMART on card ending 4242 is 482911.']) {
+    assert.doesNotMatch(hideBankCodes(said), /482911/, said)
+    assert.match(hideBankCodes(said), /(USD 40\.00|EUR 12)/, 'the amount stays readable')
+  }
+  // A mail about a password that is not a one-time code keeps its numbers.
+  const reset = 'Your password was changed. Payment of USD 40.00 for order 48291177 is confirmed.'
+  assert.equal(hideBankCodes(reset), reset)
 })
 
 test('a finish the page shows done settles the payment, so the shop can be paid again later', opts, async () => {
