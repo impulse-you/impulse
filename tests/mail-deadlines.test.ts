@@ -552,8 +552,15 @@ test('"Delete imported data" removes the reminders planned from mail, and leaves
   assert.equal(await planDeadlines(p.user, [due(localDate(new Date(Date.now() + 9 * DAY), tz))], SHOWN), 1)
   await schedules.add({ userId: p.userId, kind: 'reminder', title: 'Call the dentist', cron: null, nextRunAt: new Date(Date.now() + DAY), instructions: 'Remind them to call the dentist.' })
   assert.equal((await planned(p.userId)).length, 3)
+  // Both have gone off and wait to be said: the wording from the mail is in the event too, and goes with the rest,
+  // so a reminder that fired a moment before the delete is not said after it.
+  await q(`UPDATE schedules SET next_run_at = now() - interval '1 minute' WHERE user_id = $1 AND (kind = 'reminder' OR payload->>'key' NOT LIKE '%-last')`, [p.userId])
+  assert.equal(await fireDue((await q<{ id: string }>(`SELECT id FROM schedules WHERE user_id = $1`, [p.userId])).map((r) => r.id)), 2)
+  const waiting = () => q<{ title: string }>(`SELECT payload->>'title' AS title FROM events WHERE user_id = $1 AND kind = 'timer'`, [p.userId])
+  assert.equal((await waiting()).length, 2)
   await deleteImportedData(p.userId)
   assert.deepEqual((await planned(p.userId)).map((s) => s.title), ['Call the dentist'])
+  assert.deepEqual((await waiting()).map((e) => e.title), ['Call the dentist'])
 })
 
 test('each reminder fires at its time as Impulse speaking first, with what to say', opts, async () => {
