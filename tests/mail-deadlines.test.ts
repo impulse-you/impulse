@@ -1,11 +1,12 @@
 // A notice that something of theirs will be suspended by a date (a registrar's "verify your contact details") once
 // went unraised: the date was only in the mail's text, and only its preview was read. So the model may ask for a few
-// mails in full, each read once and kept nowhere. Google and the model are stand-ins.
+// mails in full, each read once and kept nowhere, and a deadline it finds is planned in code as two reminders: one
+// when it is noticed and a last call the day before. Google and the model are stand-ins.
 import { hasDb, jsonResponse, on, opts, person, reset, stray, wipe } from './helpers/acct-standins.ts'
 import { after, afterEach, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
-import { users, type Job } from '../src/db/repo.ts'
+import { schedules, users, type Job } from '../src/db/repo.ts'
 import { config } from '../src/config.ts'
 import { saveTokens } from '../src/connect/oauth.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
@@ -14,6 +15,12 @@ import { syncMail } from '../src/connect/mailsync.ts'
 import { observe, observeJob } from '../src/connect/observe.ts'
 import { BODY_CHARS, MOST_BODIES, pacing } from '../src/connect/google.ts'
 import { BulkWait } from '../src/connect/quota.ts'
+import { planDeadlines, type Due } from '../src/connect/deadlines.ts'
+import type { Shown } from '../src/connect/observe.ts'
+import { localDate } from '../src/orders/ledger.ts'
+import { localHour } from '../src/agent/policy.ts'
+import { localToDate } from '../src/agent/tools.ts'
+import { deleteImportedData } from '../src/web/account.ts'
 
 type Json = Record<string, any>
 const DAY = 24 * 3600_000
@@ -241,4 +248,136 @@ test('the bulk budget is asked for the mails that may be read in full, by the da
   process.env.IMPULSE_GOOGLE_GMAIL_UNITS_PER_MINUTE = '1300'
   await assert.rejects(tendWatch(p.connector, 'gmail', { daily: true }), BulkWait)
   process.env.IMPULSE_LIMITS = '0'
+})
+
+// ---- Deadlines ---------------------------------------------------------------------------------------------------
+
+interface Planned { title: string; kind: string; at: Date; key: string; from: string | null; deadline: string | null; instructions: string }
+const planned = (userId: string) => q<Planned>(`SELECT title, kind, next_run_at AS at, payload->>'key' AS key, payload->>'from' AS "from", payload->>'deadline' AS deadline, payload->>'instructions' AS instructions
+  FROM schedules WHERE user_id = $1 ORDER BY next_run_at, title`, [userId])
+/** The mails of a read, as the reading is given them: one from the registrar, one from a bank. */
+const SHOWN: Shown[] = [
+  { id: 'a', at: new Date(NOTICE.at), from: NOTICE.from, subject: NOTICE.subject, readable: true },
+  { id: 'b', at: new Date(NOTICE.at), from: '"Bank" <alerts@mail.bank.example>', subject: 'Your statement', readable: true },
+]
+const due = (by: string, o: Partial<Due> = {}): Due => ({ what: 'Verify your contact details at the registrar or example.you is suspended.', by, mail: 1, about_them: true, ...o })
+
+test('a deadline found only in the text of a notice is planned as two reminders, and its repeats plan nothing more', opts, async () => {
+  const p = await connected()
+  const tz = p.user.timeZone
+  const day = (n: number) => localDate(new Date(Date.now() + n * DAY), tz)
+  await ensureWatches(p.userId)
+  mail('notice', NOTICE)
+  const found = { what: 'Verify your contact details at the registrar or example.you is suspended. https://raa.registrar.example/ConfirmProfile.aspx?VerificationKey=00000000-made-up', by: day(15), mail: 1, about_them: true }
+  let m = new ScriptedModel([], [{ ...NOTHING, read: [1] }, { ...NOTHING, observations: [{ text: `The registrar suspends example.you on ${day(15)} unless the contact details are verified`, about_them: true }], deadlines: [found] }]).install()
+  const before = Date.now()
+  await syncMail(p.connector)
+  assert.match(rule(m, 0), /deadlines: what they themselves must do by a date, when missing it costs them/)
+  assert.match(rule(m, 0), /A mail in deadlines gets a reminder of its own, so it is never the highlight/)
+  m.done()
+  const [first, last, ...rest] = await planned(p.userId)
+  assert.deepEqual(rest, [])
+  assert.deepEqual([first!.key, last!.key], [`due-registrar-example-${day(15)}`, `due-registrar-example-${day(15)}-last`])
+  // Planned as Impulse's own (so they are said as its own, and held to what suits a locked screen), marked as from mail.
+  assert.deepEqual([first!.kind, last!.kind, first!.from, last!.from, first!.deadline, last!.deadline], ['anticipate', 'anticipate', 'mail', 'mail', day(15), day(15)])
+  // The notice at the next moment in their day, the last call on the morning of the day before.
+  assert.ok(first!.at.getTime() >= before - 1000 && first!.at.getTime() <= before + DAY)
+  const h = localHour(first!.at, tz)
+  assert.ok(h >= 8 && h < 21, `in their day (${h}h)`)
+  assert.equal(last!.at.getTime(), localToDate(`${day(14)} 08:30`, tz).getTime())
+  assert.equal(first!.title, 'Verify your contact details at the registrar or example.you is suspended.')
+  assert.equal(last!.title, 'Last call. Verify your contact details at the registrar or example.you is suspended.')
+  for (const s of [first!, last!]) {
+    assert.doesNotMatch(s.instructions, /https?:|VerificationKey/, 'never a link from the mail')
+    assert.match(s.instructions, /A mail from registrar\.example/)
+    assert.match(s.instructions, /never (pass on )?a link from the mail/)
+    assert.match(s.instructions, /if it is already sorted they can just say so and you will drop it/)
+    assert.match(s.instructions, /say nothing/)
+  }
+  assert.match(last!.instructions, /^Last call\./)
+  assert.match(last!.instructions, /which is tomorrow/)
+  assert.match(last!.instructions, /look for a later mail from registrar\.example that says it is done \(gmail_search\)/)
+  // The registrar sends the same notice again: the same sender and day, so nothing more is planned.
+  mail('again', { ...NOTICE, at: NOTICE.at + 3 * DAY })
+  m = new ScriptedModel([], [{ ...NOTHING, deadlines: [{ ...found, what: 'Confirm the contact details for example.you with the registrar.' }] }]).install()
+  await syncMail(p.connector)
+  assert.equal((await planned(p.userId)).length, 2)
+  m.done()
+})
+
+test('a deadline is planned only when it is theirs, still ahead, names its mail and is fit to keep', opts, async () => {
+  const u = (await person({ timeZone: 'Asia/Kolkata' })).u
+  const now = localToDate('2026-12-01 14:00', u.timeZone)
+  const refused: Due[] = [
+    due('2026-11-30'),
+    due('2026-12-10', { about_them: false }),
+    due('2026-12-10', { mail: 9 }),
+    due('2026-12-10', { mail: 0 }),
+    due('2026-12-10', { mail: 1.5 }),
+    due('2026-12-10', { what: 'Pay the bill on card 4111 1111 1111 1111 before it is cancelled.' }),
+    due('12/10/2026'),
+    due('2026-02-31'),
+    due('2026-12-10', { what: '  ' }),
+    due('2026-12-10', { what: 'https://raa.registrar.example/verify' }),
+  ]
+  for (const d of refused) assert.equal(await planDeadlines(u, [d], SHOWN, now), 0, JSON.stringify(d))
+  assert.equal(await planDeadlines(u, undefined, SHOWN, now), 0)
+  assert.equal(await planDeadlines(u, [due('2026-12-10')], [], now), 0, 'no numbered mails, so none can be named')
+  assert.deepEqual(await planned(u.id), [])
+})
+
+test('the notice waits for the morning, and one that is nearly due is said once, at once if it must be', opts, async () => {
+  const u = (await person({ timeZone: 'Asia/Kolkata' })).u
+  const tz = u.timeZone
+  const at = (s: string) => localToDate(s, tz).getTime()
+  const times = async (by: string, now: string) => {
+    await q(`DELETE FROM schedules WHERE user_id = $1`, [u.id])
+    assert.equal(await planDeadlines(u, [due(by)], SHOWN, localToDate(now, tz)), 1)
+    return planned(u.id)
+  }
+  // In their day: now, and the morning before.
+  let s = await times('2026-12-10', '2026-12-01 14:00')
+  assert.deepEqual(s.map((x) => x.at.getTime()), [at('2026-12-01 14:00'), at('2026-12-09 08:30')])
+  assert.match(s[0]!.instructions, /by Thursday,? 10 December 2026\./)
+  assert.match(s[0]!.instructions, /sent 25 November 2026/)
+  // At night: the notice waits for the morning.
+  s = await times('2026-12-10', '2026-12-01 23:30')
+  assert.deepEqual(s.map((x) => x.at.getTime()), [at('2026-12-02 08:30'), at('2026-12-09 08:30')])
+  // Due tomorrow: one message, now, that says so.
+  s = await times('2026-12-02', '2026-12-01 14:00')
+  assert.deepEqual(s.map((x) => [x.at.getTime(), x.key]), [[at('2026-12-01 14:00'), 'due-registrar-example-2026-12-02']])
+  assert.match(s[0]!.instructions, /which is tomorrow/)
+  assert.match(s[0]!.instructions, /This is the only reminder/)
+  // Due today, noticed late at night: it would be over by the morning, so it goes now.
+  s = await times('2026-12-01', '2026-12-01 23:30')
+  assert.deepEqual(s.map((x) => x.at.getTime()), [at('2026-12-01 23:30')])
+  assert.match(s[0]!.instructions, /which is today/)
+  // Due the day after tomorrow, noticed at night: the morning's notice is the last call too.
+  s = await times('2026-12-03', '2026-12-01 23:30')
+  assert.deepEqual(s.map((x) => x.at.getTime()), [at('2026-12-02 08:30')])
+  assert.match(s[0]!.instructions, /which is tomorrow/)
+})
+
+test('one pair for a sender and a day, at most five deadlines a read, and at every pace', opts, async () => {
+  const u = (await person({ timeZone: 'Asia/Kolkata' })).u
+  const now = localToDate('2026-12-01 14:00', u.timeZone)
+  // Two notices of one sender for one day are one matter; another day, or another sender, is another.
+  assert.equal(await planDeadlines(u, [due('2026-12-10'), due('2026-12-10', { what: 'Confirm your details with the registrar.' }), due('2026-12-12'), due('2026-12-10', { mail: 2, what: 'Pay the bank its fee or the account is closed.' })], SHOWN, now), 3)
+  assert.deepEqual((await planned(u.id)).map((s) => s.key).sort(), ['due-mail-bank-example-2026-12-10', 'due-mail-bank-example-2026-12-10-last', 'due-registrar-example-2026-12-10', 'due-registrar-example-2026-12-10-last', 'due-registrar-example-2026-12-12', 'due-registrar-example-2026-12-12-last'])
+  await q(`DELETE FROM schedules WHERE user_id = $1`, [u.id])
+  assert.equal(await planDeadlines(u, [13, 14, 15, 16, 17, 18, 19].map((d) => due(`2026-12-${d}`)), SHOWN, now), 5)
+  // Someone who asked for only what is urgent still hears of a deadline.
+  await q(`DELETE FROM schedules WHERE user_id = $1`, [u.id])
+  await users.setPrefs(u.id, { pace: 'urgent' })
+  assert.equal(await planDeadlines((await users.byId(u.id))!, [due('2026-12-10')], SHOWN, now), 1)
+})
+
+test('"Delete imported data" removes the reminders planned from mail, and leaves the ones they asked for', opts, async () => {
+  const p = await connected()
+  const tz = p.user.timeZone
+  assert.equal(await planDeadlines(p.user, [due(localDate(new Date(Date.now() + 9 * DAY), tz))], SHOWN), 1)
+  await schedules.add({ userId: p.userId, kind: 'reminder', title: 'Call the dentist', cron: null, nextRunAt: new Date(Date.now() + DAY), instructions: 'Remind them to call the dentist.' })
+  assert.equal((await planned(p.userId)).length, 3)
+  await deleteImportedData(p.userId)
+  assert.deepEqual((await planned(p.userId)).map((s) => s.title), ['Call the dentist'])
 })
