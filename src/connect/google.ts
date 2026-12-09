@@ -128,6 +128,15 @@ const MOST_MAIL = 60
  * Up to `max` messages matching `query` (at most MOST_MAIL), newest first, in one page. Only headers and snippets
  * are fetched. The look at connect and the regular look ask for 60, a person's own search for up to 25.
  */
+/**
+ * The most mails one read of an account gives the model in full (observe.ts distil), and how much of each: the few
+ * whose preview does not say what is asked of the person, by when. Their text is read then and kept nowhere.
+ */
+export const MOST_BODIES = 5
+export const BODY_CHARS = 2000
+/** What reading those costs in Gmail units (quota.ts: 60 for a full message), for work that asks the bulk budget. */
+export const BODY_UNITS = MOST_BODIES * 60
+
 export async function searchMail(userId: string, query: string, max = 10): Promise<MailHead[]> {
   const n = Math.max(1, Math.min(MOST_MAIL, max))
   const list = await gapi(userId, `${GMAIL}/messages?q=${encodeURIComponent(query)}&maxResults=${n}`)

@@ -3,7 +3,8 @@
 // leaves out Promotions and Social by their labels before anything else, fetches the headers and snippet of the rest,
 // keeps a copy of each (google_mail: date, sender and subject only, any bank code hidden; never the snippet, which
 // only the model reads, here), and has the same model read only that new mail as
-// the six-hourly read did (observe.ts distil), with the same writes. Only then does the cursor move on, so a sync that
+// the six-hourly read did (observe.ts distil), with the same writes. The few mails whose snippet does not say what is
+// asked of the person are given to it in full, when it asks, and their text is kept nowhere. Only then does the cursor move on, so a sync that
 // fails midway is read again from where it was. A cursor Gmail no longer knows (404) falls back to one read of the
 // last 7 days, as before push, and starts again from a fresh one.
 //
@@ -20,7 +21,7 @@ import { json, refuse } from '../server.ts'
 import { aboutPayment, codeIn, hideBankCodes } from './codes.ts'
 import { gapi, GMAIL, GoogleError, header, inFlight } from './google.ts'
 import { currentAccount } from './oauth.ts'
-import { distil } from './observe.ts'
+import { distil, type Shown } from './observe.ts'
 import { verifyPushToken, KeysUnavailable } from './pubsub.ts'
 import { bucketFor, connectorById, MAIL_WAITS_NOW, SYNC_MAIL, type Conn } from './push.ts'
 
@@ -68,7 +69,8 @@ export const copyOf = (m: Json): Copy | undefined =>
 /**
  * Keeps copies of an account's mail, once each: a copy already kept is left as it is. Only the date, the sender and the
  * subject are kept, never the snippet: that is all the copies are for (the export's mail index, what Impulse holds),
- * and it is what the Google verification declared beyond doubt. The snippet is read only in this sync, by the model.
+ * and it is what the Google verification declared beyond doubt. The snippet is read only in this sync, by the model,
+ * and so is the text of the few mails it asks for in full (observe.ts distil, the owner's decision of 2026-12-09).
  */
 export async function keepCopies(c: { id: string; userId: string; account: string }, copies: Copy[]): Promise<void> {
   if (!copies.length) return
@@ -87,6 +89,19 @@ export async function keepCopies(c: { id: string; userId: string; account: strin
 export async function keepReadMail(userId: string, account: string | undefined, heads: Parameters<typeof copyFrom>[0][]): Promise<void> {
   const c = await one<{ id: string; userId: string; account: string }>(`SELECT id, user_id AS "userId", account FROM connectors WHERE user_id = $1 AND provider = 'google' ${account ? 'AND account = $2' : ''} ORDER BY created_at LIMIT 1`, account ? [userId, account.toLowerCase()] : [userId])
   if (c) await keepCopies(c, heads.map(copyFrom).filter((m): m is Copy => !!m))
+}
+
+/**
+ * Which of the mails a read without push found may be given to the model in full (observe.ts distil): one a copy
+ * is kept of (so never a promotion), that carries no code for a payment, and that has no copy yet. A copy is kept once
+ * a mail has been read, so each is read in full at most once however often the same week of mail is looked at.
+ */
+export async function mayBeReadInFull(userId: string, account: string | undefined, heads: Parameters<typeof copyFrom>[0][]): Promise<Set<string>> {
+  const fit = heads.filter((h) => copyFrom(h)?.snippet != null).map((h) => h.id)
+  if (!fit.length) return new Set()
+  const kept = new Set((await q<{ id: string }>(`SELECT m.message_id AS id FROM google_mail m WHERE m.message_id = ANY($2::text[]) AND m.connector_id = (
+    SELECT id FROM connectors WHERE user_id = $1 AND provider = 'google' ${account ? 'AND account = $3' : ''} ORDER BY created_at LIMIT 1)`, account ? [userId, fit, account.toLowerCase()] : [userId, fit])).map((r) => r.id))
+  return new Set(fit.filter((id) => !kept.has(id)))
 }
 
 /** The inbox mail added since `cursor`, oldest first, and where Gmail's history now stands. Throws 404 as Google does. */
@@ -180,8 +195,12 @@ export async function syncMail(connectorId: string): Promise<MailSync | undefine
     if (mail.length) {
       const user = await users.byId(c.userId)
       if (user && user.status !== 'deleted') {
-        const digest = ['Recent email (newest first):', ...mail.map((m) => `- ${m.at.toISOString()} | ${m.sender} | ${m.subject} | ${m.snippet ?? ''}`)].join('\n')
-        const out = await distil(user, 'google', digest)
+        const digest = ['Recent email (newest first):', ...mail.map((m, i) => `- ${m.at.toISOString()} | ${m.sender} | ${m.subject} | ${m.snippet ?? ''} | #${i + 1}`)].join('\n')
+        // Everything here is new since the cursor, so any of it may be read in full, except a mail that carries a
+        // code (it has no snippet). One kept by a sync that failed later has no snippet to go by either way: its text
+        // is still given with any bank code hidden (observe.ts inFull).
+        const shown: Shown[] = mail.map((m) => ({ id: m.messageId, account: c.account || undefined, at: m.at, from: m.sender, subject: m.subject, readable: have.has(m.messageId) || m.snippet !== null }))
+        const out = await distil(user, 'google', digest, shown)
         distilled = true
         // Something worth raising now: the check-in pass looks at them at its next minute rather than hours on,
         // under its own rules (their daytime, a quiet spell, their pace).

@@ -21,7 +21,7 @@ import { drain } from '../passes.ts'
 import { queueOrRun } from '../runnow.ts'
 import { googlePushDropped } from '../metrics.ts'
 import { json, refuse } from '../server.ts'
-import { gapi, GMAIL, GoogleError } from './google.ts'
+import { BODY_UNITS, gapi, GMAIL, GoogleError } from './google.ts'
 import { ConnectorBroken, currentAccount } from './oauth.ts'
 import { bulkPaused, bulkTurn } from './quota.ts'
 import { syncCalendar } from './calsync.ts'
@@ -177,7 +177,7 @@ export async function tendWatch(connectorId: string, kind: Kind, o: { daily?: bo
     return 'stopped'
   }
   const now = (o.now ?? new Date()).getTime()
-  if (o.daily) await bulkTurn(kind === 'gmail' ? 'gmail' : 'calendar', kind === 'gmail' ? 110 : 3, [{ userId: c.userId, account: c.account }])
+  if (o.daily) await bulkTurn(kind === 'gmail' ? 'gmail' : 'calendar', kind === 'gmail' ? 110 + BODY_UNITS : 3, [{ userId: c.userId, account: c.account }])
   const w = await one<{ expiresAt: Date | null; channelId: string | null; cursor: string | null }>(`SELECT expires_at AS "expiresAt", channel_id AS "channelId", cursor FROM google_watches WHERE connector_id = $1 AND kind = $2`, [c.id, kind])
   let renewed = false
   if (kind === 'calendar') {
