@@ -59,7 +59,7 @@ after(async () => {
 // ---- Stand-ins --------------------------------------------------------------------------------------------------
 
 /** A mailbox with a history. Each fetch of a message is recorded with the format asked for. */
-const gm = { msgs: new Map<string, Json>(), history: [] as Array<{ id: number; m: Json }>, hid: 100, fetched: [] as Array<{ id: string; format: string }>, failFull: '', goneFull: '' }
+const gm = { msgs: new Map<string, Json>(), history: [] as Array<{ id: number; m: Json }>, hid: 100, fetched: [] as Array<{ id: string; format: string }>, failFull: '', goneFull: '', refusedFull: '' }
 let clock = Date.UTC(2026, 10, 25, 14, 0, 0)
 function mail(id: string, o: { from?: string; subject?: string; snippet?: string; labels?: string[]; at?: number; body?: string } = {}) {
   gm.hid++
@@ -75,7 +75,7 @@ function mail(id: string, o: { from?: string; subject?: string; snippet?: string
 const full = () => gm.fetched.filter((f) => f.format === 'full').map((f) => f.id)
 
 function googleStandIns() {
-  gm.msgs.clear(); gm.history.length = 0; gm.hid = 100; gm.fetched.length = 0; gm.failFull = ''; gm.goneFull = ''
+  gm.msgs.clear(); gm.history.length = 0; gm.hid = 100; gm.fetched.length = 0; gm.failFull = ''; gm.goneFull = ''; gm.refusedFull = ''
   on(`${CAL}/calendars/primary/events?`, () => jsonResponse({ items: [] }))
   on(`${GMAIL}/history?`, (req) => {
     const start = Number(new URL(req.url).searchParams.get('startHistoryId'))
@@ -88,6 +88,7 @@ function googleStandIns() {
     const format = u.searchParams.get('format') ?? 'full'
     gm.fetched.push({ id, format })
     if (format === 'full' && gm.failFull === id) return jsonResponse({ error: { message: 'Backend Error' } }, 500)
+    if (format === 'full' && gm.refusedFull === id) return jsonResponse({ error: { message: 'Insufficient Permission' } }, 403)
     const m = format === 'full' && gm.goneFull === id ? undefined : gm.msgs.get(id)
     if (!m) return jsonResponse({ error: { message: 'Not Found' } }, 404)
     // As Gmail does: the text comes only with the full message.
@@ -196,6 +197,31 @@ test('a mail deleted before it could be read in full is passed over, with no sec
   assert.deepEqual(full(), ['gone'])
   assert.equal((await q(`SELECT 1 FROM memory_notes WHERE user_id = $1`, [p.userId])).length, 1, 'the first reading is still kept')
   m.done()
+})
+
+test('a mail Google refuses to give in full is passed over, so the sync still ends and moves on', opts, async () => {
+  const p = await connected()
+  await ensureWatches(p.userId)
+  mail('odd', { subject: 'Final notice' })
+  mail('fine', { subject: 'Another notice', body: 'Renew by 12 December or the plan ends.' })
+  gm.refusedFull = 'odd'
+  const m = new ScriptedModel([], [{ ...NOTHING, observations: [{ text: 'A final notice came on 25 Nov', about_them: true }], read: [1, 2] }, NOTHING]).install()
+  const r = await syncMail(p.connector)
+  assert.equal(r?.distilled, true)
+  // The one it could read is still read, and what the preview gave is kept.
+  assert.deepEqual(full().sort(), ['fine', 'odd'])
+  assert.match(sent(m, 1), /Renew by 12 December/)
+  assert.equal((await q(`SELECT 1 FROM memory_notes WHERE user_id = $1`, [p.userId])).length, 1)
+  // The cursor moved on: a refusal that will never change must not hold every later mail back.
+  assert.equal((await q<{ cursor: string }>(`SELECT cursor FROM google_watches WHERE connector_id = $1 AND kind = 'gmail'`, [p.connector]))[0]!.cursor, String(gm.hid))
+  m.done()
+  // A failure that may pass (Google's own error) still fails the sync, so the mail is read at the retry.
+  mail('later', { subject: 'Third notice' })
+  gm.failFull = 'later'
+  const again = new ScriptedModel([], [{ ...NOTHING, read: [1] }]).install()
+  await assert.rejects(syncMail(p.connector), /Backend Error/)
+  assert.notEqual((await q<{ cursor: string }>(`SELECT cursor FROM google_watches WHERE connector_id = $1 AND kind = 'gmail'`, [p.connector]))[0]!.cursor, String(gm.hid))
+  again.done()
 })
 
 test('a reading that asks for nothing, or one from before this was asked, makes one model call', opts, async () => {

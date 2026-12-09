@@ -23,7 +23,7 @@ import { mailBodiesRead } from '../metrics.ts'
 import { upcomingEvents } from './calsync.ts'
 import { keepReadMail, mayBeReadInFull } from './mailsync.ts'
 import { accountsOf, currentAccount } from './oauth.ts'
-import { bulkTurn } from './quota.ts'
+import { bulkTurn, slowDown } from './quota.ts'
 import { ensureWatches } from './push.ts'
 import { fromMail, ledgerFor, localDate, overdueRefunds, refundReason, SEEN_ASK, SEEN_SCHEMA, type Seen } from '../orders/ledger.ts'
 import { mayRaise, prefsOf } from '../agent/pace.ts'
@@ -130,7 +130,8 @@ function asked(read: unknown, mail: Shown[]): Array<{ n: number; m: Shown }> {
 /**
  * Those mails as the model is given them: each under its number, when it was sent, its sender and subject, then the
  * start of its text. A link is left out (one in a notice is often a key that acts for the person, and none is ever
- * passed on), and a bank's code is hidden as everywhere (codes.ts). One deleted since it came is passed over.
+ * passed on), and a bank's code is hidden as everywhere (codes.ts). One deleted since it came is passed over, and so
+ * is one Google will not give.
  */
 async function inFull(userId: string, wanted: Array<{ n: number; m: Shown }>): Promise<string[]> {
   const texts = await inFlight(wanted, MOST_BODIES, async ({ n, m }) => {
@@ -139,7 +140,14 @@ async function inFull(userId: string, wanted: Array<{ n: number; m: Shown }>): P
       const shown = hideBankCodes(text, m.subject).replace(/https?:\/\/\S+/g, '[link]').trim().slice(0, BODY_CHARS)
       return shown ? `#${n} | sent ${m.at.toISOString()} | ${m.from} | ${m.subject}\n${shown}` : undefined
     } catch (e) {
-      if (e instanceof GoogleError && e.status === 404) return undefined
+      // Gone since it came, or refused for good: passed over, and the read goes on with what the preview gave. The
+      // sync's cursor moves only when the read ends, so failing here for a refusal that will never change would
+      // hold back every later mail of theirs. What may pass (a slow-down, Google's own error, the network) still
+      // fails the read, and the mail is read in full at the retry.
+      if (e instanceof GoogleError && [400, 403, 404, 410].includes(e.status) && !slowDown(e.status, e.message)) {
+        if (e.status !== 404) console.log(`[observe] a mail could not be read in full (${e.status})`)
+        return undefined
+      }
       throw e
     }
   })
