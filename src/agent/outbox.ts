@@ -167,8 +167,11 @@ export async function failedLater(kind: ChannelKind, providerId: string, code: s
   const meta = (row?.meta ?? {}) as { origin?: Origin; notice?: string; tried?: string[]; asked?: boolean; attachments?: Attachment[]; audio?: { url: string; mime: string } }
   const o: SendOptions = { origin: meta.origin ?? 'reply', ...(row?.taskId ? { taskId: row.taskId } : {}), ...(meta.notice ? { notice: meta.notice } : {}), ...(meta.asked ? { asked: true } : {}) }
   const user = row?.userId && !row.groupId ? await users.byId(row.userId) : undefined
-  // Before anything else, and even for a message not on record (a sign-in code): the owner needs to know.
-  await alertRefused(user, kind, `${why} (#${code})`, why, o)
+  // The provider's own reason is kept in the log, with what kind of thing it was and never what it said: the
+  // webhook's body is gone once its job is done, so this line is all there is to go by afterwards.
+  console.error(`[outbox] ${kind} reported ${row ? `a ${row.kind === 'voice_note' ? 'voice note' : row.kind}${row.userId ? ` to ${row.userId}` : ''} (${o.origin})` : 'something not on record'} failed after it was taken (#${code}): ${reasonOf(why)}`)
+  // Before anything else, and even for a message not on record (a sign-in code, a reaction): the owner needs to know.
+  await alertRefused(user, kind, `${why} (#${code})`, why, o, reasonOf(why))
   if (!user || user.status === 'deleted') return
   const message: Outbound | undefined = row!.kind === 'text' ? { kind: 'text', text: row!.body ?? '', ...(meta.attachments?.length ? { attachments: meta.attachments } : {}) }
     : row!.kind === 'voice_note' && meta.audio ? { kind: 'voice_note', audio: meta.audio, transcript: row!.body ?? '' } : undefined
@@ -189,19 +192,32 @@ export async function failedLater(kind: ChannelKind, providerId: string, code: s
 /**
  * Tells the people who run Impulse that a channel refused a message: once an hour for each code on each channel,
  * since one account problem (a WhatsApp billing error) refuses every message and is news once, not once per
- * person. It names the channel and code, never what was sent. WhatsApp's test number is the exception: each person
- * it refuses is a separate fix in Meta's dashboard. An alert that could not be sent is not alerted about, or a
+ * person. It names the channel and code, and the provider's reason when it gave one later, never what was sent. A
+ * code that is about one person's chat says so. WhatsApp's test number is the exception: each person it refuses is
+ * a separate fix in Meta's dashboard. An alert that could not be sent is not alerted about, or a
  * broken channel would loop on itself.
  */
-async function alertRefused(user: User | undefined, kind: ChannelKind, why: string, err: unknown, o: SendOptions): Promise<void> {
+async function alertRefused(user: User | undefined, kind: ChannelKind, why: string, err: unknown, o: SendOptions, reason?: string): Promise<void> {
   if (o.notice === 'alert' || tooFast(err)) return
   const code = errorCode(why)
   const { alertOwner } = await import('../safety/alerts.ts')
   const test = !!user && kind === 'whatsapp' && (code === '131030' || /allowed list/i.test(why))
+  const said = reason ? ` (${reason})` : ''
   await alertOwner(test ? `whatsapp-recipient:${user!.id}` : `refused:${kind}:${code}`, test
     ? `Impulse could not reply on WhatsApp to a new person (number ending ${user!.phone.slice(-4)}). Meta's test number only messages numbers registered in Meta's dashboard (WhatsApp, API Setup, "To"). Add them there, or move to a real WhatsApp number.`
-    : `${kind} refused a message with error ${code}. People on ${kind} may not be getting messages until it is fixed, so check that account with the provider.`, windows.HOUR)
+    : ONE_PERSON[kind]?.has(code)
+      ? `${kind} refused a message to one person with error ${code}${said}. That code is about their chat and not the account, and what was refused is sent another way when they have one.`
+      : `${kind} refused a message with error ${code}${said}. People on ${kind} may not be getting messages until it is fixed, so check that account with the provider.`, windows.HOUR)
 }
+
+/**
+ * The codes that are about one person's chat, not the account: WhatsApp's closed 24 hours (131047) and a number it
+ * cannot deliver to (131026). The owner is still told, once an hour for each, but not that everyone may be affected.
+ */
+const ONE_PERSON: Partial<Record<ChannelKind, Set<string>>> = { whatsapp: new Set(['131047', '131026']) }
+
+/** A provider's reason as it is logged and told: its own words, cut short, with any long number (a phone) left out. */
+const reasonOf = (why: string) => why.replace(/\+?\d[\d\s-]{6,}\d/g, '…').slice(0, 240)
 
 type SendOptions = {
   origin: Origin

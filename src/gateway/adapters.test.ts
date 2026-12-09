@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
-import { parseWhatsApp, WhatsAppChannel } from './adapters/whatsapp.ts'
+import { failedStatuses, parseWhatsApp, WhatsAppChannel } from './adapters/whatsapp.ts'
 import { parseTelegram, TelegramChannel } from './adapters/telegram.ts'
 import { parseTwilio } from './adapters/twilio.ts'
 import { parseLinq, LinqChannel } from './adapters/linq.ts'
@@ -165,4 +165,13 @@ test('a reply that itself carries a photo, document or voice note keeps the mess
   assert.equal(reply(lq([{ type: 'media', url: 'https://x/a.jpg', mime_type: 'image/jpeg' }])), 'out9')
   const lqVoice = lq([{ type: 'media', url: 'https://x/a.m4a', mime_type: 'audio/mp4' }])
   assert.deepEqual([lqVoice?.kind, reply(lqVoice)], ['voice_note', 'out9'])
+})
+
+test('a failed status gives its code and Meta\'s reason in full, the title and the details', () => {
+  const body = (errors: unknown[]) => ({ entry: [{ changes: [{ field: 'messages', value: { metadata: { phone_number_id: '111' }, statuses: [{ id: 'wamid.x', status: 'failed', recipient_id: '15550001111', errors }, { id: 'wamid.y', status: 'delivered' }] } }] }] })
+  const details = 'Message failed to send because more than 24 hours have passed since the customer last replied to this number.'
+  assert.deepEqual(failedStatuses(body([{ code: 131047, title: 'Re-engagement message', message: 'Re-engagement message', error_data: { details } }])), [{ providerId: 'wamid.x', code: '131047', why: `Re-engagement message. ${details}`, to: '+15550001111', line: '111' }])
+  // With no details the title stands alone, and with nothing at all it is still a failure with a code.
+  assert.equal(failedStatuses(body([{ code: 131042, title: 'Business eligibility payment issue' }]))[0]!.why, 'Business eligibility payment issue')
+  assert.deepEqual([failedStatuses(body([]))[0]!.code, failedStatuses(body([]))[0]!.why], ['unknown', 'failed'])
 })
