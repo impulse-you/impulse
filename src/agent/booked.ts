@@ -7,15 +7,13 @@
 // remembers to. Everything it plans is an ordinary schedule, so a copy that stops loses nothing, and running it
 // twice for the same booking adds one event and plans each thing once.
 import { createHash } from 'node:crypto'
-import { and, eq, inArray, sql } from 'drizzle-orm'
-import { orm } from '../db/pool.ts'
-import * as t from '../db/schema.ts'
 import { identifying } from '../memory/sensitive.ts'
 import { memory, type User } from '../db/repo.ts'
 import type { Tool } from './claude.ts'
 import { localToDate } from './tools.ts'
 import { localHour } from './policy.ts'
 import { nextMorning } from '../memory/patterns.ts'
+import { plan, type Plan } from '../schedule/plan.ts'
 
 export const BOOKING_KINDS = ['flight', 'train', 'bus', 'hotel', 'restaurant', 'doctor', 'appointment', 'event', 'other'] as const
 export type BookingKind = (typeof BOOKING_KINDS)[number]
@@ -100,14 +98,6 @@ async function addToCalendar(user: User, b: Booking, start: Date, end: Date): Pr
   }
 }
 
-interface Plan {
-  key: string
-  kind: 'anticipate' | 'reminder' | 'watch'
-  title: string
-  at: Date
-  instructions: string
-}
-
 /** What follows a flight: check-in when it opens, when to leave, and its status on the day. */
 function flightPlans(user: User, b: Booking, start: Date, now: Date): { plans: Plan[]; said: string[]; open: boolean } {
   const tz = user.timeZone
@@ -159,15 +149,6 @@ function flightPlans(user: User, b: Booking, start: Date, now: Date): { plans: P
   }
   if (looks.length) said.push(`a look at its status at ${looks.map(fmt).join(' and ')}`)
   return { plans, said, open }
-}
-
-/** Plans each follow-up once: one already planned for this booking (by its key) is left as it is. */
-async function plan(userId: string, plans: Plan[]): Promise<void> {
-  if (!plans.length) return
-  // The person's own schedules, through their index, then by key.
-  const have = new Set((await orm().select({ key: sql<string>`${t.schedules.payload}->>'key'` }).from(t.schedules).where(and(eq(t.schedules.userId, userId), inArray(sql`${t.schedules.payload}->>'key'`, plans.map((p) => p.key))))).map((r) => r.key))
-  const fresh = plans.filter((p) => !have.has(p.key))
-  if (fresh.length) await orm().insert(t.schedules).values(fresh.map((p) => ({ userId, kind: p.kind, title: p.title.slice(0, 120), nextRunAt: p.at, payload: { instructions: p.instructions, key: p.key, deadline: null } })))
 }
 
 /** Puts a confirmed booking in the calendar and plans what follows it. Returns what was done, for the agent. */
