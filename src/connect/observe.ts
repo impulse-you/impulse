@@ -197,7 +197,7 @@ export async function distil(user: User, provider: string, digest: string, mail:
     for (const o of out.observations.slice(0, 20).filter((x) => !seen.has(x.text.toLowerCase()))) await memory.add(userId, 'observation', o.text, provider, o.about_them === false ? 'unconfirmed' : undefined)
     await memory.prune(userId, 'observation', 600)
     await fromMail(userId, out.orders ?? [])
-    await planDeadlines(user, out.deadlines, mail)
+    await planDeadlines(user, out.deadlines, mail, undefined, c)
     return true
   })
   if (!kept) return { observations: [], highlight: '', orders: [], deadlines: [], gone: true }

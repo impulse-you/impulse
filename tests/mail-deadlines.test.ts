@@ -365,14 +365,23 @@ test('the notice waits for the morning, and one that is nearly due is said once,
   assert.match(s[0]!.instructions, /which is tomorrow/)
 })
 
-test('one pair for a sender and a day, at most five deadlines a read, and at every pace', opts, async () => {
+test('one pair for a sender and a day, at most five new deadlines a day for one person, and at every pace', opts, async () => {
   const u = (await person({ timeZone: 'Asia/Kolkata' })).u
   const now = localToDate('2026-12-01 14:00', u.timeZone)
   // Two notices of one sender for one day are one matter; another day, or another sender, is another.
   assert.equal(await planDeadlines(u, [due('2026-12-10'), due('2026-12-10', { what: 'Confirm your details with the registrar.' }), due('2026-12-12'), due('2026-12-10', { mail: 2, what: 'Pay the bank its fee or the account is closed.' })], SHOWN, now), 3)
   assert.deepEqual((await planned(u.id)).map((s) => s.key).sort(), ['due-mail-bank-example-2026-12-10', 'due-mail-bank-example-2026-12-10-last', 'due-registrar-example-2026-12-10', 'due-registrar-example-2026-12-10-last', 'due-registrar-example-2026-12-12', 'due-registrar-example-2026-12-12-last'])
   await q(`DELETE FROM schedules WHERE user_id = $1`, [u.id])
-  assert.equal(await planDeadlines(u, [13, 14, 15, 16, 17, 18, 19].map((d) => due(`2026-12-${d}`)), SHOWN, now), 5)
+  // A mailbox full of "final notices", read at once or one sync after another, is five new deadlines that day and
+  // no more, the soonest first. A repeat of one already planned takes no place.
+  assert.equal(await planDeadlines(u, [19, 18, 17, 16, 15, 14, 13].map((d) => due(`2026-12-${d}`)), SHOWN, now), 5)
+  assert.deepEqual((await planned(u.id)).map((s) => s.key).filter((k) => !k.endsWith('-last')).sort(), [13, 14, 15, 16, 17].map((d) => `due-registrar-example-2026-12-${d}`))
+  assert.equal(await planDeadlines(u, [due('2026-12-20'), due('2026-12-13'), due('2026-12-11', { mail: 2 })], SHOWN, now), 0)
+  assert.equal((await planned(u.id)).length, 10)
+  // The day after there is room again, so one flood never shuts out what comes later.
+  await q(`UPDATE schedules SET created_at = created_at - interval '25 hours' WHERE user_id = $1`, [u.id])
+  assert.equal(await planDeadlines(u, [due('2026-12-20'), due('2026-12-13')], SHOWN, now), 1)
+  assert.equal((await planned(u.id)).length, 12)
   // Someone who asked for only what is urgent still hears of a deadline.
   await q(`DELETE FROM schedules WHERE user_id = $1`, [u.id])
   await users.setPrefs(u.id, { pace: 'urgent' })
