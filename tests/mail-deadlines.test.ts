@@ -234,6 +234,42 @@ test('a mail Google refuses to give in full is passed over, so the sync still en
   retry.done()
 })
 
+test('what the full text tells is kept first, when the two readings together note more than is kept', opts, async () => {
+  const p = await connected()
+  await ensureWatches(p.userId)
+  mail('n', NOTICE)
+  const many = Array.from({ length: 22 }, (_, i) => ({ text: `A thing noted from the previews, number ${i + 1}`, about_them: true }))
+  const m = new ScriptedModel([], [{ ...NOTHING, observations: many, read: [1] }, { ...NOTHING, observations: [{ text: 'The registrar suspends example.you unless contact details are verified by 10 Dec 2026', about_them: true }] }]).install()
+  await syncMail(p.connector)
+  const kept = (await q<{ text: string }>(`SELECT text FROM memory_notes WHERE user_id = $1`, [p.userId])).map((r) => r.text)
+  assert.equal(kept.length, 20)
+  assert.ok(kept.some((t) => /suspends example\.you/.test(t)), 'the one thing only the full text gave is not the one cut')
+  m.done()
+})
+
+test('at the retry of a sync that had kept its copy, a mail with a bank code is given with the code hidden', opts, async () => {
+  const p = await connected()
+  await ensureWatches(p.userId)
+  const code = '482911 is your OTP for the payment of USD 40.00 at QUICKMART.'
+  mail('otp', { from: 'Bank <alerts@bank.example>', subject: 'Approve your payment', snippet: code, body: `${code} Never share it.` })
+  mail('boom', { subject: 'Final notice' })
+  gm.failFull = 'boom'
+  // The first sync keeps both copies and then fails: the code mail's line has no preview and may not be asked for.
+  const first = new ScriptedModel([], [{ ...NOTHING, read: [1, 2] }]).install()
+  await assert.rejects(syncMail(p.connector), /Backend Error/)
+  assert.match(sent(first, 0), /Approve your payment \|  \| #2 \(not given in full\)/)
+  assert.deepEqual(full(), ['boom'])
+  first.done()
+  // At the retry nothing tells its copy from any other, so it may be asked for. The code is hidden all the same.
+  gm.failFull = ''
+  const retry = new ScriptedModel([], [{ ...NOTHING, read: [1, 2] }, NOTHING]).install()
+  await syncMail(p.connector)
+  assert.match(sent(retry, 1), /The text of boom\./)
+  assert.match(sent(retry, 1), /\[a bank code, which only the person gives\] is your OTP/)
+  assert.doesNotMatch(sent(retry, 0) + sent(retry, 1), /482911/)
+  retry.done()
+})
+
 test('a reading that asks for nothing, or one from before this was asked, makes one model call', opts, async () => {
   const p = await connected()
   await ensureWatches(p.userId)

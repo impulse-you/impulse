@@ -190,7 +190,9 @@ export async function distil(user: User, provider: string, digest: string, mail:
   if (texts.length) {
     // What the first reading noted is known to the second, so it adds only what the full text tells.
     const more = await reading([...known, ...out.observations.map((o) => `- ${o.text}`)], ['These mails in full (each under its number, when it was sent, who sent it and its subject; a long one is cut short):', ...texts].join('\n\n'))
-    out.observations = [...out.observations, ...more.observations]
+    // What the full text told comes first: only the first twenty are kept below, and these are the ones a mail was
+    // read in full for, which happens once.
+    out.observations = [...more.observations, ...out.observations]
     out.highlight ||= more.highlight
     out.orders = [...(out.orders ?? []), ...(more.orders ?? [])]
     out.deadlines = [...(out.deadlines ?? []), ...(more.deadlines ?? [])]

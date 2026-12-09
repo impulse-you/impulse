@@ -197,7 +197,7 @@ export async function syncMail(connectorId: string): Promise<MailSync | undefine
       if (user && user.status !== 'deleted') {
         // Everything here is new since the cursor, so any of it may be read in full, except a mail that carries a
         // code (it has no snippet). One kept by a sync that failed later has no snippet to go by either way: its text
-        // is passed over if it carries a bank's code (observe.ts inFull).
+        // is still given with any bank code hidden (observe.ts inFull), which is all its line would have had hidden.
         const shown: Shown[] = mail.map((m) => ({ id: m.messageId, account: c.account || undefined, at: m.at, from: m.sender, subject: m.subject, readable: have.has(m.messageId) || m.snippet !== null }))
         const digest = ['Recent email (newest first):', ...mail.map((m, i) => `- ${m.at.toISOString()} | ${m.sender} | ${m.subject} | ${m.snippet ?? ''} | ${numbered(i + 1, shown[i]!.readable)}`)].join('\n')
         const out = await distil(user, 'google', digest, shown)
