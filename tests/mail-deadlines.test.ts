@@ -21,6 +21,10 @@ import { localDate } from '../src/orders/ledger.ts'
 import { localHour } from '../src/agent/policy.ts'
 import { localToDate } from '../src/agent/tools.ts'
 import { deleteImportedData } from '../src/web/account.ts'
+import { MAIL_WORTH_RAISING } from '../src/agent/policy.ts'
+import { WHEN_I_WRITE_FIRST } from '../src/agent/pace.ts'
+import { INITIATIVE_RULE } from '../src/worker.ts'
+import { ANTICIPATE_RULE } from '../src/memory/patterns.ts'
 
 type Json = Record<string, any>
 const DAY = 24 * 3600_000
@@ -380,4 +384,20 @@ test('"Delete imported data" removes the reminders planned from mail, and leaves
   assert.equal((await planned(p.userId)).length, 3)
   await deleteImportedData(p.userId)
   assert.deepEqual((await planned(p.userId)).map((s) => s.title), ['Call the dentist'])
+})
+
+// ---- The rule ----------------------------------------------------------------------------------------------------
+
+test('mail is raised for a notice that something of theirs is lost by a date, automated or not, and once more when it is due', () => {
+  assert.match(MAIL_WORTH_RAISING, /or a notice, automated or not, says something of theirs \(a domain, an account, a service, a subscription, a policy, a document\) will be suspended, cancelled, closed, charged a penalty or lost unless they act by a date/)
+  assert.match(MAIL_WORTH_RAISING, /Never raise other automated mail on your own: security alerts, sign-in codes, password resets/)
+  assert.match(MAIL_WORTH_RAISING, /that they did not take up, unless it has a deadline that is now today or tomorrow\.$/)
+  // What Impulse tells a person about when it writes first says the same.
+  assert.match(WHEN_I_WRITE_FIRST, /or a bill due soon, or a notice that something of theirs will be suspended, cancelled or lost unless they act by a date\. Only that\./)
+})
+
+test('a deadline with its reminders planned has one owner: the check-in and the planned offers stand down for it', () => {
+  assert.match(INITIATIVE_RULE, /anything that already has its own reminder listed under Schedules \(the reminder raises it at its time\)/)
+  assert.match(ANTICIPATE_RULE, /A planned offer whose key starts with due- is a deadline their mail gave, with its reminders already planned: plan nothing more for it\./)
+  assert.ok(ANTICIPATE_RULE.includes(MAIL_WORTH_RAISING))
 })
