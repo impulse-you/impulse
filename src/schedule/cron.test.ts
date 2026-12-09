@@ -44,8 +44,10 @@ test('a schedule in words: one-offs, routines, places and offers Impulse planned
   assert.equal(s('cron', '30 7 * * 1-5', at).detail, 'Every weekday at 07:30. Next Mon 7 Dec at 07:30.')
   assert.equal(s('place', null, null, { on: 'leave' }).detail, 'Each time you leave, from the locations you share.')
   assert.deepEqual([s('anticipate', null, at).label, s('anticipate', null, at).detail, s('anticipate', null, at).byImpulse], ['Offer', 'Once, Mon 7 Dec at 07:30. Impulse planned this from your habits.', true])
+  // A deadline from their mail is planned by Impulse too, and is said as what it is, not as a guess from habit.
+  assert.deepEqual([s('anticipate', null, at, { from: 'mail' }).label, s('anticipate', null, at, { from: 'mail' }).detail, s('anticipate', null, at, { from: 'mail' }).byImpulse], ['Deadline', 'Once, Mon 7 Dec at 07:30. Impulse planned this from a notice in your mail.', true])
   assert.equal(s('something_new', null, at).label, 'Scheduled')
-  for (const v of [s('reminder', null, at), s('cron', '30 7 * * 1-5', at), s('place', null, null), s('anticipate', null, at)]) assert.doesNotMatch(v.detail.replace(/\d\d:\d\d/g, ''), /[:;—]/, 'no colons (other than in a time), semicolons or em dashes')
+  for (const v of [s('reminder', null, at), s('cron', '30 7 * * 1-5', at), s('place', null, null), s('anticipate', null, at), s('anticipate', null, at, { from: 'mail' })]) assert.doesNotMatch(v.detail.replace(/\d\d:\d\d/g, ''), /[:;—]/, 'no colons (other than in a time), semicolons or em dashes')
 })
 
 /** Every time `expr` fires in `zone` from `from` (exclusive) to `to`, as each firing hands the next search its own moment. */

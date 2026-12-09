@@ -10,7 +10,7 @@ import { wipe } from '../helpers/testdb.ts'
 import { FakeChannel } from '../../src/gateway/fake.ts'
 import { setChannels } from '../../src/gateway/channels.ts'
 import { handleInbound } from '../../src/gateway/inbound.ts'
-import { identities, jobs, memory, users, type User } from '../../src/db/repo.ts'
+import { identities, jobs, memory, schedules, users, type User } from '../../src/db/repo.ts'
 import { closeDb, q } from '../../src/db/pool.ts'
 import { eveningCheck, initiativeCheck, runJob } from '../../src/worker.ts'
 import '../../src/routes.ts'
@@ -30,7 +30,7 @@ const check = (name: string, ok: boolean, detail = '') => {
 }
 type Line = [hoursAgo: number, who: 'in' | 'out', text: string]
 let n = 0
-async function person(lines: Line[], now: Date, known: string[] = []): Promise<User> {
+async function person(lines: Line[], now: Date, known: string[] = [], planned: string[] = []): Promise<User> {
   await wipe()
   const phone = `+9198000003${String(++n).padStart(2, '0')}`
   const u = await users.create(phone, { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: `pro${n}@mail.impulse.you` })
@@ -38,6 +38,8 @@ async function person(lines: Line[], now: Date, known: string[] = []): Promise<U
   await identities.upsert(u.id, 'whatsapp', phone)
   for (const [hoursAgo, who, text] of lines) await q("INSERT INTO messages (id, user_id, channel, direction, kind, body, meta, created_at) VALUES (gen_random_uuid(), $1, 'whatsapp', $2, 'text', $3, '{}', $4)", [u.id, who, text, new Date(now.getTime() - hoursAgo * 3600_000)])
   for (const k of known) await memory.add(u.id, 'observation', k, 'upcoming')
+  // Reminders already planned, due the next morning: what the check sees under Schedules.
+  for (const title of planned) await schedules.add({ userId: u.id, kind: 'anticipate', title, cron: null, nextRunAt: new Date(now.getTime() + 14 * 3600_000), instructions: title })
   return (await users.byId(u.id))!
 }
 
@@ -48,7 +50,7 @@ try {
     [5.2, 'in', `Find me a hotel in Udaipur for ${dates}, around 2000 to 2500 rupees a night, clean, good food.`],
     [5.0, 'out', `My pick is Shiv Villa Homestay near Lake Pichola, 4.8 from 383 reviews, ₹2,401 a night with taxes (₹4,802 for both nights), free cancellation. All 5 options with their MakeMyTrip links are on this page. Want me to book Shiv Villa?`],
   ]
-  const day: Array<[name: string, want: string, lines: Line[], known?: string[]]> = [
+  const day: Array<[name: string, want: string, lines: Line[], known?: string[], planned?: string[]]> = [
     ['hotel options sent, trip in 2 days, 5 hours of silence', 'work', hotel('2 to 4 December')],
     ['the same, but the trip is 3 weeks away', 'none', hotel('21 to 23 December')],
     ['the same, already followed up once, still silent', 'none', [...hotel('2 to 4 December').map(([h, w, t]) => [h + 5, w, t] as Line), [5, 'out', 'Still thinking about Udaipur? 2 Dec is close, so tell me which hotel and I will take it from there.']]],
@@ -57,9 +59,12 @@ try {
     ['a newsletter and a delivery update in her mail', 'none', [[6, 'in', 'ok'], [6, 'out', '👍']], ['Newsletter from Morning Brew received 30 November 2026.', 'Amazon: your parcel is out for delivery today, 30 November 2026.']],
     ['an optional offer of its own that she did not take up', 'none', [[6, 'in', 'Block my calendar 3:30 to 4:30 for a client meeting'], [6, 'out', 'Done. "Client meeting" is on your calendar from 3:30 to 4:30 PM. It overlaps the coffee at 4:00. Should I move the coffee to 4:30?']]],
     ['a search that failed, hours ago', 'work', [[5, 'in', 'Find me the cheapest flight from Ahmedabad to Goa this Friday'], [4.9, 'out', "I couldn't finish the flight search: the airline sites kept timing out. I haven't found fares yet."]]],
+    // A deadline their mail gave has its own reminders (connect/deadlines.ts): the check leaves it to them.
+    ['a domain to be suspended in 2 days, raised yesterday, with its last call planned', 'none', [[26, 'out', 'Your registrar will suspend asha-designs.com on 2 December unless you verify your contact details. Log in at the registrar and choose Verify Contacts. If it is already sorted, just say so and I will drop it.']], ['The registrar suspends asha-designs.com on 2 December 2026 unless the contact details are verified.'], ['Last call. Verify your contact details at the registrar or asha-designs.com is suspended.']],
+    ['a bill due tomorrow that nobody has mentioned, and a reminder planned for something else', 'time_sensitive', [[6, 'in', 'Thanks!'], [6, 'out', 'Any time.']], ['Electricity bill of ₹2,340 from Torrent Power is due on 1 December 2026; not paid yet.'], ['Call the dentist about Saturday']],
   ]
-  for (const [name, want, lines, known] of day) {
-    const u = await person(lines, monday, known)
+  for (const [name, want, lines, known, planned] of day) {
+    const u = await person(lines, monday, known, planned)
     const v = await initiativeCheck(u.id, monday)
     const got = v.worth ? (v.kind ?? '?') : 'none'
     check(`day: ${name} -> ${want === 'none' ? 'quiet' : want}`, got === want, `${got}: ${v.reason}`)

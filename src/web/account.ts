@@ -29,7 +29,8 @@ import { BIRTHDAY } from '../schedule/list.ts'
  * Removes everything Impulse kept from connected accounts and disconnects them: every note with a source (written
  * by the year-long read that was removed, until the cleanup takes them, and those brought over from an Instinct
  * export, import/run.ts), the observations noticed in new mail and
- * the calendar (those from before sources were kept too), the orders read from mail, any birthday reminders the
+ * the calendar (those from before sources were kept too), the orders read from mail, the reminders planned for deadlines
+ * their mail gave, any birthday reminders the
  * read planned, and the accounts themselves, which takes with them the copies of their mail and calendar
  * (google_mail, google_events) and their push watches (google_watches). They can be connected again at any time.
  */
@@ -44,7 +45,11 @@ export async function deleteImportedData(userId: string) {
     // The profile is written partly from what was noticed in their accounts (memory/profile.ts), so it goes too, and
     // is written afresh from what is left.
     await c.query(`DELETE FROM memory_notes WHERE user_id = $1 AND (kind = 'observation' OR kind = 'profile' OR source IS NOT NULL)`, [userId])
-    await c.query(`DELETE FROM schedules WHERE user_id = $1 AND kind = $2`, [userId, BIRTHDAY])
+    // The reminders planned for deadlines their mail gave (connect/deadlines.ts) came from it too. One that has gone
+    // off is also a timer event holding its wording, said or still waiting to be: those go first, so a reminder
+    // that fired a moment before this is not said after it. Through the person's events by kind.
+    await c.query(`DELETE FROM events WHERE user_id = $1 AND kind = 'timer' AND payload->>'scheduleId' IN (SELECT id FROM schedules WHERE user_id = $1 AND (kind = $2 OR payload->>'from' = 'mail'))`, [userId, BIRTHDAY])
+    await c.query(`DELETE FROM schedules WHERE user_id = $1 AND (kind = $2 OR payload->>'from' = 'mail')`, [userId, BIRTHDAY])
     // Orders read from their mail are imported too. Those Impulse placed for them are its own record, and stay.
     await c.query(`DELETE FROM orders WHERE user_id = $1 AND source = 'mail'`, [userId])
     await c.query(`DELETE FROM connectors WHERE user_id = $1`, [userId])

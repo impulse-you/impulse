@@ -16,3 +16,5 @@ export const THREAD_LOCKS = 7301
 // still on the older code may hold it during a deploy.
 // 7303 was a read step replacing its own notes, gone with the read of a year of an account (#304). Not to be used
 // again: a copy still on the older code may hold it during a deploy.
+/** Two numbers, then the person: their planned follow-ups, looked up and written as one (schedule/plan.ts). */
+export const PLAN_LOCKS = 7304

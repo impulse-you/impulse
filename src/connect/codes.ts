@@ -4,8 +4,10 @@
 
 // What a mail about paying says: a transaction, a card, a payment check, or an amount of money.
 const PAYMENT = /\b(transaction|payment|purchase|spent|debited|charged|card ending|debit card|credit card|3-?d ?secure|verified by visa|securecode|safekey|net ?banking)\b|\b(INR|USD|EUR|GBP|AUD|CAD|Rs\.?)\s?\d|[₹$€£]\s?\d/i
-// A code beside the words that name it: "482911 is your OTP", "code: 482911".
-const CODE = /\b(\d{4,8})\b(?=[^\d]{0,80}(code|otp|verif|expire|valid))|(?:code|otp|pin)[^\d]{0,30}(\d{4,8})\b/gi
+// A code beside the words that name it: "482911 is your OTP", "code: 482911", "your one-time password is 482911".
+// "Password" counts only as a one-time one, and only close by when it comes after the number: a mail about a changed
+// password, or a longer text that mentions one, has other numbers near that word.
+const CODE = /\b(\d{4,8})\b(?=[^\d]{0,80}(code|otp|verif|expire|valid)|[^\d]{0,20}one[- ]time password)|(?:code|otp|pin|one[- ]time password)[^\d]{0,30}(\d{4,8})\b/gi
 
 // What a code for paying is called. An order mail has numbers beside "code" or "valid" too (a delivery code, a
 // card's last four), and those stay readable.

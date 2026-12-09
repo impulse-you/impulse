@@ -534,7 +534,7 @@ Say worth=true, with its kind, only for one of these:
 
 Their weekend plans and a note about what tomorrow holds are handled separately, in the evening: do not raise those here.
 
-Say worth=false (kind none) for everything else, and in particular: newsletters, promotions, digests, shipping and delivery alerts; routine updates with nothing for them to do; their unsent drafts or old threads; anything about their money or accounts beyond what they asked you to do; an optional offer of yours they did not take up; small talk; when the last exchange was within the past hour or two and nothing has changed since; when the only candidate is already listed under "Waiting on them for" (that is followed up separately) and has no time on it; or when they asked not to be contacted.
+Say worth=false (kind none) for everything else, and in particular: newsletters, promotions, digests, shipping and delivery alerts; routine updates with nothing for them to do; their unsent drafts or old threads; anything about their money or accounts beyond what they asked you to do; an optional offer of yours they did not take up; small talk; when the last exchange was within the past hour or two and nothing has changed since; when the only candidate is already listed under "Waiting on them for" (that is followed up separately) and has no time on it; anything that already has its own reminder listed under Schedules (the reminder raises it at its time); or when they asked not to be contacted.
 
 In reason, say in one line exactly what to do or raise, most pressing first.`
 
