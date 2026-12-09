@@ -55,7 +55,7 @@ const long = (d: Date, timeZone: string, weekday = false) => new Intl.DateTimeFo
  * Plans the reminders for the deadlines one read of mail found. Returns how many deadlines it planned.
  *
  * Checked here, whatever the model wrote: the day is a real one and not past; the deadline is theirs; it names one of
- * the mails that were read, whose sender and the day give its key (so the same notice sent four times plans one
+ * the mails that were read, whose sender's address and the day give its key (so the same notice sent four times plans one
  * pair, whatever words each reading used); and its wording holds no link and nothing memory/sensitive.ts refuses.
  *
  * The two reminders of a deadline are one matter under its key: once planned it is never planned again, whether its
@@ -74,12 +74,16 @@ export async function planDeadlines(user: User, found: Due[] | undefined, mail: 
     const next = dayFrom(String(d.by), 1)
     const eve = dayFrom(String(d.by), -1)
     const from = Number.isInteger(d.mail) ? mail[d.mail - 1] : undefined
-    // The sender's own address says who it is from. The name beside it is whatever the sender chose to write.
-    const host = /@([a-z0-9.-]+)/i.exec(from?.from ?? '')?.[1]?.toLowerCase().replace(/^\.+|\.+$/g, '')
+    // The address the mail came from says who it is from: the one in angle brackets when there is a name beside it,
+    // since the name is whatever the sender chose to write (another service's address included).
+    const address = /^[^\s<>"]+@([a-z0-9-]+(?:\.[a-z0-9-]+)+)$/i.exec((/<([^<>]*)>\s*$/.exec(from?.from ?? '')?.[1] ?? from?.from ?? '').trim().toLowerCase())
+    const host = address?.[1]
     // A link is never kept: the person is sent to the service itself, never to where a mail points.
     const what = String(d.what ?? '').replace(/https?:\/\/\S+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240)
-    if (!next || !eve || d.by < today || d.about_them === false || !from || !host || !what || sensitive(what)) continue
-    const key = `due-${host.replace(/[^a-z0-9]+/g, '-')}-${d.by}`
+    if (!next || !eve || d.by < today || d.about_them === false || !from || !address || !host || !what || sensitive(what)) continue
+    // By the whole address, not its host: two people at one mail host (a landlord and a school, both at a free
+    // mail service) are two matters, and the second must not be taken for a repeat of the first.
+    const key = `due-${address[0].replace(/[^a-z0-9]+/g, '-')}-${d.by}`
     if (pairs.has(key)) continue
     const plans: Plan[] = []
     pairs.set(key, plans)
@@ -92,7 +96,7 @@ export async function planDeadlines(user: User, found: Due[] | undefined, mail: 
     const firstDay = localDate(first, tz)
     const when = d.by === firstDay ? 'today' : eve === firstDay ? 'tomorrow' : undefined
     const sentence = /[.!?]$/.test(what) ? what : `${what}.`
-    const said = `A mail from ${host}, sent ${long(from.at, tz)}, gives them something to do by ${long(new Date(`${d.by}T12:00:00Z`), 'UTC', true)}`
+    const said = `A mail from ${address[0]}, sent ${long(from.at, tz)}, gives them something to do by ${long(new Date(`${d.by}T12:00:00Z`), 'UTC', true)}`
     const how = 'what to do, where (name the service so they go to its own site or app themselves, and never a link from the mail), and what happens if it is not done'
     const drop = 'say that if it is already sorted they can just say so and you will drop it'
     const quiet = 'the conversation shows it is done, or that they asked you to drop it, say nothing'

@@ -320,7 +320,7 @@ test('a deadline found only in the text of a notice is planned as two reminders,
   m.done()
   const [first, last, ...rest] = await planned(p.userId)
   assert.deepEqual(rest, [])
-  assert.deepEqual([first!.key, last!.key], [`due-registrar-example-${day(15)}`, `due-registrar-example-${day(15)}-last`])
+  assert.deepEqual([first!.key, last!.key], [`due-support-registrar-example-${day(15)}`, `due-support-registrar-example-${day(15)}-last`])
   // Planned as Impulse's own (so they are said as its own, and held to what suits a locked screen), marked as from mail.
   assert.deepEqual([first!.kind, last!.kind, first!.from, last!.from, first!.deadline, last!.deadline], ['anticipate', 'anticipate', 'mail', 'mail', localToDate(`${day(16)} 00:00`, tz).toISOString(), localToDate(`${day(16)} 00:00`, tz).toISOString()])
   // The notice at the next moment in their day, the last call on the morning of the day before.
@@ -332,7 +332,7 @@ test('a deadline found only in the text of a notice is planned as two reminders,
   assert.equal(last!.title, 'Last call. Verify your contact details at the registrar or example.you is suspended.')
   for (const s of [first!, last!]) {
     assert.doesNotMatch(s.instructions, /https?:|VerificationKey/, 'never a link from the mail')
-    assert.match(s.instructions, /A mail from registrar\.example/)
+    assert.match(s.instructions, /A mail from support@registrar\.example/)
     assert.match(s.instructions, /never (pass on )?a link from the mail/)
     assert.match(s.instructions, /if it is already sorted they can just say so and you will drop it/)
     assert.match(s.instructions, /say nothing/)
@@ -388,7 +388,7 @@ test('the notice waits for the morning, and one that is nearly due is said once,
   assert.deepEqual(s.map((x) => x.at.getTime()), [at('2026-12-02 08:30'), at('2026-12-09 08:30')])
   // Due tomorrow: one message, now, that says so.
   s = await times('2026-12-02', '2026-12-01 14:00')
-  assert.deepEqual(s.map((x) => [x.at.getTime(), x.key]), [[at('2026-12-01 14:00'), 'due-registrar-example-2026-12-02']])
+  assert.deepEqual(s.map((x) => [x.at.getTime(), x.key]), [[at('2026-12-01 14:00'), 'due-support-registrar-example-2026-12-02']])
   assert.match(s[0]!.instructions, /which is tomorrow/)
   assert.match(s[0]!.instructions, /This is the only reminder/)
   // Due today, noticed late at night: it would be over by the morning, so it goes now.
@@ -406,12 +406,12 @@ test('one pair for a sender and a day, at most five new deadlines a day for one 
   const now = localToDate('2026-12-01 14:00', u.timeZone)
   // Two notices of one sender for one day are one matter; another day, or another sender, is another.
   assert.equal(await planDeadlines(u, [due('2026-12-10'), due('2026-12-10', { what: 'Confirm your details with the registrar.' }), due('2026-12-12'), due('2026-12-10', { mail: 2, what: 'Pay the bank its fee or the account is closed.' })], SHOWN, now), 3)
-  assert.deepEqual((await planned(u.id)).map((s) => s.key).sort(), ['due-mail-bank-example-2026-12-10', 'due-mail-bank-example-2026-12-10-last', 'due-registrar-example-2026-12-10', 'due-registrar-example-2026-12-10-last', 'due-registrar-example-2026-12-12', 'due-registrar-example-2026-12-12-last'])
+  assert.deepEqual((await planned(u.id)).map((s) => s.key).sort(), ['due-alerts-mail-bank-example-2026-12-10', 'due-alerts-mail-bank-example-2026-12-10-last', 'due-support-registrar-example-2026-12-10', 'due-support-registrar-example-2026-12-10-last', 'due-support-registrar-example-2026-12-12', 'due-support-registrar-example-2026-12-12-last'])
   await q(`DELETE FROM schedules WHERE user_id = $1`, [u.id])
   // A mailbox full of "final notices", read at once or one sync after another, is five new deadlines that day and
   // no more, the soonest first. A repeat of one already planned takes no place.
   assert.equal(await planDeadlines(u, [19, 18, 17, 16, 15, 14, 13].map((d) => due(`2026-12-${d}`)), SHOWN, now), 5)
-  assert.deepEqual((await planned(u.id)).map((s) => s.key).filter((k) => !k.endsWith('-last')).sort(), [13, 14, 15, 16, 17].map((d) => `due-registrar-example-2026-12-${d}`))
+  assert.deepEqual((await planned(u.id)).map((s) => s.key).filter((k) => !k.endsWith('-last')).sort(), [13, 14, 15, 16, 17].map((d) => `due-support-registrar-example-2026-12-${d}`))
   assert.equal(await planDeadlines(u, [due('2026-12-20'), due('2026-12-13'), due('2026-12-11', { mail: 2 })], SHOWN, now), 0)
   assert.equal((await planned(u.id)).length, 10)
   // The day after there is room again, so one flood never shuts out what comes later.
@@ -424,13 +424,35 @@ test('one pair for a sender and a day, at most five new deadlines a day for one 
   assert.equal(await planDeadlines((await users.byId(u.id))!, [due('2026-12-10')], SHOWN, now), 1)
 })
 
+test('the sender is the address the mail came from, whatever name is written beside it, and two people at one mail host are two matters', opts, async () => {
+  const u = (await person({ timeZone: 'Asia/Kolkata' })).u
+  const now = localToDate('2026-12-01 14:00', u.timeZone)
+  const at = new Date(NOTICE.at)
+  // A name beside the address is whatever the sender chose to write, an address of someone else included.
+  const shown: Shown[] = [
+    { id: 'a', at, from: '"PayPal service@paypal.com" <billing@evil-site.example>', subject: 'Final notice', readable: true },
+    { id: 'b', at, from: '"Acme @home" <no-reply@acme.example>', subject: 'Renewal', readable: true },
+    { id: 'c', at, from: 'Asha Rao <asha.landlord@gmail.com>', subject: 'Rent', readable: true },
+    { id: 'd', at, from: 'school.forms@gmail.com', subject: 'Form', readable: true },
+    { id: 'e', at, from: 'Nobody in particular', subject: 'No address', readable: true },
+  ]
+  assert.equal(await planDeadlines(u, [1, 2, 3, 4, 5].map((mail) => due('2026-12-10', { mail, what: `Do what mail ${mail} asks or it is lost.` })), shown, now), 4)
+  const rows = (await planned(u.id)).filter((s) => !s.key.endsWith('-last'))
+  assert.deepEqual(rows.map((s) => s.key).sort(), ['due-asha-landlord-gmail-com-2026-12-10', 'due-billing-evil-site-example-2026-12-10', 'due-no-reply-acme-example-2026-12-10', 'due-school-forms-gmail-com-2026-12-10'])
+  const evil = rows.find((s) => s.key.includes('evil'))!
+  assert.match(evil.instructions, /A mail from billing@evil-site\.example, sent/)
+  assert.doesNotMatch(evil.instructions, /paypal/i)
+  const last = (await planned(u.id)).find((s) => s.key === 'due-billing-evil-site-example-2026-12-10-last')!
+  assert.match(last.instructions, /look for a later mail from evil-site\.example that says it is done/)
+})
+
 test('two reads of the same notice at once plan one pair, and a repeat after a reminder went or was stopped plans nothing', opts, async () => {
   const u = (await person({ timeZone: 'Asia/Kolkata' })).u
   const now = localToDate('2026-12-01 14:00', u.timeZone)
   // The push sync and the regular look can both read a notice in the same moment.
   const both = await Promise.all([1, 2, 3, 4].map(() => planDeadlines(u, [due('2026-12-10')], SHOWN, now)))
   assert.equal(both.reduce((a, b) => a + b, 0), 1, 'one of them planned it')
-  assert.deepEqual((await planned(u.id)).map((s) => s.key), ['due-registrar-example-2026-12-10', 'due-registrar-example-2026-12-10-last'])
+  assert.deepEqual((await planned(u.id)).map((s) => s.key), ['due-support-registrar-example-2026-12-10', 'due-support-registrar-example-2026-12-10-last'])
   // The notice goes off, and they say it is sorted, so the last call is stopped. The registrar's next repeat
   // (it sent four in two weeks) must not bring either back.
   const rows = await q<{ id: string; key: string }>(`SELECT id, payload->>'key' AS key FROM schedules WHERE user_id = $1`, [u.id])
@@ -455,7 +477,7 @@ test('a mail deadline long past is removed when the next one is planned, and onl
   // A week past, the next planning removes them: a day that is past is never planned, so the key has no more use.
   // What they asked for themselves stays, gone off or not, and so does a mail deadline still to come.
   assert.equal(await planDeadlines(u, [due('2026-12-10'), due('2026-12-28')], SHOWN, localToDate('2026-12-18 10:00', tz)), 1)
-  assert.deepEqual((await planned(u.id)).map((s) => s.key ?? s.title).sort(), ['Call the dentist', 'due-registrar-example-2026-12-20', 'due-registrar-example-2026-12-20-last', 'due-registrar-example-2026-12-28', 'due-registrar-example-2026-12-28-last'])
+  assert.deepEqual((await planned(u.id)).map((s) => s.key ?? s.title).sort(), ['Call the dentist', 'due-support-registrar-example-2026-12-20', 'due-support-registrar-example-2026-12-20-last', 'due-support-registrar-example-2026-12-28', 'due-support-registrar-example-2026-12-28-last'])
 })
 
 test('"Delete imported data" removes the reminders planned from mail, and leaves the ones they asked for', opts, async () => {
@@ -480,7 +502,7 @@ test('each reminder fires at its time as Impulse speaking first, with what to sa
   let evs = await timers()
   assert.equal(evs.length, 1)
   assert.deepEqual([evs[0]!.payload.kind, evs[0]!.payload.planned], ['anticipate', true])
-  assert.match(describeEvent(evs[0] as never, tz), /Planned ahead \(nobody asked yet\): A mail from registrar\.example, sent 25 November 2026, gives them something to do by Thursday,? 10 December 2026\./)
+  assert.match(describeEvent(evs[0] as never, tz), /Planned ahead \(nobody asked yet\): A mail from support@registrar\.example, sent 25 November 2026, gives them something to do by Thursday,? 10 December 2026\./)
   // Impulse's own words, so the daily share is not what holds it, and it is held to what suits a locked screen.
   assert.deepEqual(originOf(evs as never), { origin: 'reminder', userScheduled: false })
   assert.equal(speaksFirst(evs as never, 'reminder', false, false), true)
@@ -489,7 +511,7 @@ test('each reminder fires at its time as Impulse speaking first, with what to sa
   assert.equal(await fireDue(ids, localToDate('2026-12-09 08:31', tz)), 1)
   evs = await timers()
   assert.equal(evs.length, 2)
-  assert.match(describeEvent(evs[1] as never, tz), /Planned ahead \(nobody asked yet\): Last call\. A mail from registrar\.example/)
+  assert.match(describeEvent(evs[1] as never, tz), /Planned ahead \(nobody asked yet\): Last call\. A mail from support@registrar\.example/)
   assert.equal(evs[1]!.payload.planned, true)
   assert.equal(await fireDue(ids, localToDate('2026-12-11 09:00', tz)), 0)
 })
@@ -523,7 +545,7 @@ test('with two accounts each mail keeps its number across both, and is read in f
   assert.deepEqual(asked.filter((f) => f.format === 'full'), [{ id: 'notice', format: 'full', as: 'Bearer tok-home' }])
   assert.match(sent(m, 1), /#2 \| sent 2026-11-25T14:37:37\.000Z \| Registrar Support/)
   assert.match(sent(m, 1), /your domains will be suspended/)
-  assert.deepEqual((await planned(a.u.id)).map((s) => s.key), [`due-registrar-example-${by}`, `due-registrar-example-${by}-last`])
+  assert.deepEqual((await planned(a.u.id)).map((s) => s.key), [`due-support-registrar-example-${by}`, `due-support-registrar-example-${by}-last`])
   m.done()
 })
 
@@ -538,7 +560,7 @@ test('a mail whose date cannot be read is still read in full and planned for', o
   await observe(p.userId, 'google')
   assert.match(sent(m, 1), /#1 \| sent \d{4}-\d\d-\d\dT[\d:.]+Z \| Registrar Support/)
   const [first] = await planned(p.userId)
-  assert.match(first!.instructions, /A mail from registrar\.example, sent \d+ \w+ \d{4}, gives them something to do/)
+  assert.match(first!.instructions, /A mail from support@registrar\.example, sent \d+ \w+ \d{4}, gives them something to do/)
   m.done()
 })
 
