@@ -379,6 +379,23 @@ test('one pair for a sender and a day, at most five deadlines a read, and at eve
   assert.equal(await planDeadlines((await users.byId(u.id))!, [due('2026-12-10')], SHOWN, now), 1)
 })
 
+test('two reads of the same notice at once plan one pair, and a repeat after a reminder went or was stopped plans nothing', opts, async () => {
+  const u = (await person({ timeZone: 'Asia/Kolkata' })).u
+  const now = localToDate('2026-12-01 14:00', u.timeZone)
+  // The push sync and the regular look can both read a notice in the same moment.
+  const both = await Promise.all([1, 2, 3, 4].map(() => planDeadlines(u, [due('2026-12-10')], SHOWN, now)))
+  assert.equal(both.reduce((a, b) => a + b, 0), 1, 'one of them planned it')
+  assert.deepEqual((await planned(u.id)).map((s) => s.key), ['due-registrar-example-2026-12-10', 'due-registrar-example-2026-12-10-last'])
+  // The notice goes off, and they say it is sorted, so the last call is stopped. The registrar's next repeat
+  // (it sent four in two weeks) must not bring either back.
+  const rows = await q<{ id: string; key: string }>(`SELECT id, payload->>'key' AS key FROM schedules WHERE user_id = $1`, [u.id])
+  assert.equal(await fireDue(rows.map((r) => r.id), new Date(now.getTime() + 60_000)), 1)
+  assert.equal(await schedules.cancel(u.id, rows.find((r) => r.key.endsWith('-last'))!.id), true)
+  assert.equal(await planDeadlines(u, [due('2026-12-10')], SHOWN, new Date(now.getTime() + 3 * DAY)), 0)
+  assert.equal((await q(`SELECT 1 FROM schedules WHERE user_id = $1 AND active`, [u.id])).length, 0)
+  assert.equal((await planned(u.id)).length, 2)
+})
+
 test('"Delete imported data" removes the reminders planned from mail, and leaves the ones they asked for', opts, async () => {
   const p = await connected()
   const tz = p.user.timeZone
