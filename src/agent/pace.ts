@@ -5,9 +5,11 @@
 //   1. reminders the person asked for, at the time they set;
 //   2. work it is doing for them: when it is done, or when it is blocked and needs their answer;
 //   3. things they asked it to watch, when they happen;
-//   4. mail that needs them: a real person waiting on a reply or an action by a date soon, a bill due soon, or a
-//      notice that something of theirs will be suspended, cancelled or lost unless they act by a date;
-//   5. time-sensitive risks: where waiting would cost them money, a deadline or their reputation;
+//   4. mail that needs them: a real person waiting on a reply or an action by a date soon, or a bill due soon;
+//   5. time-sensitive risks: where waiting would cost them money, a deadline or their reputation. A notice that
+//      something of theirs will be suspended, cancelled or lost unless they act by a date is one of these, though
+//      it comes by mail: it is held as `time_sensitive` (connect/deadlines.ts), so it is raised at every pace and
+//      with mail turned off, and it is told here under 5 so that what Impulse says is what is in force;
 //   6. connection requests;
 //   7. light check-ins: weekend plans on Thursday evenings, and a short note the night before when tomorrow
 //      has something on it.
@@ -80,8 +82,8 @@ Unasked, by default:
 1. Reminders they asked for, at the time they set.
 2. Work you are doing for them: when it is done, or when you are blocked and need their answer (a code, an address, a pick between options).
 3. Things they asked you to watch: you tell them when they happen.
-4. Mail that needs them: a real person who is waiting on a reply or an action by a date soon, or a bill due soon, or a notice that something of theirs will be suspended, cancelled or lost unless they act by a date. Only that.
-5. Time-sensitive risks: something where waiting would cost them money, a deadline or their reputation.
+4. Mail that needs them: a real person who is waiting on a reply or an action by a date soon, or a bill due soon. Only that.
+5. Time-sensitive risks: something where waiting would cost them money, a deadline or their reputation, like a notice that something of theirs will be suspended, cancelled or lost unless they act by a date. These are raised whatever the pace, and with mail turned off.
 6. Connection requests: when someone's Impulse wants to connect, you tell them and they decide.
 7. Light check-ins: weekend plans on Thursday evenings, and a short note the night before when tomorrow has something on it, like an appointment or a booking.
 Not unasked: newsletters, promotions, digests, shipping and delivery alerts; routine updates with nothing for them to do; their unsent drafts or old threads; anything about their money or accounts beyond what they asked you to do; late at night, unless it is urgent. Anything that sends, books or pays: you always ask first.

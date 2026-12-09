@@ -408,9 +408,9 @@ test('one pair for a sender and a day, at most five new deadlines a day for one 
   await q(`UPDATE schedules SET created_at = created_at - interval '25 hours' WHERE user_id = $1`, [u.id])
   assert.equal(await planDeadlines(u, [due('2026-12-20'), due('2026-12-13')], SHOWN, now), 1)
   assert.equal((await planned(u.id)).length, 12)
-  // Someone who asked for only what is urgent still hears of a deadline.
+  // Someone who asked for only what is urgent, and turned mail off, still hears of a deadline.
   await q(`DELETE FROM schedules WHERE user_id = $1`, [u.id])
-  await users.setPrefs(u.id, { pace: 'urgent' })
+  await users.setPrefs(u.id, { pace: 'urgent', off: ['mail'] })
   assert.equal(await planDeadlines((await users.byId(u.id))!, [due('2026-12-10')], SHOWN, now), 1)
 })
 
@@ -522,7 +522,9 @@ test('mail is raised for a notice that something of theirs is lost by a date, au
   assert.match(MAIL_WORTH_RAISING, /Never raise other automated mail on your own: security alerts, sign-in codes, password resets/)
   assert.match(MAIL_WORTH_RAISING, /that they did not take up, unless it has a deadline that is now today or tomorrow\.$/)
   // What Impulse tells a person about when it writes first says the same.
-  assert.match(WHEN_I_WRITE_FIRST, /or a bill due soon, or a notice that something of theirs will be suspended, cancelled or lost unless they act by a date\. Only that\./)
+  // It is told as a time-sensitive risk, which is how it is held in code: at every pace, and with mail turned off.
+  assert.match(WHEN_I_WRITE_FIRST, /5\. Time-sensitive risks: [^\n]*like a notice that something of theirs will be suspended, cancelled or lost unless they act by a date\. These are raised whatever the pace, and with mail turned off\./)
+  assert.match(WHEN_I_WRITE_FIRST, /4\. Mail that needs them: [^\n]*or a bill due soon\. Only that\./)
 })
 
 test('a deadline with its reminders planned has one owner: the check-in and the planned offers stand down for it', () => {

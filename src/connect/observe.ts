@@ -170,6 +170,9 @@ export async function distil(user: User, provider: string, digest: string, mail:
   const known = (await memory.observations(userId, 80)).map((o) => `- ${o.text}`)
   const local = new Intl.DateTimeFormat('en-GB', { timeZone: user.timeZone, dateStyle: 'full' }).format(new Date())
   const ledger = (await ledgerFor(userId)) || '(none)'
+  // Asked at once, not at the batch price (decideLater), for both readings: what a read finds may be due today, and
+  // a sync moves its cursor only once the mail is read, so it cannot hand the reading on and end. The second
+  // reading happens only when a mail is asked for in full, and is given at most five cut-short texts.
   const reading = (knownNow: string[], what: string) => decide<Distilled>({
     userId,
     purpose: 'observe',
