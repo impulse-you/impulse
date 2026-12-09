@@ -5,6 +5,9 @@ import { schedules, type Schedule } from '../db/repo.ts'
 import { describeCron } from './cron.ts'
 
 /** What each kind of schedule is called where a person reads it. */
+/** What a reminder for a deadline found in mail is called (kind `anticipate`, from mail). */
+export const DEADLINE = 'Deadline'
+
 export const SCHEDULE_KINDS: Record<string, string> = {
   reminder: 'Reminder',
   cron: 'Routine',
@@ -53,7 +56,7 @@ export function dayAndTime(d: Date, timeZone: string): string {
 type Row = Pick<Schedule, 'id' | 'kind' | 'title' | 'cron' | 'nextRunAt' | 'payload'>
 
 export function scheduleView(s: Row, timeZone: string): ScheduleView {
-  const p = (s.payload ?? {}) as { on?: string; mail?: { until?: number } }
+  const p = (s.payload ?? {}) as { on?: string; mail?: { until?: number }; from?: string }
   const next = s.nextRunAt ? dayAndTime(s.nextRunAt, timeZone) : undefined
   let detail: string
   // A place has no time: it goes off when a shared location crosses it.
@@ -62,9 +65,12 @@ export function scheduleView(s: Row, timeZone: string): ScheduleView {
   else if (s.kind === 'mail') detail = `Impulse looks for it in your Gmail every hour${p.mail?.until ? ` until ${dayAndTime(new Date(p.mail.until), timeZone)}` : ''}.`
   else if (s.cron) detail = `${describeCron(s.cron) ?? 'Repeats on a set schedule'}.${next ? ` Next ${next}.` : ''}`
   else detail = next ? `Once, ${next}.` : 'Not timed.'
-  if (s.kind === 'anticipate') detail += ' Impulse planned this from your habits.'
+  // A deadline their mail gave (connect/deadlines.ts) is planned the same way but is known from the mail, and it
+  // is not an offer: said as what it is.
+  const deadline = s.kind === 'anticipate' && p.from === 'mail'
+  if (s.kind === 'anticipate') detail += deadline ? ' Impulse planned this from a notice in your mail.' : ' Impulse planned this from your habits.'
   if (s.kind === BIRTHDAY) detail += ' Impulse planned this and asks you first. It never sends wishes by itself.'
-  return { id: s.id, kind: s.kind, label: SCHEDULE_KINDS[s.kind] ?? 'Scheduled', title: s.title, detail, next: s.nextRunAt?.toISOString() ?? null, byImpulse: s.kind === 'anticipate' || s.kind === BIRTHDAY }
+  return { id: s.id, kind: s.kind, label: deadline ? DEADLINE : (SCHEDULE_KINDS[s.kind] ?? 'Scheduled'), title: s.title, detail, next: s.nextRunAt?.toISOString() ?? null, byImpulse: s.kind === 'anticipate' || s.kind === BIRTHDAY }
 }
 
 /** Every schedule still to go off, soonest first, places last. */
