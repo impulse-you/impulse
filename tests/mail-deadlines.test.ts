@@ -526,7 +526,7 @@ test('two reads of the same notice at once plan one pair, and a repeat after a r
   assert.equal((await planned(u.id)).length, 2)
 })
 
-test('a mail deadline long past is removed when the next one is planned, and only then, with nothing else of theirs', opts, async () => {
+test('a mail deadline long past is removed at the next read of their mail, and only then, with nothing else of theirs', opts, async () => {
   const u = (await person({ timeZone: 'Asia/Kolkata' })).u
   const tz = u.timeZone
   const now = localToDate('2026-12-01 14:00', tz)
@@ -537,8 +537,11 @@ test('a mail deadline long past is removed when the next one is planned, and onl
   // Two days after the day it was due, its rows are still there: a late repeat finds its key.
   assert.equal(await planDeadlines(u, [due('2026-12-10'), due('2026-12-20')], SHOWN, localToDate('2026-12-12 10:00', tz)), 1)
   assert.equal((await planned(u.id)).length, 5)
-  // A week past, the next planning removes them: a day that is past is never planned, so the key has no more use.
-  // What they asked for themselves stays, gone off or not, and so does a mail deadline still to come.
+  // A week past, the next read of their mail removes them, whether or not it found a deadline: a day that is past
+  // is never planned, so the key has no more use. What they asked for themselves stays, gone off or not, and so
+  // does a mail deadline still to come.
+  assert.equal(await planDeadlines(u, [], SHOWN, localToDate('2026-12-18 10:00', tz)), 0)
+  assert.equal((await planned(u.id)).length, 3)
   assert.equal(await planDeadlines(u, [due('2026-12-10'), due('2026-12-28')], SHOWN, localToDate('2026-12-18 10:00', tz)), 1)
   assert.deepEqual((await planned(u.id)).map((s) => s.key ?? s.title).sort(), ['Call the dentist', 'due-support-registrar-example-2026-12-20', 'due-support-registrar-example-2026-12-20-last', 'due-support-registrar-example-2026-12-28', 'due-support-registrar-example-2026-12-28-last'])
 })

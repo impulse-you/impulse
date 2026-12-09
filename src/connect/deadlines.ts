@@ -16,7 +16,7 @@ import { sensitive } from '../memory/sensitive.ts'
 import { mailDeadlinesPlanned } from '../metrics.ts'
 import { localDate } from '../orders/ledger.ts'
 import type pg from 'pg'
-import { tx } from '../db/pool.ts'
+import { db, tx } from '../db/pool.ts'
 import { plan, planLock, type Plan } from '../schedule/plan.ts'
 import type { Shown } from './observe.ts'
 
@@ -40,9 +40,9 @@ export const MOST_DEADLINES = 5
 
 /**
  * How long after its day a mail deadline's reminders are kept. They hold wording taken from mail and go off once,
- * so they are not kept for good: the next planning for the person removes those this long past. A day that is past
- * is never planned, so by then the key has no more use. Removed where they would otherwise pile up, at planning, so
- * the person's schedules (listed every turn through one index) stay few whatever their mail sends.
+ * so they are not kept for good: the next read of the person's mail removes those this long past, through the
+ * index on their schedules, whether or not it found a deadline. A day that is past is never planned, so by then the
+ * key has no more use. Someone whose mail is no longer read has no new ones either, so theirs cannot pile up.
  */
 export const KEPT_DAYS = 7
 
@@ -72,6 +72,9 @@ const long = (d: Date, timeZone: string, weekday = false) => new Intl.DateTimeFo
  * pass the day's limit together.
  */
 export async function planDeadlines(user: User, found: Due[] | undefined, mail: Shown[], now = new Date(), c?: pg.PoolClient): Promise<number> {
+  // At every read of their mail, whether or not it found a deadline: those a week past and gone off are removed.
+  // Compared as text, both ISO instants: a stored value that is not one is left alone, and cannot fail the read.
+  await (c ?? db()).query(`DELETE FROM schedules WHERE user_id = $1 AND payload->>'from' = 'mail' AND NOT active AND payload->>'deadline' < $2`, [user.id, new Date(now.getTime() - KEPT_DAYS * 24 * 3600_000).toISOString()])
   if (!found?.length || !mayRaise('time_sensitive', prefsOf(user))) return 0
   const tz = user.timeZone
   const today = localDate(now, tz)
@@ -120,8 +123,6 @@ export async function planDeadlines(user: User, found: Due[] | undefined, mail: 
   if (!pairs.size) return 0
   const write = async (c: pg.PoolClient) => {
     await planLock(c, user.id)
-    // Compared as text, both ISO instants: a stored value that is not one is left alone, and cannot fail the read.
-    await c.query(`DELETE FROM schedules WHERE user_id = $1 AND payload->>'from' = 'mail' AND NOT active AND payload->>'deadline' < $2`, [user.id, new Date(now.getTime() - KEPT_DAYS * 24 * 3600_000).toISOString()])
     // Their mail's deadlines planned in the last day, and any of these planned before: through the person's index.
     const { rows } = await c.query<{ key: string; lately: boolean }>(`SELECT payload->>'key' AS key, created_at > LOCALTIMESTAMP - interval '1 day' AS lately FROM schedules
       WHERE user_id = $1 AND payload->>'from' = 'mail' AND (created_at > LOCALTIMESTAMP - interval '1 day' OR payload->>'key' = ANY($2::text[]))`, [user.id, [...pairs.keys()]])
