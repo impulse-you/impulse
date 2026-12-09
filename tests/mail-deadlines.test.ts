@@ -134,7 +134,8 @@ test('a mail the model asks for is read in full, by its number, and its text is 
   mail('notice', NOTICE)
   const m = new ScriptedModel([], [
     { ...NOTHING, observations: [{ text: 'Asha asked about lunch on Friday 27 Nov', about_them: true }], read: [1] },
-    { ...NOTHING, observations: [{ text: 'The registrar suspends example.you on 10 Dec 2026 unless the contact details are verified', about_them: true }] },
+    // The real model sometimes asks again for a mail it was just given. That is not followed: there is no third reading.
+    { ...NOTHING, observations: [{ text: 'The registrar suspends example.you on 10 Dec 2026 unless the contact details are verified', about_them: true }], read: [1] },
   ]).install()
   await syncMail(p.connector)
   // Every line carries its number, the newest first.
