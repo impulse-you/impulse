@@ -75,7 +75,9 @@ async function googleDigest(userId: string, account?: string): Promise<{ digest:
   const mail: Shown[] = []
   const parts = looks.map((l) => {
     const lines = l.heads.map((m) => {
-      mail.push({ id: m.id, account: l.account, at: new Date(Number(m.internalDate) || m.date || Date.now()), from: m.from, subject: m.subject, readable: l.readable.has(m.id) })
+      // When Gmail took it in, else its own Date header, else now: a date that cannot be read is never left as none.
+      const at = Number(m.internalDate) || Date.parse(m.date) || Date.now()
+      mail.push({ id: m.id, account: l.account, at: new Date(at), from: m.from, subject: m.subject, readable: l.readable.has(m.id) })
       return `- ${m.date} | ${m.from} | ${m.subject} | ${m.snippet} | #${mail.length}`
     })
     const text = ['Recent email (newest first):', ...lines, '', 'Calendar, next 14 days:', ...l.calendar].join('\n')

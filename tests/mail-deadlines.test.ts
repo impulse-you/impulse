@@ -23,7 +23,10 @@ import { localToDate } from '../src/agent/tools.ts'
 import { deleteImportedData } from '../src/web/account.ts'
 import { MAIL_WORTH_RAISING } from '../src/agent/policy.ts'
 import { WHEN_I_WRITE_FIRST } from '../src/agent/pace.ts'
-import { INITIATIVE_RULE } from '../src/worker.ts'
+import { fireDue, INITIATIVE_RULE } from '../src/worker.ts'
+import { originOf } from '../src/agent/turn.ts'
+import { describeEvent } from '../src/agent/context.ts'
+import { speaksFirst } from '../src/agent/discreet.ts'
 import { ANTICIPATE_RULE } from '../src/memory/patterns.ts'
 
 type Json = Record<string, any>
@@ -283,7 +286,7 @@ test('a deadline found only in the text of a notice is planned as two reminders,
   assert.deepEqual(rest, [])
   assert.deepEqual([first!.key, last!.key], [`due-registrar-example-${day(15)}`, `due-registrar-example-${day(15)}-last`])
   // Planned as Impulse's own (so they are said as its own, and held to what suits a locked screen), marked as from mail.
-  assert.deepEqual([first!.kind, last!.kind, first!.from, last!.from, first!.deadline, last!.deadline], ['anticipate', 'anticipate', 'mail', 'mail', day(15), day(15)])
+  assert.deepEqual([first!.kind, last!.kind, first!.from, last!.from, first!.deadline, last!.deadline], ['anticipate', 'anticipate', 'mail', 'mail', localToDate(`${day(16)} 00:00`, tz).toISOString(), localToDate(`${day(16)} 00:00`, tz).toISOString()])
   // The notice at the next moment in their day, the last call on the morning of the day before.
   assert.ok(first!.at.getTime() >= before - 1000 && first!.at.getTime() <= before + DAY)
   const h = localHour(first!.at, tz)
@@ -384,6 +387,80 @@ test('"Delete imported data" removes the reminders planned from mail, and leaves
   assert.equal((await planned(p.userId)).length, 3)
   await deleteImportedData(p.userId)
   assert.deepEqual((await planned(p.userId)).map((s) => s.title), ['Call the dentist'])
+})
+
+test('each reminder fires at its time as Impulse speaking first, with what to say', opts, async () => {
+  const u = (await person({ timeZone: 'Asia/Kolkata' })).u
+  const tz = u.timeZone
+  const now = localToDate('2026-12-01 14:00', tz)
+  assert.equal(await planDeadlines(u, [due('2026-12-10')], SHOWN, now), 1)
+  const ids = (await q<{ id: string }>(`SELECT id FROM schedules WHERE user_id = $1`, [u.id])).map((r) => r.id)
+  const timers = () => q<{ id: string; kind: 'timer'; payload: Json; createdAt: Date }>(`SELECT id, kind, payload, created_at AS "createdAt" FROM events WHERE user_id = $1 AND kind = 'timer' ORDER BY created_at`, [u.id])
+  // A minute on, only the notice is due.
+  assert.equal(await fireDue(ids, new Date(now.getTime() + 60_000)), 1)
+  let evs = await timers()
+  assert.equal(evs.length, 1)
+  assert.deepEqual([evs[0]!.payload.kind, evs[0]!.payload.planned], ['anticipate', true])
+  assert.match(describeEvent(evs[0] as never, tz), /Planned ahead \(nobody asked yet\): A mail from registrar\.example, sent 25 November 2026, gives them something to do by Thursday,? 10 December 2026\./)
+  // Impulse's own words, so the daily share is not what holds it, and it is held to what suits a locked screen.
+  assert.deepEqual(originOf(evs as never), { origin: 'reminder', userScheduled: false })
+  assert.equal(speaksFirst(evs as never, 'reminder', false, false), true)
+  // The last call on the morning of the day before, and neither comes again.
+  assert.equal(await fireDue(ids, localToDate('2026-12-09 08:29', tz)), 0)
+  assert.equal(await fireDue(ids, localToDate('2026-12-09 08:31', tz)), 1)
+  evs = await timers()
+  assert.equal(evs.length, 2)
+  assert.match(describeEvent(evs[1] as never, tz), /Planned ahead \(nobody asked yet\): Last call\. A mail from registrar\.example/)
+  assert.equal(evs[1]!.payload.planned, true)
+  assert.equal(await fireDue(ids, localToDate('2026-12-11 09:00', tz)), 0)
+})
+
+test('with two accounts each mail keeps its number across both, and is read in full from its own account', opts, async () => {
+  const a = await person()
+  await saveTokens(a.u.id, 'google', { access_token: 'tok-work', expires_at: Date.now() + DAY }, 'work@gmail.com')
+  await saveTokens(a.u.id, 'google', { access_token: 'tok-home', expires_at: Date.now() + DAY }, 'home@gmail.com')
+  await users.touch(a.u.id, 'user')
+  const tz = a.u.timeZone
+  const by = localDate(new Date(Date.now() + 12 * DAY), tz)
+  // Each mailbox answers only to its own account's token: the notice is in the second one.
+  mail('memo', { subject: 'Minutes of Monday' })
+  mail('notice', NOTICE)
+  const box: Record<string, string> = { 'Bearer tok-work': 'memo', 'Bearer tok-home': 'notice' }
+  const asked: Array<{ id: string; format: string; as: string }> = []
+  on(`${GMAIL}/messages?`, (req) => jsonResponse({ messages: [{ id: box[req.headers.get('authorization')!], threadId: 't' }] }))
+  on(`${GMAIL}/messages/`, (req) => {
+    const u = new URL(req.url)
+    const id = decodeURIComponent(u.pathname.split('/').pop()!)
+    const format = u.searchParams.get('format') ?? 'full'
+    asked.push({ id, format, as: req.headers.get('authorization')! })
+    if (box[req.headers.get('authorization')!] !== id) return jsonResponse({ error: { message: 'Not Found' } }, 404)
+    const m = gm.msgs.get(id)!
+    return jsonResponse(format === 'full' ? m : { ...m, payload: { headers: m.payload.headers } })
+  })
+  const m = new ScriptedModel([], [{ ...NOTHING, read: [2] }, { ...NOTHING, deadlines: [due(by, { mail: 2 })] }]).install()
+  await observe(a.u.id, 'google')
+  assert.match(sent(m, 0), /### work@gmail\.com\n[^#]*Minutes of Monday \| About memo \| #1\n/)
+  assert.match(sent(m, 0), /### home@gmail\.com\n[^#]*Verify your contact information for your domain\(s\) \| [^|\n]* \| #2\n/)
+  assert.deepEqual(asked.filter((f) => f.format === 'full'), [{ id: 'notice', format: 'full', as: 'Bearer tok-home' }])
+  assert.match(sent(m, 1), /#2 \| sent 2026-11-25T14:37:37\.000Z \| Registrar Support/)
+  assert.match(sent(m, 1), /your domains will be suspended/)
+  assert.deepEqual((await planned(a.u.id)).map((s) => s.key), [`due-registrar-example-${by}`, `due-registrar-example-${by}-last`])
+  m.done()
+})
+
+test('a mail whose date cannot be read is still read in full and planned for', opts, async () => {
+  const p = await connected()
+  const by = localDate(new Date(Date.now() + 12 * DAY), p.user.timeZone)
+  mail('odd', { from: NOTICE.from, subject: NOTICE.subject, snippet: NOTICE.snippet, body: NOTICE.body })
+  const odd = gm.msgs.get('odd')!
+  delete odd.internalDate
+  odd.payload.headers.find((h: Json) => h.name === 'Date').value = 'not a date'
+  const m = new ScriptedModel([], [{ ...NOTHING, read: [1] }, { ...NOTHING, deadlines: [due(by)] }]).install()
+  await observe(p.userId, 'google')
+  assert.match(sent(m, 1), /#1 \| sent \d{4}-\d\d-\d\dT[\d:.]+Z \| Registrar Support/)
+  const [first] = await planned(p.userId)
+  assert.match(first!.instructions, /A mail from registrar\.example, sent \d+ \w+ \d{4}, gives them something to do/)
+  m.done()
 })
 
 // ---- The rule ----------------------------------------------------------------------------------------------------
