@@ -222,6 +222,16 @@ test('a mail Google refuses to give in full is passed over, so the sync still en
   await assert.rejects(syncMail(p.connector), /Backend Error/)
   assert.notEqual((await q<{ cursor: string }>(`SELECT cursor FROM google_watches WHERE connector_id = $1 AND kind = 'gmail'`, [p.connector]))[0]!.cursor, String(gm.hid))
   again.done()
+  // The retry: its copy was kept by the sync that failed, and it is still read in full, read a second time by the
+  // model, and only then does the cursor move.
+  gm.failFull = ''
+  gm.fetched.length = 0
+  const retry = new ScriptedModel([], [{ ...NOTHING, read: [1] }, NOTHING]).install()
+  assert.equal((await syncMail(p.connector))?.distilled, true)
+  assert.deepEqual(gm.fetched, [{ id: 'later', format: 'full' }], 'its copy is not fetched again, its text is')
+  assert.match(sent(retry, 1), /The text of later\./)
+  assert.equal((await q<{ cursor: string }>(`SELECT cursor FROM google_watches WHERE connector_id = $1 AND kind = 'gmail'`, [p.connector]))[0]!.cursor, String(gm.hid))
+  retry.done()
 })
 
 test('a reading that asks for nothing, or one from before this was asked, makes one model call', opts, async () => {
@@ -429,6 +439,23 @@ test('two reads of the same notice at once plan one pair, and a repeat after a r
   assert.equal(await planDeadlines(u, [due('2026-12-10')], SHOWN, new Date(now.getTime() + 3 * DAY)), 0)
   assert.equal((await q(`SELECT 1 FROM schedules WHERE user_id = $1 AND active`, [u.id])).length, 0)
   assert.equal((await planned(u.id)).length, 2)
+})
+
+test('a mail deadline long past is removed when the next one is planned, and only then, with nothing else of theirs', opts, async () => {
+  const u = (await person({ timeZone: 'Asia/Kolkata' })).u
+  const tz = u.timeZone
+  const now = localToDate('2026-12-01 14:00', tz)
+  assert.equal(await planDeadlines(u, [due('2026-12-10')], SHOWN, now), 1)
+  await schedules.add({ userId: u.id, kind: 'reminder', title: 'Call the dentist', cron: null, nextRunAt: localToDate('2026-12-02 09:00', tz), instructions: 'Remind them to call the dentist.' })
+  const ids = (await q<{ id: string }>(`SELECT id FROM schedules WHERE user_id = $1`, [u.id])).map((r) => r.id)
+  assert.equal(await fireDue(ids, localToDate('2026-12-09 09:00', tz)), 3)
+  // Two days after the day it was due, its rows are still there: a late repeat finds its key.
+  assert.equal(await planDeadlines(u, [due('2026-12-10'), due('2026-12-20')], SHOWN, localToDate('2026-12-12 10:00', tz)), 1)
+  assert.equal((await planned(u.id)).length, 5)
+  // A week past, the next planning removes them: a day that is past is never planned, so the key has no more use.
+  // What they asked for themselves stays, gone off or not, and so does a mail deadline still to come.
+  assert.equal(await planDeadlines(u, [due('2026-12-10'), due('2026-12-28')], SHOWN, localToDate('2026-12-18 10:00', tz)), 1)
+  assert.deepEqual((await planned(u.id)).map((s) => s.key ?? s.title).sort(), ['Call the dentist', 'due-registrar-example-2026-12-20', 'due-registrar-example-2026-12-20-last', 'due-registrar-example-2026-12-28', 'due-registrar-example-2026-12-28-last'])
 })
 
 test('"Delete imported data" removes the reminders planned from mail, and leaves the ones they asked for', opts, async () => {

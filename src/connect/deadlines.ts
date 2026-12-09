@@ -5,8 +5,9 @@
 // of Impulse's own: the notice at the next moment in their day, and a last call on the morning of the day before.
 //
 // A planned reminder is the one owner of a deadline: the check-in and the planned offers stand down for it
-// (worker.ts INITIATIVE_RULE, memory/patterns.ts anticipate). It is kept as any schedule is (the export, the erase),
-// and "Delete imported data" removes it with the rest of what came from mail (web/account.ts).
+// (worker.ts INITIATIVE_RULE, memory/patterns.ts anticipate). It is in the export and the erase as any schedule is,
+// "Delete imported data" removes it with the rest of what came from mail (web/account.ts), and once it has gone off
+// it is removed a week after its day (KEPT_DAYS).
 import { localToDate } from '../agent/tools.ts'
 import { mayRaise, prefsOf } from '../agent/pace.ts'
 import type { User } from '../db/repo.ts'
@@ -29,6 +30,14 @@ export interface Due { what: string; by: string; mail: number; about_them?: bool
  * shut out a real notice that comes later (and a real one is sent again).
  */
 export const MOST_DEADLINES = 5
+
+/**
+ * How long after its day a mail deadline's reminders are kept. They hold wording taken from mail and go off once,
+ * so they are not kept for good: the next planning for the person removes those this long past. A day that is past
+ * is never planned, so by then the key has no more use. Removed where they would otherwise pile up, at planning, so
+ * the person's schedules (listed every turn through one index) stay few whatever their mail sends.
+ */
+export const KEPT_DAYS = 7
 
 /** A calendar day `n` days from `day` (YYYY-MM-DD), or undefined when `day` is no real day. */
 function dayFrom(day: string, n: number): string | undefined {
@@ -99,6 +108,8 @@ export async function planDeadlines(user: User, found: Due[] | undefined, mail: 
   if (!pairs.size) return 0
   const write = async (c: pg.PoolClient) => {
     await planLock(c, user.id)
+    // Compared as text, both ISO instants: a stored value that is not one is left alone, and cannot fail the read.
+    await c.query(`DELETE FROM schedules WHERE user_id = $1 AND payload->>'from' = 'mail' AND NOT active AND payload->>'deadline' < $2`, [user.id, new Date(now.getTime() - KEPT_DAYS * 24 * 3600_000).toISOString()])
     // Their mail's deadlines planned in the last day, and any of these planned before: through the person's index.
     const { rows } = await c.query<{ key: string; lately: boolean }>(`SELECT payload->>'key' AS key, created_at > LOCALTIMESTAMP - interval '1 day' AS lately FROM schedules
       WHERE user_id = $1 AND payload->>'from' = 'mail' AND (created_at > LOCALTIMESTAMP - interval '1 day' OR payload->>'key' = ANY($2::text[]))`, [user.id, [...pairs.keys()]])
