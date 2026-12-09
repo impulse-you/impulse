@@ -487,6 +487,29 @@ test('one pair for a sender and a day, at most five new deadlines a day for one 
   assert.equal(await planDeadlines((await users.byId(u.id))!, [due('2026-12-10')], SHOWN, now), 1)
 })
 
+test('a read that found a deadline raises nothing more for it, whatever highlight the reading also gave', opts, async () => {
+  const p = await connected()
+  await ensureWatches(p.userId)
+  const tz = p.user.timeZone
+  const day = localDate(new Date(Date.now() + 9 * DAY), tz)
+  const soon = () => q<{ at: Date | null }>(`SELECT next_initiative_at AS at FROM users WHERE id = $1`, [p.userId]).then((r) => r[0]!.at?.getTime())
+  await q(`UPDATE users SET next_initiative_at = now() + interval '5 hours' WHERE id = $1`, [p.userId])
+  const before = await soon()
+  // The real model, told a deadline is never the highlight, still gave one for the same notice in two live runs of four.
+  mail('n', NOTICE)
+  const m = new ScriptedModel([], [{ ...NOTHING, highlight: 'Offer to help verify the contact details for example.you before it is suspended.', deadlines: [{ what: 'Verify your contact details at the registrar or example.you is suspended.', by: day, mail: 1, about_them: true }] }]).install()
+  await syncMail(p.connector)
+  assert.equal((await planned(p.userId)).length, 2)
+  assert.equal(await soon(), before, 'the check-in is not brought forward: the reminder is the one owner')
+  m.done()
+  // A highlight with no deadline still brings the check-in forward, as before.
+  mail('reply', { subject: 'Can you confirm by Friday?' })
+  const other = new ScriptedModel([], [{ ...NOTHING, highlight: 'Asha is waiting on a yes or no by Friday.' }]).install()
+  await syncMail(p.connector)
+  assert.ok((await soon())! < before!)
+  other.done()
+})
+
 test('the sender is the address the mail came from, whatever name is written beside it, and two people at one mail host are two matters', opts, async () => {
   const u = (await person({ timeZone: 'Asia/Kolkata' })).u
   const now = localToDate('2026-12-01 14:00', u.timeZone)

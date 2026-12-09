@@ -197,6 +197,11 @@ export async function distil(user: User, provider: string, digest: string, mail:
     out.orders = [...(out.orders ?? []), ...(more.orders ?? [])]
     out.deadlines = [...(out.deadlines ?? []), ...(more.deadlines ?? [])]
   }
+  // A deadline has reminders of its own, so a read that found one raises nothing more now. Held here and not left to
+  // the rule: told the same, the model still gave a highlight for the very notice it listed, in two live runs of four,
+  // and the person would then hear of it twice. A highlight about some other mail of the same read waits for the
+  // check-in's own time, which is the smaller cost.
+  if (out.deadlines?.length) out.highlight = ''
   // What was noticed in an account is never kept or told with a number that identifies or pays, or a health detail
   // (memory/sensitive.ts): such a line is left out whole, here, before anything is stored or put in the connection
   // event the agent is told. Only how many is logged, never what it said.

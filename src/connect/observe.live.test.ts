@@ -39,5 +39,6 @@ test('Claude: the notice in full gives its deadline, on the right day', live, as
   assert.match(d.what, /example\.you|domain/i)
   assert.doesNotMatch(d.what, /https?:/)
   assert.deepEqual(r.read, [])
-  assert.equal(r.highlight, '', 'the reminder owns it')
+  // The highlight is not checked here: the model sets one for this notice about half the time, whatever the rule
+  // says, so distil drops it in code when a deadline was found (tests/mail-deadlines.test.ts).
 })
