@@ -40,7 +40,12 @@ export function failedStatuses(body: Json): LateFailure[] {
         const e = s.errors?.[0] ?? {}
         const to = /^\d{6,15}$/.test(String(s.recipient_id ?? '')) ? { to: `+${s.recipient_id}` } : {}
         const line = change.value?.metadata?.phone_number_id ? { line: String(change.value.metadata.phone_number_id) } : {}
-        out.push({ providerId: String(s.id), code: String(e.code ?? 'unknown'), why: String(e.title ?? e.message ?? 'failed'), ...to, ...line })
+        // Meta's reason in full: the title names the kind of failure, and the details say what it was about this
+        // message. One person's replies were once refused seconds after they wrote, and only the code was kept.
+        const title = String(e.title ?? e.message ?? 'failed')
+        const details = String(e.error_data?.details ?? '')
+        const why = (details && details !== title ? `${title}. ${details}` : title).slice(0, 300)
+        out.push({ providerId: String(s.id), code: String(e.code ?? 'unknown'), why, ...to, ...line })
       }
     }
   }

@@ -398,6 +398,51 @@ test('nothing is kept when another app carries it, and a reply is never kept', o
   assert.equal((await keptFor(u.id)).length, 0)
 })
 
+/** What was written to the log while `f` ran: the alerts to the owner are among it. */
+async function logged(f: () => Promise<unknown>): Promise<string[]> {
+  const said: string[] = []
+  const was = console.error
+  console.error = (...a: unknown[]) => void said.push(a.map(String).join(' '))
+  try {
+    await f()
+  } finally {
+    console.error = was
+  }
+  return said
+}
+
+test('a refusal reported later is logged with the provider\'s own reason, and the owner is told when it is about one person', opts, async () => {
+  const { failedLater } = await import('../src/agent/outbox.ts')
+  const u = await person(['telegram'])
+  await sendToUser(u, { kind: 'text', text: 'Your dentist is at 4 on Friday.' }, { origin: 'reply', channel: 'whatsapp' })
+  const [row] = await q<{ provider_id: string }>(`SELECT provider_id FROM messages WHERE user_id = $1 AND direction = 'out'`, [u.id])
+  // Meta once refused one person's replies with this, seconds after they wrote, while everyone else's went through.
+  // The alert said people on WhatsApp may not be getting messages, and Meta's reason was kept nowhere.
+  const why = 'Re-engagement message. Message failed to send because more than 24 hours have passed since the customer last replied to this number.'
+  const said = await logged(() => failedLater('whatsapp', row!.provider_id, '131047', why))
+  const line = said.find((l) => l.startsWith('[outbox] whatsapp reported'))
+  assert.match(line ?? '', new RegExp(`a text to ${u.id} \\(reply\\) failed after it was taken \\(#131047\\): Re-engagement message\\. Message failed to send because more than 24 hours`))
+  const alert = said.find((l) => l.startsWith('[alert]')) ?? ''
+  assert.match(alert, /whatsapp refused a message to one person with error 131047 \(Re-engagement message\. Message failed to send because more than 24 hours/)
+  assert.match(alert, /That code is about their chat and not the account/)
+  assert.doesNotMatch(alert, /People on whatsapp may not be getting messages/)
+  // Never what was sent, in the log or in the alert.
+  assert.doesNotMatch(said.join('\n'), /dentist/)
+  // No colons, semicolons or em dashes in what the owner reads, beyond the provider's own words in the brackets.
+  assert.doesNotMatch(alert.replace(/^\[alert\] /, '').replace(/\([^)]*\)/, ''), /[:;—]/)
+})
+
+test('a refusal of something not on record keeps the account wording, with the reason and no number from it', opts, async () => {
+  const { failedLater } = await import('../src/agent/outbox.ts')
+  await person()
+  // A reaction, or a sign-in code: no message row carries its id.
+  const said = await logged(() => failedLater('whatsapp', 'wamid.unknown', '100', 'Invalid parameter. The number 919876543210 cannot take this.'))
+  assert.match(said.find((l) => l.startsWith('[outbox] whatsapp reported')) ?? '', /something not on record failed after it was taken \(#100\): Invalid parameter/)
+  const alert = said.find((l) => l.startsWith('[alert]')) ?? ''
+  assert.match(alert, /whatsapp refused a message with error 100 \(Invalid parameter\. The number … cannot take this\.\)\. People on whatsapp may not be getting messages/)
+  assert.doesNotMatch(said.join('\n'), /919876543210/)
+})
+
 test('a message reported failed later shows in the conversation as never reaching them, and their question as unanswered', opts, async () => {
   const { failedLater } = await import('../src/agent/outbox.ts')
   const { buildContext } = await import('../src/agent/context.ts')
