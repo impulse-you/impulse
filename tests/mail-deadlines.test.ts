@@ -392,10 +392,14 @@ test('a deadline found only in the text of a notice is planned as two reminders,
   assert.match(last!.instructions, /^Last call\./)
   assert.match(last!.instructions, /which is tomorrow/)
   assert.match(last!.instructions, /look for a later mail from registrar\.example that says it is done \(gmail_search\)/)
-  // Impulse is an assistant, not only a reminder: both offer to do it, on their yes, with a sign-in that goes to the
-  // vault and is never typed in chat.
+  // Impulse is an assistant, not only a reminder (the owner, 2026-12-11: with the sign-in already there it should
+  // have done it and said "I just completed the contact verification for you, so the domain is now safe").
+  // Both reminders say: do it when it can be done with what is on file and only confirms or keeps what they have,
+  // and tell them after. Otherwise offer, and act on their yes. Never through a link from the mail.
   for (const sch of [first!, last!]) {
-    assert.match(sch.instructions, /offer to do it for them/)
+    assert.match(sch.instructions, /If their sign-in for the service is already in the vault, and doing it costs nothing, commits them to nothing new and leaves no choice to make for them \(it only confirms or keeps what they already have\), do it now on the service's own site \(start_task\), never through a link from the mail/)
+    assert.match(sch.instructions, /tell them in one message what was due and by when, that you have done it, and what you put in/)
+    assert.match(sch.instructions, /Otherwise offer to do it for them/)
     assert.match(sch.instructions, /kept in the vault and never typed in chat/)
     assert.match(sch.instructions, /only on their yes/)
     assert.doesNotMatch(sch.instructions, /Do nothing about it yourself unless they ask/)
