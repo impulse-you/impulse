@@ -378,7 +378,7 @@ test('a deadline found only in the text of a notice is planned as two reminders,
   // Planned as Impulse's own (so they are said as its own, and held to what suits a locked screen), marked as from mail.
   for (const sch of [first!, last!, final!]) assert.deepEqual([sch.kind, sch.from, sch.deadline], ['anticipate', 'mail', localToDate(`${day(16)} 00:00`, tz).toISOString()])
   // The notice at the next moment in their day, the last call on the morning of the day before, and one on the day.
-  assert.equal(final!.at.getTime(), localToDate(`${day(15)} 09:00`, tz).getTime())
+  assert.equal(final!.at.getTime(), localToDate(`${day(15)} 08:30`, tz).getTime())
   assert.equal(final!.title, 'Due today. Verify your contact details at the registrar or example.you is suspended.')
   assert.match(final!.instructions, /^It is due today\./)
   assert.match(final!.instructions, /look for a later mail from registrar\.example that says it is done \(gmail_search\)/)
@@ -458,7 +458,7 @@ test('a deadline is planned only when it is theirs, still ahead, names its mail 
   assert.deepEqual(await planned(u.id), [])
 })
 
-test('the notice waits for the morning, and one that is nearly due is said once, at once if it must be', opts, async () => {
+test('whenever a deadline is found and however near it is, it is said at once in their day, the day before and on the day, never twice in a day', opts, async () => {
   const u = (await person({ timeZone: 'Asia/Kolkata' })).u
   const tz = u.timeZone
   const at = (s: string) => localToDate(s, tz).getTime()
@@ -467,33 +467,59 @@ test('the notice waits for the morning, and one that is nearly due is said once,
     assert.equal(await planDeadlines(u, [due(by)], SHOWN, localToDate(now, tz)), 1)
     return planned(u.id)
   }
-  // In their day: now, the morning before, and the morning of the day.
+  // Found on 1 December at each kind of hour, for a deadline that day, the next, the one after, and nine days on.
+  // Their quiet hours are 22:00 to 08:00: found then, it waits for 08:30, unless its day would be over by then.
+  const D = '2026-12-01'
+  const table: Array<[found: string, by: string, said: string[]]> = [
+    // Due today: one message, the only one, at once (late at night too, since the day ends before the morning).
+    ['06:00', D, ['12-01 08:30']],
+    ['08:10', D, ['12-01 08:10']],
+    ['14:00', D, ['12-01 14:00']],
+    ['21:30', D, ['12-01 21:30']],
+    ['23:30', D, ['12-01 23:30']],
+    // Due tomorrow: today's is the day before's, and the day has its own. Found in the night, only the day's is left.
+    ['06:00', '2026-12-02', ['12-01 08:30', '12-02 08:30']],
+    ['08:10', '2026-12-02', ['12-01 08:10', '12-02 08:30']],
+    ['14:00', '2026-12-02', ['12-01 14:00', '12-02 08:30']],
+    ['21:30', '2026-12-02', ['12-01 21:30', '12-02 08:30']],
+    ['23:30', '2026-12-02', ['12-02 08:30']],
+    // Due the day after tomorrow: three days, one each. Found in the night, the morning's is the day before's.
+    ['06:00', '2026-12-03', ['12-01 08:30', '12-02 08:30', '12-03 08:30']],
+    ['08:10', '2026-12-03', ['12-01 08:10', '12-02 08:30', '12-03 08:30']],
+    ['14:00', '2026-12-03', ['12-01 14:00', '12-02 08:30', '12-03 08:30']],
+    ['21:30', '2026-12-03', ['12-01 21:30', '12-02 08:30', '12-03 08:30']],
+    ['23:30', '2026-12-03', ['12-02 08:30', '12-03 08:30']],
+    // Days away: when it is found, the day before, the day.
+    ['06:00', '2026-12-10', ['12-01 08:30', '12-09 08:30', '12-10 08:30']],
+    ['14:00', '2026-12-10', ['12-01 14:00', '12-09 08:30', '12-10 08:30']],
+    ['21:30', '2026-12-10', ['12-01 21:30', '12-09 08:30', '12-10 08:30']],
+    ['23:30', '2026-12-10', ['12-02 08:30', '12-09 08:30', '12-10 08:30']],
+  ]
+  for (const [found, by, said] of table) {
+    const s = await times(by, `${D} ${found}`)
+    assert.deepEqual(s.map((x) => x.at.getTime()), said.map((t) => at(`2026-${t}`)), `found ${found}, due ${by}`)
+    // Never two on one day of theirs, and each after the one before.
+    const days = s.map((x) => localDate(x.at, tz))
+    assert.equal(new Set(days).size, days.length, `one a day (found ${found}, due ${by})`)
+    assert.ok(s.every((x, i) => !i || x.at.getTime() > s[i - 1]!.at.getTime()))
+    // The last of them is never after the day it is due.
+    assert.ok(days.at(-1)! <= by)
+  }
+  // What each one says of its day.
   let s = await times('2026-12-10', '2026-12-01 14:00')
-  assert.deepEqual(s.map((x) => x.at.getTime()), [at('2026-12-01 14:00'), at('2026-12-09 08:30'), at('2026-12-10 09:00')])
   assert.match(s[0]!.instructions, /by Thursday,? 10 December 2026\./)
   assert.match(s[0]!.instructions, /sent 25 November 2026/)
-  // At night: the notice waits for the morning.
-  s = await times('2026-12-10', '2026-12-01 23:30')
-  assert.deepEqual(s.map((x) => x.at.getTime()), [at('2026-12-02 08:30'), at('2026-12-09 08:30'), at('2026-12-10 09:00')])
-  // Due tomorrow: today's notice is the one for the day before, and the day has its own.
+  assert.deepEqual(s.map((x) => x.key.replace(/^.*2026-12-10/, '') || 'notice'), ['notice', '-last', '-day'])
   s = await times('2026-12-02', '2026-12-01 14:00')
-  assert.deepEqual(s.map((x) => [x.at.getTime(), x.key]), [[at('2026-12-01 14:00'), 'due-support-registrar-example-2026-12-02'], [at('2026-12-02 09:00'), 'due-support-registrar-example-2026-12-02-day']])
   assert.match(s[0]!.instructions, /which is tomorrow/)
   assert.doesNotMatch(s[0]!.instructions, /This is the only reminder/)
-  // Noticed on the morning of the day before, a little before its hour: one message that day, not two.
-  s = await times('2026-12-10', '2026-12-09 08:10')
-  assert.deepEqual(s.map((x) => x.at.getTime()), [at('2026-12-09 08:10'), at('2026-12-10 09:00')])
-  // Due today, noticed late at night: it would be over by the morning, so it goes now, and it is the only one.
-  s = await times('2026-12-01', '2026-12-01 23:30')
-  assert.deepEqual(s.map((x) => x.at.getTime()), [at('2026-12-01 23:30')])
+  assert.equal(s[1]!.key, 'due-support-registrar-example-2026-12-02-day')
+  s = await times(D, '2026-12-01 23:30')
   assert.match(s[0]!.instructions, /which is today/)
   assert.match(s[0]!.instructions, /This is the only reminder/)
-  // Due today, noticed before their day began: the morning's notice is the day's, not one of two half an hour apart.
-  s = await times('2026-12-01', '2026-12-01 06:00')
-  assert.deepEqual(s.map((x) => x.at.getTime()), [at('2026-12-01 08:30')])
-  // Due the day after tomorrow, noticed at night: the morning's notice is the day before's, and the day has its own.
-  s = await times('2026-12-03', '2026-12-01 23:30')
-  assert.deepEqual(s.map((x) => x.at.getTime()), [at('2026-12-02 08:30'), at('2026-12-03 09:00')])
+  // A later one stays quiet when the same day already carried it another way (told in the night as what could not wait).
+  s = await times('2026-12-03', '2026-12-01 14:00')
+  for (const x of s) assert.match(x.instructions, /or that you already told them of this today, say nothing/)
 })
 
 test('one pair for a sender and a day, at most five new deadlines a day for one person, and at every pace', opts, async () => {
@@ -643,8 +669,8 @@ test('each reminder fires at its time as Impulse speaking first, with what to sa
   assert.match(describeEvent(evs[1] as never, tz), /Planned ahead \(nobody asked yet\): Last call\. A mail from support@registrar\.example/)
   assert.equal(evs[1]!.payload.planned, true)
   // And once more on the day itself, in its morning.
-  assert.equal(await fireDue(ids, localToDate('2026-12-10 08:59', tz)), 0)
-  assert.equal(await fireDue(ids, localToDate('2026-12-10 09:01', tz)), 1)
+  assert.equal(await fireDue(ids, localToDate('2026-12-10 08:29', tz)), 0)
+  assert.equal(await fireDue(ids, localToDate('2026-12-10 08:31', tz)), 1)
   evs = await timers()
   assert.equal(evs.length, 3)
   assert.match(describeEvent(evs[2] as never, tz), /Planned ahead \(nobody asked yet\): It is due today\. A mail from support@registrar\.example/)

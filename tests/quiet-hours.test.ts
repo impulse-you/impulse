@@ -143,14 +143,26 @@ test('a read of mail at night raises what cannot wait, once, and not what alread
   assert.equal(out.highlight, found().what, 'the morning\'s check-in still has it, if the night said nothing')
   assert.equal((await raised(u.id)).length, 1)
   m.done()
-  // A deadline that is due tonight is sent at once by its own reminder: the same mail is not raised a second way.
+  // The same mail may also give a deadline for today. Its own reminder waits for 08:30, which is too late for
+  // what the mail says cannot wait (a sale that closes at six in the morning), so in the night it is still raised.
   await q(`DELETE FROM events WHERE user_id = $1`, [u.id])
-  const day = new Intl.DateTimeFormat('en-CA', { timeZone: u.timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
-  const both = new ScriptedModel([], [{ ...nothing, urgent: [found()], deadlines: [{ what: 'Rebook the cancelled Skyline flight tonight or the fare is lost.', by: day, mail: 1, about_them: true }] }]).install()
+  const today = (zone: string) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+  const due = (zone: string) => ({ ...nothing, urgent: [found()], deadlines: [{ what: 'Rebook the cancelled Skyline flight tonight or the fare is lost.', by: today(zone), mail: 1, about_them: true }] })
+  const both = new ScriptedModel([], [due(u.timeZone)]).install()
   await distil(u, 'google', 'Recent email (newest first):\n- line | #1', SHOWN)
-  assert.equal((await raised(u.id)).length, 0)
+  assert.equal((await raised(u.id)).length, 1)
   assert.equal((await q(`SELECT 1 FROM schedules WHERE user_id = $1 AND payload->>'from' = 'mail'`, [u.id])).length, 1)
   both.done()
+  // In their day the deadline's own notice goes at once, so the mail is not raised a second way.
+  await q(`DELETE FROM events WHERE user_id = $1`, [u.id])
+  await q(`DELETE FROM schedules WHERE user_id = $1`, [u.id])
+  await users.update(u.id, { timeZone: DAYTIME() })
+  const inDay = (await users.byId(u.id))!
+  const again = new ScriptedModel([], [due(inDay.timeZone)]).install()
+  const out2 = await distil(inDay, 'google', 'Recent email (newest first):\n- line | #1', SHOWN)
+  assert.deepEqual([(await raised(u.id)).length, out2.highlight], [0, ''])
+  assert.equal((await q(`SELECT 1 FROM schedules WHERE user_id = $1 AND payload->>'from' = 'mail'`, [u.id])).length, 1)
+  again.done()
 })
 
 test('the agent is told it is night and to speak only if it cannot wait, and such a wake is sent at night', opts, async () => {
