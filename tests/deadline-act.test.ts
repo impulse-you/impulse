@@ -10,7 +10,8 @@ import { hasDb, wipe } from './helpers/testdb.ts'
 import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
-import { identities, messages, tasks, users, type User } from '../src/db/repo.ts'
+import { events, identities, messages, tasks, users, type User } from '../src/db/repo.ts'
+import { buildContext } from '../src/agent/context.ts'
 import { mainTools } from '../src/agent/tools.ts'
 import { taskTools } from '../src/agent/task.ts'
 import { bodyText } from '../src/connect/google.ts'
@@ -182,4 +183,17 @@ test('a mail that comes only as a web page still shows where its links go', () =
   assert.doesNotMatch(text, /<|color:red/)
   // A mail with a plain part is read from that, as before.
   assert.equal(bodyText({ mimeType: 'multipart/alternative', parts: [{ mimeType: 'text/plain', body: { data: Buffer.from('Plain words https://x.example/a').toString('base64url') } }, { mimeType: 'text/html', body: { data: Buffer.from(html).toString('base64url') } }] }), 'Plain words https://x.example/a')
+})
+
+test('the agent is told whether a sign-in is on file for the deadline, since it cannot look in the vault itself', opts, async () => {
+  const u = await person()
+  await noticeFired(u)
+  const woke = () => events.pending(u.id).then((evs) => buildContext(u, evs))
+  // Asked live with the sign-in saved and nothing said about it, the real agent reminded and started nothing,
+  // three runs of three: it had no way to know.
+  assert.match(await woke(), /They have saved no sign-in for registrar\.example, so this is not done unasked and a task for it would not start: tell them, and offer to do it/)
+  await vault.add(u.id, 'login', 'Registrar', { username: 'sam', password: 'pw-4' }, ['registrar.example'])
+  const shown = await woke()
+  assert.match(shown, /They have saved a sign-in for registrar\.example \(their vault\), so you have what this needs: do it for them now as the instructions say, with a task, which is kept to registrar\.example/)
+  assert.doesNotMatch(shown, /pw-4/)
 })

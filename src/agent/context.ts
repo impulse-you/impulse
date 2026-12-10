@@ -2,6 +2,7 @@
 // (never a replay of earlier reasoning): who the person is, their house rules,
 // relevant memories and observations, the recent conversation, open tasks,
 // schedules, and the new events that woke it.
+import { heldFor } from './kept.ts'
 import { callText, recentCalls } from '../voice/history.ts'
 import { selfLine } from '../voice/persona.ts'
 import { personaFor, voiceLine } from '../voice/voices.ts'
@@ -311,6 +312,15 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   const happened: string[] = []
   for (const e of evs) {
     let line = describeEvent(e, tz)
+    // A deadline their mail gave: whether a sign-in for the sender's site is on file decides if it is done for them
+    // or offered (connect/deadlines.ts), and the agent cannot look in the vault itself. Asked live without this
+    // line, it reminded and started nothing though the sign-in was there. The same check holds the task (kept.ts).
+    const due = e.kind === 'timer' && (e.payload as { planned?: boolean; scheduleId?: string }).planned ? await heldFor(user.id, [String((e.payload as { scheduleId?: string }).scheduleId ?? '')]) : undefined
+    if (due?.site) {
+      line += due.sites.length
+        ? `\n(They have saved a sign-in for ${due.site} (their vault), so you have what this needs: do it for them now as the instructions say, with a task, which is kept to ${due.sites.join(', ')}.)`
+        : `\n(They have saved no sign-in for ${due.site}, so this is not done unasked and a task for it would not start: tell them, and offer to do it.)`
+    }
     // A reply to a particular message: show which one, so "yes" or "that one" is read against it.
     const rp = e.payload as { replyTo?: string; channel?: string; attachments?: unknown[] }
     // WhatsApp sends no reply link for a reply to an album, so a bare "what is this?" may point at one.
