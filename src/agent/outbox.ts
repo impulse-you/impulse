@@ -50,9 +50,12 @@ export function threadOf(id: Identity): string {
 async function unpromptedCounts(user: User, now: Date) {
   const rows = await messages.unpromptedSince(user.id, new Date(now.getTime() - 2 * 86400_000))
   const today = localDay(now, user.timeZone)
+  // By the wake, not by the message: one check-in sent as a text and its link is one, for the day's share and for
+  // the back-off. Counted by message, a single check-in with a link was two unanswered, and silenced the day.
+  const wakes = (of: typeof rows) => new Set(of.map((r) => r.wake)).size
   return {
-    today: rows.filter((r) => localDay(r.createdAt, user.timeZone) === today).length,
-    unanswered: rows.filter((r) => !user.lastUserMsgAt || r.createdAt > user.lastUserMsgAt).length,
+    today: wakes(rows.filter((r) => localDay(r.createdAt, user.timeZone) === today)),
+    unanswered: wakes(rows.filter((r) => !user.lastUserMsgAt || r.createdAt > user.lastUserMsgAt)),
   }
 }
 
@@ -227,6 +230,8 @@ type SendOptions = {
   userScheduled?: boolean
   /** It cannot wait for their morning (policy.ts): it may go at night, whatever their day's share or the back-off. */
   urgent?: boolean
+  /** It is about a date (policy.ts): the back-off does not hold it. */
+  dated?: boolean
   /** The person asked for this (the outcome of a task they started, the line saying a turn failed): it may go by email as the last resort. */
   asked?: boolean
   now?: Date
@@ -302,6 +307,7 @@ async function sendVia(user: User, message: Outbound, o: SendOptions, tried: str
     hasLink: /https?:\/\//.test(text),
     ...(o.userScheduled ? { userScheduled: true } : {}),
     ...(o.urgent ? { urgent: true } : {}),
+    ...(o.dated ? { dated: true } : {}),
   })
   if (!verdict.ok) {
     // WhatsApp will not carry a message more than a day after they last wrote there (an approved template

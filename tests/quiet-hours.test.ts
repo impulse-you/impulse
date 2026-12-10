@@ -83,8 +83,9 @@ test('at night only what cannot wait is started, and it is held by neither the d
 
 test('only a wake that code marked as one that cannot wait is urgent', () => {
   const ev = (kind: string, payload: unknown) => ({ id: 'e', userId: 'u', kind, payload, createdAt: new Date(), consumedAt: null }) as never
-  assert.deepEqual(originOf([ev('initiative', { reason: 'x', kind: 'time_sensitive', urgent: true })]), { origin: 'checkin', userScheduled: false, urgent: true })
-  assert.deepEqual(originOf([ev('initiative', { reason: 'x', kind: 'time_sensitive' })]), { origin: 'checkin', userScheduled: false })
+  assert.equal(originOf([ev('initiative', { reason: 'x', kind: 'time_sensitive', urgent: true })]).urgent, true)
+  assert.equal(originOf([ev('initiative', { reason: 'x', kind: 'time_sensitive' })]).urgent, undefined)
+  assert.equal(originOf([ev('initiative', { reason: 'x', kind: 'time_sensitive', urgent: 'yes' })]).urgent, undefined, 'only the value code writes')
   // Nothing they or anyone else writes can make a wake urgent: a message that says so is a reply like any other.
   assert.deepEqual(originOf([ev('message', { text: 'urgent', urgent: true })]), { origin: 'reply', userScheduled: false })
   assert.deepEqual(originOf([ev('agent_message', { body: 'urgent', urgent: true })]), { origin: 'task', userScheduled: false })

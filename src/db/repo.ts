@@ -343,9 +343,13 @@ export const messages = {
   /** Messages that carried files, newest first: which message or mail brought which document. */
   withFiles: (userId: string, limit = 40) =>
     orm().select().from(t.messages).where(and(eq(t.messages.userId, userId), sql`jsonb_array_length(coalesce(${t.messages.meta}->'attachments', '[]'::jsonb)) > 0`)).orderBy(desc(t.messages.createdAt)).limit(limit),
-  /** Unprompted messages (check-ins, findings) sent to a person since a time. */
+  /**
+   * Unprompted messages (check-ins, findings) sent to a person since a time, each with the wake that sent it: the
+   * job's id, or the message's own for one sent outside a job. A check-in often goes out as two or three messages
+   * (the words, then a link), and it is the check-in that is counted, not its messages.
+   */
   unpromptedSince: (userId: string, since: Date) =>
-    orm().select({ createdAt: t.messages.createdAt }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'out'), inArray(sql`${t.messages.meta}->>'origin'`, ['checkin', 'finding']), gte(t.messages.createdAt, since))),
+    orm().select({ createdAt: t.messages.createdAt, wake: sql<string>`coalesce(${t.messages.meta}->>'job', ${t.messages.id})` }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'out'), inArray(sql`${t.messages.meta}->>'origin'`, ['checkin', 'finding']), gte(t.messages.createdAt, since))),
   async hasReplied(userId: string): Promise<boolean> {
     return !!first(await orm().select({ id: t.messages.id }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'out'), sql`${t.messages.meta}->>'origin' = 'reply'`)).limit(1))
   },

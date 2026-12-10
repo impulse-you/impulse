@@ -4,7 +4,8 @@
 // - Replies to something the user just said always go.
 // - Unprompted messages (check-ins, findings, briefs) respect quiet hours
 //   (22:00 to 08:00 in the user's time zone), a daily cap, and back-off when
-//   the user ignored the last ones.
+//   the user ignored the last ones. The back-off is for what can as well be said later: what is about a date
+//   (`dated`: the evening before something, a deadline) is not held by it.
 // - The one exception is what cannot wait for the morning (`urgent`): a wake that code marked so, from a mail
 //   that says something is lost by then (connect/urgent.ts). The owner's decision of 2026-12-11: very urgent, or
 //   Impulse never disturbs in the quiet hours. What the person asked for themselves (a reply, their own reminder,
@@ -56,6 +57,12 @@ export interface PolicyInput {
   cap?: number
   /** It cannot wait for their morning: set only in code (turn.ts originOf), never by a model or by what anyone wrote. */
   urgent?: boolean
+  /**
+   * It is about a date: the note the evening before something, or a thing with a deadline (turn.ts originOf). The
+   * back-off does not hold it, since whether they answered the last check-in says nothing about tomorrow's event.
+   * The day's share and the quiet hours still do.
+   */
+  dated?: boolean
 }
 
 /**
@@ -106,7 +113,7 @@ export function mayDeliver(p: PolicyInput): PolicyResult {
   if (!p.userScheduled && quietAt(p.now, p.timeZone)) return { ok: false, reason: 'quiet_hours' }
   if (p.origin !== 'brief') {
     if (p.unpromptedToday >= (p.cap ?? DAILY_UNPROMPTED_CAP)) return { ok: false, reason: 'daily_cap' }
-    if (p.unansweredUnprompted >= BACK_OFF_AFTER) return { ok: false, reason: 'back_off' }
+    if (!p.dated && p.unansweredUnprompted >= BACK_OFF_AFTER) return { ok: false, reason: 'back_off' }
   }
   return { ok: true }
 }
