@@ -5,6 +5,10 @@
 // - Unprompted messages (check-ins, findings, briefs) respect quiet hours
 //   (22:00 to 08:00 in the user's time zone), a daily cap, and back-off when
 //   the user ignored the last ones.
+// - The one exception is what cannot wait for the morning (`urgent`): a wake that code marked so, from a mail
+//   that says something is lost by then (connect/urgent.ts). The owner's decision of 2026-12-11: very urgent, or
+//   Impulse never disturbs in the quiet hours. What the person asked for themselves (a reply, their own reminder,
+//   the outcome of their work) is not Impulse starting anything, and is not held.
 // - WhatsApp allows free-form messages only within 24 hours of the user's last
 //   message; beyond it a message needs an approved template (blocked today).
 // - Linq: no links in the first message of a new chat.
@@ -50,6 +54,21 @@ export interface PolicyInput {
   userScheduled?: boolean
   /** How many unprompted messages a day this person wants at most (their pace); DAILY_UNPROMPTED_CAP if not given. */
   cap?: number
+  /** It cannot wait for their morning: set only in code (turn.ts originOf), never by a model or by what anyone wrote. */
+  urgent?: boolean
+}
+
+/**
+ * The quiet hours, by the person's own clock: from 22:00 until 08:00. Said once here, for the send below, for the
+ * reminders held until morning (db/repo.ts AWAKE), for what cannot wait (connect/urgent.ts) and for the owner's
+ * alerts (safety/alerts.ts). The check-in pass keeps a shorter day of its own (09:00 to 20:59, worker.ts), and a
+ * planned offer an earlier evening (memory/patterns.ts nextMorning): both lie inside these hours' day.
+ */
+export const QUIET_FROM = 22
+export const QUIET_UNTIL = 8
+export const quietAt = (now: Date, timeZone: string): boolean => {
+  const h = localHour(now, timeZone)
+  return h >= QUIET_FROM || h < QUIET_UNTIL
 }
 
 /** `no_channel` is never decided here: sendToUser gives it when the person has no app it can reach them on. */
@@ -82,8 +101,9 @@ export function mayDeliver(p: PolicyInput): PolicyResult {
     if (sinceUser > 24 * 3600_000) return { ok: false, reason: 'whatsapp_window' }
   }
   if (!unprompted) return { ok: true }
-  const h = localHour(p.now, p.timeZone)
-  if (!p.userScheduled && (h >= 22 || h < 8)) return { ok: false, reason: 'quiet_hours' }
+  // What cannot wait is held by nothing of Impulse's own: not the night, the day's share or the back-off.
+  if (p.urgent) return { ok: true }
+  if (!p.userScheduled && quietAt(p.now, p.timeZone)) return { ok: false, reason: 'quiet_hours' }
   if (p.origin !== 'brief') {
     if (p.unpromptedToday >= (p.cap ?? DAILY_UNPROMPTED_CAP)) return { ok: false, reason: 'daily_cap' }
     if (p.unansweredUnprompted >= BACK_OFF_AFTER) return { ok: false, reason: 'back_off' }

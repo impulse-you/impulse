@@ -1,4 +1,5 @@
 import { hasDb, wipe } from './helpers/testdb.ts'
+import { dayZone } from './helpers/zones.ts'
 import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { FakeChannel } from '../src/gateway/fake.ts'
@@ -91,7 +92,8 @@ test('one waiting-on-you nudge after 30 minutes, never two (R9.10)', opts, async
   const t = await tasks.create(u.id, 'Order wafers', 'm0', 'whatsapp')
   await tasks.update(t.id, { status: 'waiting_on_user', waitingFor: 'delivery address and how to pay' })
   await q(`UPDATE tasks SET updated_at = now() - interval '31 minutes' WHERE id = $1`, [t.id])
-  await q(`UPDATE users SET last_user_msg_at = now() - interval '40 minutes' WHERE id = $1`, [u.id])
+  // In their day: at night the reminder waits for the morning (tests/quiet-hours.test.ts).
+  await q(`UPDATE users SET last_user_msg_at = now() - interval '40 minutes', time_zone = $2 WHERE id = $1`, [u.id, dayZone()])
   await sendNudges()
   await sendNudges()
   const evs = await events.take(u.id)
