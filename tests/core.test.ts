@@ -230,6 +230,39 @@ test('arrive and leave watches fire on shared locations (R9.7)', opts, async () 
   assert.ok(evs.includes('timer'), 'arrival fires the watch')
 })
 
+test('a watch asked for once fires the first time and then stops, however often they come and go', opts, async () => {
+  const u = await activeUser()
+  const { placeTools, onLocation } = await import('../src/place/places.ts')
+  const watch = placeTools(u).find((x) => x.name === 'watch_place')!
+  // "Let Dipali know once I reach home": tonight, not every time they come home from now on.
+  await watch.run({ name: 'Home', lat: 18.5362, lon: 73.8939, radius_m: 200, on: 'arrive', once: true, instructions: 'tell Dipali I have reached home' })
+  await watch.run({ name: 'Office', lat: 18.6, lon: 73.9, radius_m: 200, on: 'arrive', instructions: 'remind me to call Raj' })
+  const fired = async () => (await events.take(u.id)).filter((e) => e.kind === 'timer').map((e) => String((e.payload as { title?: string }).title))
+  const home = { lat: 18.5365, lon: 73.8941 }
+  const away = { lat: 18.52, lon: 73.85 }
+  const office = { lat: 18.6001, lon: 73.9001 }
+  await onLocation(u.id, away)
+  // Two readings at home arrive in the same moment (the phone's own "arrived" and a live location): one firing.
+  await Promise.all([onLocation(u.id, home, 'arrive'), onLocation(u.id, home, 'arrive'), onLocation(u.id, home)])
+  assert.deepEqual(await fired(), ['Home'])
+  const active = async () => (await q<{ title: string }>(`SELECT title FROM schedules WHERE user_id = $1 AND kind = 'place' AND active ORDER BY title`, [u.id])).map((r) => r.title)
+  assert.deepEqual(await active(), ['Office'], 'the one-time watch has stopped, and is kept as a finished one')
+  // Out and home again the next day: nothing more.
+  await onLocation(u.id, away)
+  await onLocation(u.id, home, 'arrive')
+  assert.deepEqual(await fired(), [])
+  // A watch without it goes on firing each time, as before.
+  await onLocation(u.id, office)
+  await onLocation(u.id, away)
+  await onLocation(u.id, office)
+  assert.deepEqual(await fired(), ['Office', 'Office'])
+  assert.deepEqual(await active(), ['Office'])
+  // How each is described where they see their schedules.
+  const { scheduleView } = await import('../src/schedule/list.ts')
+  const rows = await q<{ id: string; kind: string; title: string; cron: null; nextRunAt: null; payload: unknown }>(`SELECT id, kind, title, cron, next_run_at AS "nextRunAt", payload FROM schedules WHERE user_id = $1 AND kind = 'place' ORDER BY title`, [u.id])
+  assert.deepEqual(rows.map((r) => scheduleView(r, 'Asia/Kolkata').detail), ['The next time you arrive, once, from the locations you share.', 'Each time you arrive, from the locations you share.'])
+})
+
 test('the first iMessage to someone starts with Impulse\'s contact card (R2.4)', opts, async () => {
   const im = new FakeChannel('imessage')
   setChannels({ get: (k) => (k === 'imessage' ? im : k === 'whatsapp' ? wa : undefined) })

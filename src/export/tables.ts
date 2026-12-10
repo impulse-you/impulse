@@ -142,10 +142,10 @@ export async function taskFiles(u: User, c: Clock, w: Scrub = asIs): Promise<Fil
     if (typeof id === 'string') times.set(id, (times.get(id) ?? 0) + 1)
   }
   const reminders = csv(['Reminder', 'Set up on', 'What Impulse does', 'When it goes off', 'Where it stands', 'Last went off', 'Times it went off'], scheds.map((s) => {
-    const p = (s.payload ?? {}) as { instructions?: unknown; on?: string; lat?: number; lon?: number; radius?: number; mail?: { from?: string; until?: number } }
+    const p = (s.payload ?? {}) as { instructions?: unknown; on?: string; once?: boolean; lat?: number; lon?: number; radius?: number; mail?: { from?: string; until?: number } }
     // The place they named, as the map point and distance they gave it, and who a mail wait is watching for.
     const spot = typeof p.lat === 'number' && typeof p.lon === 'number' ? `, within ${p.radius ?? 150} metres of ${p.lat}, ${p.lon}` : ''
-    const when = s.kind === 'place' ? `Each time you ${p.on === 'leave' ? 'leave' : 'arrive at'} this place${spot}`
+    const when = s.kind === 'place' ? `${p.once ? 'The next time' : 'Each time'} you ${p.on === 'leave' ? 'leave' : 'arrive at'} this place${p.once ? ', once' : ''}${spot}`
       : s.kind === 'mail' ? `While waiting for an email${p.mail?.from ? ` from ${p.mail.from}` : ''}${p.mail?.until ? `, until ${c.cell(new Date(p.mail.until))}` : ''}`
       : [GOES_OFF[s.kind], s.cron ? twelveHour(describeCron(s.cron) ?? 'Repeats on a set schedule') : s.nextRunAt ?? s.lastRunAt ? `Once, on ${c.cell(s.nextRunAt ?? s.lastRunAt)}` : 'Once']
         .filter(Boolean).map((x, i) => (i ? x!.charAt(0).toLowerCase() + x!.slice(1) : x)).join(', ')

@@ -26,6 +26,8 @@ interface PlaceWatch {
   on: 'arrive' | 'leave'
   instructions: string
   inside?: boolean
+  /** Asked for one time ("let her know when I get home tonight"): it stops when it has fired. */
+  once?: boolean
 }
 
 /**
@@ -49,7 +51,11 @@ export async function onLocation(userId: string, at: { lat: number; lon: number 
     const inside = declared ? declared === 'arrive' : d <= p.radius
     const was = p.inside
     const crossed = declared ? declared === p.on : was !== undefined && was !== inside && ((p.on === 'arrive' && inside) || (p.on === 'leave' && !inside))
-    if (crossed) await events.add(userId, 'timer', { scheduleId: w.id, kind: 'place', title: w.title, instructions: p.instructions })
+    // A one-time watch is stopped as it fires, in one statement, and fires only for the reading that stopped it:
+    // the phone's own "arrived" and a live location often come in the same moment, and the person it is for
+    // must be told once.
+    const mine = crossed && p.once ? (await orm().update(schedules).set({ active: false, lastRunAt: new Date() }).where(and(eq(schedules.id, w.id), eq(schedules.active, true))).returning({ id: schedules.id })).length > 0 : crossed
+    if (mine) await events.add(userId, 'timer', { scheduleId: w.id, kind: 'place', title: w.title, instructions: p.instructions })
     if (was !== inside) await orm().update(schedules).set({ payload: { ...p, inside } }).where(eq(schedules.id, w.id))
   }
 }
@@ -74,11 +80,11 @@ export function placeTools(u: User): Tool[] {
     },
     {
       name: 'watch_place',
-      description: 'Do something when the person arrives at or leaves a place (from the locations they share): "when I get to the office, remind me to call Raj". Give coordinates (look them up), a radius in metres, and what to do.',
-      input_schema: { type: 'object', properties: { name: { type: 'string' }, lat: { type: 'number' }, lon: { type: 'number' }, radius_m: { type: 'number' }, on: { type: 'string', enum: ['arrive', 'leave'] }, instructions: { type: 'string' } }, required: ['name', 'lat', 'lon', 'on', 'instructions'], additionalProperties: false },
+      description: 'Do something when the person arrives at or leaves a place (from the locations they share): "when I get to the office, remind me to call Raj". Give coordinates (look them up), a radius in metres, and what to do. Set once for something asked for one time ("let Dipali know once I reach home"): it then fires the next time only and stops. Without it the watch fires every time.',
+      input_schema: { type: 'object', properties: { name: { type: 'string' }, lat: { type: 'number' }, lon: { type: 'number' }, radius_m: { type: 'number' }, on: { type: 'string', enum: ['arrive', 'leave'] }, once: { type: 'boolean' }, instructions: { type: 'string' } }, required: ['name', 'lat', 'lon', 'on', 'instructions'], additionalProperties: false },
       async run(i) {
-        const [w] = await orm().insert(schedules).values({ userId: u.id, kind: 'place', title: String(i.name), payload: { lat: Number(i.lat), lon: Number(i.lon), radius: Number(i.radius_m ?? 150), on: i.on, instructions: String(i.instructions) } }).returning({ id: schedules.id })
-        return `Watching ${i.name} (id ${w!.id}). It fires from the locations that reach you, so it fires on its own only while their phone sends them. ${SHARE_HOW()}`
+        const [w] = await orm().insert(schedules).values({ userId: u.id, kind: 'place', title: String(i.name), payload: { lat: Number(i.lat), lon: Number(i.lon), radius: Number(i.radius_m ?? 150), on: i.on, instructions: String(i.instructions), ...(i.once === true ? { once: true } : {}) } }).returning({ id: schedules.id })
+        return `Watching ${i.name} (id ${w!.id})${i.once === true ? ', once' : ''}. It fires from the locations that reach you, so it fires on its own only while their phone sends them. ${SHARE_HOW()}`
       },
     },
   ]
