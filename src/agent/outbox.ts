@@ -207,7 +207,7 @@ async function alertRefused(user: User | undefined, kind: ChannelKind, why: stri
     ? `Impulse could not reply on WhatsApp to a new person (number ending ${user!.phone.slice(-4)}). Meta's test number only messages numbers registered in Meta's dashboard (WhatsApp, API Setup, "To"). Add them there, or move to a real WhatsApp number.`
     : ONE_PERSON[kind]?.has(code)
       ? `${kind} refused a message to one person with error ${code}${said}. That code is about their chat and not the account, and what was refused is sent another way when they have one.`
-      : `${kind} refused a message with error ${code}${said}. People on ${kind} may not be getting messages until it is fixed, so check that account with the provider.`, windows.HOUR)
+      : `${kind} refused a message with error ${code}${said}. People on ${kind} may not be getting messages until it is fixed, so check that account with the provider.`, windows.HOUR, { canWait: !test && !!ONE_PERSON[kind]?.has(code) })
 }
 
 /**
@@ -225,6 +225,8 @@ type SendOptions = {
   taskId?: string | null
   /** A reminder or brief they set: it may go at night, and by email as the last resort. */
   userScheduled?: boolean
+  /** It cannot wait for their morning (policy.ts): it may go at night, whatever their day's share or the back-off. */
+  urgent?: boolean
   /** The person asked for this (the outcome of a task they started, the line saying a turn failed): it may go by email as the last resort. */
   asked?: boolean
   now?: Date
@@ -299,6 +301,7 @@ async function sendVia(user: User, message: Outbound, o: SendOptions, tried: str
     unansweredUnprompted: counts.unanswered,
     hasLink: /https?:\/\//.test(text),
     ...(o.userScheduled ? { userScheduled: true } : {}),
+    ...(o.urgent ? { urgent: true } : {}),
   })
   if (!verdict.ok) {
     // WhatsApp will not carry a message more than a day after they last wrote there (an approved template

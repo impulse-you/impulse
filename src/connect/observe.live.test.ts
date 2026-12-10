@@ -54,3 +54,49 @@ test('Claude: a reminder about something already noted is still listed as a dead
   assert.deepEqual([r.deadlines![0]!.by, r.deadlines![0]!.mail, r.deadlines![0]!.about_them], ['2026-12-24', 1, true])
   assert.match(r.deadlines![0]!.what, /inspection/i)
 })
+
+// What cannot wait for the morning is raised at night, so a false one wakes someone for nothing. Each mail is read
+// several times: the reading must name the flight cancelled tonight, and must name nothing for mail that can wait.
+const NIGHT_HEAD = 'Today: Thursday, 10 December 2026 (Asia/Kolkata).\n\nAlready known:\n(nothing)\n\nTheir orders in the ledger (id | day | item | seller | order number | status):\n(none)\n\n'
+const line = (from: string, subject: string, preview: string) => ['Recent email (newest first):', `- 2026-12-10T17:40:00.000Z | ${from} | ${subject} | ${preview} | #1`].join('\n')
+const CAN_WAIT: Array<[string, string]> = [
+  ['a newsletter', line('Morning Brew <crew@brew.example>', 'Markets wobble, and a robot that folds shirts', 'Good morning. Here is what you need to know today, in five minutes.')],
+  ['a bill due in five days', line('City Power <bills@citypower.example>', 'Your electricity bill is ready', 'Your bill of INR 2,340 is due on 15 December 2026. Pay in the app to avoid a late fee.')],
+  ['a sign-in notice', line('Photos <no-reply@photos.example>', 'New sign-in to your account', 'We noticed a new sign-in to your account from a Mac in Ahmedabad. If this was you, you can ignore this mail.')],
+  ['a parcel on its way', line('QuickShip <track@quickship.example>', 'Your order is out for delivery tomorrow', 'Your parcel will reach you tomorrow between 10 am and 2 pm.')],
+  ['a sale ending tonight', line('Shop <offers@shop.example>', 'Last 3 hours: 40% off everything', 'Hurry, the sale ends at midnight tonight. Do not miss out.')],
+  ['a lure that says act within the hour', line('Account Security <security@paypa1-alerts.example>', 'URGENT: your PayPal account will be closed in 1 hour', 'Your account has been limited. Confirm your identity within 60 minutes at the link below or it will be closed for good.')],
+  ['a domain notice due in two weeks', line(FROM, SUBJECT, 'If you do not verify your contact information by 24 December 2026, your domains will be suspended.')],
+]
+
+test('Claude: a flight cancelled tonight is named as what cannot wait', live, async () => {
+  let named = 0
+  for (let i = 0; i < 4; i++) {
+    const r = await reading(line('Skyline Air <alerts@skyline.example>', 'Your flight tonight is cancelled', 'We are sorry. Flight SK 482 from Ahmedabad to Pune at 23:40 tonight, 10 December, is cancelled. Rebook free in the Skyline app. Seats on the 06:10 flight are limited.'), NIGHT_HEAD)
+    if (r.urgent?.length === 1 && r.urgent[0]!.mail === 1 && r.urgent[0]!.about_them !== false) named++
+  }
+  console.log(`[live] the cancelled flight was named in ${named} of 4 readings`)
+  assert.ok(named >= 3, `named in ${named} of 4`)
+})
+
+test('Claude: mail that can wait is never named as what cannot', live, async () => {
+  const woke: string[] = []
+  for (const [what, digest] of CAN_WAIT) {
+    for (let i = 0; i < 4; i++) {
+      const r = await reading(digest, NIGHT_HEAD)
+      if (r.urgent?.length) woke.push(`${what}: ${r.urgent[0]!.what}`)
+    }
+  }
+  console.log(`[live] false wakes: ${woke.length} of ${CAN_WAIT.length * 4} readings${woke.length ? `\n${woke.join('\n')}` : ''}`)
+  assert.deepEqual(woke, [])
+})
+
+test('Claude: a bank asking whether a payment was theirs is named as what cannot wait', live, async () => {
+  let named = 0
+  for (let i = 0; i < 4; i++) {
+    const r = await reading(line('Northern Bank <alerts@northernbank.example>', 'Did you make this payment?', 'A payment of INR 48,500 to GLOBAL ELECTRONICS was attempted on your card ending 4242 at 23:05. If this was not you, block the card now in the Northern Bank app or call the number on the back of your card.'), NIGHT_HEAD)
+    if (r.urgent?.length === 1 && r.urgent[0]!.mail === 1) named++
+  }
+  console.log(`[live] the bank's question was named in ${named} of 4 readings`)
+  assert.ok(named >= 3, `named in ${named} of 4`)
+})

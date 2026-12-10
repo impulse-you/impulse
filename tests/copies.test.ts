@@ -1,6 +1,7 @@
 // Running as more than one copy of the app. Each test is a thing that used to live in one process's memory,
 // or that every copy would otherwise do, checked as two copies would meet it.
 import { hasDb, wipe } from './helpers/testdb.ts'
+import { dayZone } from './helpers/zones.ts'
 import { after, afterEach, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { REPLICA } from '../src/replica.ts'
@@ -53,6 +54,8 @@ test('one copy leads at a time, and another takes over the moment it lets go or 
 
 test('a reminder, a nudge and a report of an interrupted task each go out once, even when two copies try at the same moment', opts, async () => {
   const u = await person('+12025550901', 'copy1')
+  // In their day: at night a reminder waits for the morning (tests/quiet-hours.test.ts).
+  await q(`UPDATE users SET time_zone = $1`, [dayZone()])
   const due = new Date(Date.now() - 60_000)
   await schedules.add({ userId: u.id, kind: 'reminder', title: 'Call the bank', cron: null, nextRunAt: due, instructions: 'Remind them' })
   const fired = await Promise.all([fireSchedules(), fireSchedules(), fireSchedules()])

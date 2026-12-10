@@ -9,6 +9,7 @@ import { db, one, orm, q, tx } from './pool.ts'
 import { changed } from './changes.ts'
 import { jobsQueued } from './wake.ts'
 import { THREAD_LOCKS } from './locks.ts'
+import { QUIET_FROM, QUIET_UNTIL } from '../agent/policy.ts'
 import * as t from './schema.ts'
 import type { MachineKind, SandboxRegistry, SweepFacts } from '../computer/e2b.ts'
 import { seal, unseal } from '../vault/kms.ts'
@@ -73,6 +74,11 @@ export async function unknownZones(): Promise<Array<{ id: string; timeZone: stri
   return q<{ id: string; timeZone: string }>(`SELECT id, time_zone AS "timeZone" FROM users WHERE status = 'active' AND time_zone NOT IN (SELECT name FROM pg_timezone_names) LIMIT 50`)
 }
 
+/**
+ * True outside the person's quiet hours (agent/policy.ts QUIET_FROM and QUIET_UNTIL; an unknown zone counts as UTC).
+ * `$NOW` is the moment. For what Impulse starts itself and can as well say in the morning.
+ */
+const AWAKE = `extract(hour from ($NOW::timestamptz at time zone (case when u.time_zone in (select name from pg_timezone_names) then u.time_zone else 'UTC' end))) between ${QUIET_UNTIL} and ${QUIET_FROM - 1}`
 /** True in the person's daytime (09:00 to 20:59 in their time zone; an unknown zone counts as UTC). `$NOW` is the moment. */
 const DAYTIME = `extract(hour from ($NOW::timestamptz at time zone (case when u.time_zone in (select name from pg_timezone_names) then u.time_zone else 'UTC' end))) between 9 and 20`
 
@@ -747,12 +753,15 @@ export const tasks = {
   },
   /**
    * Waiting on the person for at least `ms`, not yet reminded, and the person has been quiet for at least `ms` too.
+   * Never in their quiet hours: a reminder is not worth waking anyone for, so one that falls due at night goes in
+   * the morning. Held here and not at the send, where a reminder already marked as sent would be lost.
    * A batch at a time, oldest first: a pass never takes longer than a moment, however many are due.
    */
   needingNudge: async (ms: number, now = new Date(), limit = BATCH) =>
     (await q<Task>(`SELECT ${TASK_COLS} FROM tasks t JOIN users u ON u.id = t.user_id
        WHERE t.status = 'waiting_on_user' AND t.nudged_at IS NULL AND t.updated_at < $1 AND (u.last_user_msg_at IS NULL OR u.last_user_msg_at <= $1)
-       ORDER BY t.updated_at LIMIT $2`, [new Date(now.getTime() - ms), limit])),
+         AND ${AWAKE.replace('$NOW', '$3')}
+       ORDER BY t.updated_at LIMIT $2`, [new Date(now.getTime() - ms), limit, now])),
   /** Waiting on the person for at least `ms`, and it is daytime for them. A batch at a time, oldest first. */
   waitingSince: async (ms: number, now = new Date(), limit = BATCH) =>
     (await q<Task>(`SELECT ${TASK_COLS} FROM tasks t JOIN users u ON u.id = t.user_id
@@ -783,11 +792,12 @@ export const loops = {
   /** The person wrote: whatever was open is answered (if Impulse still needs something, it says so again). */
   answered: (userId: string, at = new Date()) => orm().update(t.openLoops).set({ closedAt: at, outcome: 'answered' }).where(and(eq(t.openLoops.userId, userId), isNull(t.openLoops.closedAt))),
   /** Open for at least `ms`, not yet reminded. */
-  /** Open for at least `ms`, not yet reminded, and the person has been quiet for at least `ms`. A batch, oldest first. */
+  /** Open for at least `ms`, not yet reminded, the person has been quiet for at least `ms`, and it is not their quiet hours. A batch, oldest first. */
   needingNudge: async (ms: number, now = new Date(), limit = BATCH) =>
     (await q<Loop>(`SELECT ${LOOP_COLS} FROM open_loops l JOIN users u ON u.id = l.user_id
        WHERE l.closed_at IS NULL AND l.nudged_at IS NULL AND l.opened_at < $1 AND (u.last_user_msg_at IS NULL OR u.last_user_msg_at <= $1)
-       ORDER BY l.opened_at LIMIT $2`, [new Date(now.getTime() - ms), limit])),
+         AND ${AWAKE.replace('$NOW', '$3')}
+       ORDER BY l.opened_at LIMIT $2`, [new Date(now.getTime() - ms), limit, now])),
   /**
    * A note beside a task that waits on the same person is the same wait said twice: the task is followed up,
    * and the note is closed. A batch at a time, taken with SKIP LOCKED like every pass.

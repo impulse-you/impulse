@@ -2,6 +2,7 @@
 // two days, as a good assistant would. (Seen in Instinct: a note two days after the person went quiet,
 // "I'll let the wafer order go for now. If you want it back, just send the delivery address".)
 import { hasDb, wipe } from './helpers/testdb.ts'
+import { dayZone } from './helpers/zones.ts'
 import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
@@ -95,6 +96,8 @@ test('a message that asks for something Impulse needs is remembered as waiting, 
 
 test('one reminder half an hour after the person goes quiet, however many copies are looking, even if they wrote about other things first', opts, async () => {
   const u = await person()
+  // In their day: at night a reminder waits for the morning (tests/quiet-hours.test.ts).
+  await q(`UPDATE users SET time_zone = $1`, [dayZone()])
   await sendTool(u).run({ text: 'Where should it go?', waiting_on: ask })
   await Promise.all([sendNudges(), sendNudges()])
   assert.deepEqual(await nudges(u.id), [], 'not yet: they have had no time to answer')
@@ -115,6 +118,8 @@ test('one reminder half an hour after the person goes quiet, however many copies
   // reminder came at 11:32. While they are writing, no reminder; half an hour after they stop, one.
   await wipe()
   const v = await person()
+  // In their day: at night a reminder waits for the morning (tests/quiet-hours.test.ts).
+  await q(`UPDATE users SET time_zone = $1`, [dayZone()])
   await sendTool(v).run({ text: 'Where should it go?', waiting_on: ask })
   await q(`UPDATE open_loops SET opened_at = now() - interval '2 hours'`)
   await handleInbound(inbound('Can you store my card details?'), deps)
@@ -290,7 +295,8 @@ test('a note and a task that wait for the same thing bring one reminder and one 
   const t = await tasks.create(u.id, 'Order Balaji wafers on Blinkit', 'wamid.ask', 'whatsapp', 'Order it')
   await q(`UPDATE tasks SET status = 'waiting_on_user', waiting_for = 'the delivery address', updated_at = now() WHERE id = $1`, [t.id])
   await sendTool(u).run({ text: 'Where should it go?', waiting_on: ask })
-  await q(`UPDATE users SET last_user_msg_at = now() - interval '40 minutes' WHERE id = $1`, [u.id])
+  // In their day: at night the reminder waits for the morning (tests/quiet-hours.test.ts).
+  await q(`UPDATE users SET last_user_msg_at = now() - interval '40 minutes', time_zone = $2 WHERE id = $1`, [u.id, dayZone()])
   await q(`UPDATE tasks SET updated_at = now() - interval '31 minutes'`)
   await q(`UPDATE open_loops SET opened_at = now() - interval '31 minutes'`)
   assert.equal(await sendNudges(), 1)

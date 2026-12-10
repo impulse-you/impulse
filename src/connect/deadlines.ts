@@ -27,6 +27,23 @@ import type { Shown } from './observe.ts'
  */
 export const LINK = /https?:\/\/\S+|\bwww\.\S+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\/\S+/gi
 
+/**
+ * The address a numbered mail came from, and its host: the one in angle brackets when there is a name beside it,
+ * since the name is whatever the sender chose to write (another service's address included). Undefined when the
+ * number names no mail of the read, or a promotion, or the mail has no address to go by.
+ */
+export function senderOf(mail: Shown[], n: unknown): { from: Shown; address: string; host: string } | undefined {
+  const from = Number.isInteger(n) ? mail[(n as number) - 1] : undefined
+  const m = /^[^\s<>"]+@([a-z0-9-]+(?:\.[a-z0-9-]+)+)$/i.exec((/<([^<>]*)>\s*$/.exec(from?.from ?? '')?.[1] ?? from?.from ?? '').trim().toLowerCase())
+  return from && !from.promo && m ? { from, address: m[0], host: m[1]! } : undefined
+}
+
+/** What a reading wrote about a mail, as it may be kept and told: no link, cut short, and nothing memory/sensitive.ts refuses. Empty when nothing is left. */
+export function worded(what: unknown): string {
+  const s = String(what ?? '').replace(LINK, ' ').replace(/\s+/g, ' ').trim().slice(0, 240)
+  return s && !sensitive(s) ? s : ''
+}
+
 /** A deadline as the model's reading of mail gives it (observe.ts distil). `mail` is the number of the mail that says so. */
 export interface Due { what: string; by: string; mail: number; about_them?: boolean }
 
@@ -84,17 +101,13 @@ export async function planDeadlines(user: User, found: Due[] | undefined, mail: 
   for (const d of found.slice(0, 40).sort((a, b) => String(a.by).localeCompare(String(b.by)))) {
     const next = dayFrom(String(d.by), 1)
     const eve = dayFrom(String(d.by), -1)
-    const from = Number.isInteger(d.mail) ? mail[d.mail - 1] : undefined
-    // The address the mail came from says who it is from: the one in angle brackets when there is a name beside it,
-    // since the name is whatever the sender chose to write (another service's address included).
-    const address = /^[^\s<>"]+@([a-z0-9-]+(?:\.[a-z0-9-]+)+)$/i.exec((/<([^<>]*)>\s*$/.exec(from?.from ?? '')?.[1] ?? from?.from ?? '').trim().toLowerCase())
-    const host = address?.[1]
-    // A link is never kept: the person is sent to the service itself, never to where a mail points.
-    const what = String(d.what ?? '').replace(LINK, ' ').replace(/\s+/g, ' ').trim().slice(0, 240)
-    if (!next || !eve || d.by < today || d.about_them === false || !from || from.promo || !address || !host || !what || sensitive(what)) continue
+    const sender = senderOf(mail, d.mail)
+    const what = worded(d.what)
+    if (!next || !eve || d.by < today || d.about_them === false || !sender || !what) continue
+    const { from, address, host } = sender
     // By the whole address, not its host: two people at one mail host (a landlord and a school, both at a free
     // mail service) are two matters, and the second must not be taken for a repeat of the first.
-    const key = `due-${address[0].replace(/[^a-z0-9]+/g, '-')}-${d.by}`
+    const key = `due-${address.replace(/[^a-z0-9]+/g, '-')}-${d.by}`
     if (pairs.has(key)) continue
     const plans: Plan[] = []
     pairs.set(key, plans)
@@ -107,7 +120,7 @@ export async function planDeadlines(user: User, found: Due[] | undefined, mail: 
     const firstDay = localDate(first, tz)
     const when = d.by === firstDay ? 'today' : eve === firstDay ? 'tomorrow' : undefined
     const sentence = /[.!?]$/.test(what) ? what : `${what}.`
-    const said = `A mail from ${address[0]}, sent ${long(from.at, tz)}, gives them something to do by ${long(new Date(`${d.by}T12:00:00Z`), 'UTC', true)}`
+    const said = `A mail from ${address}, sent ${long(from.at, tz)}, gives them something to do by ${long(new Date(`${d.by}T12:00:00Z`), 'UTC', true)}`
     const how = 'what to do, where (name the service so they go to its own site or app themselves, and never a link from the mail), and what happens if it is not done'
     const drop = 'say that if it is already sorted they can just say so and you will drop it'
     const quiet = 'the conversation shows it is done, or that they asked you to drop it, say nothing'

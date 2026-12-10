@@ -54,7 +54,7 @@ export function afterReply(f: AfterReply) {
   repliedHooks.push(f)
 }
 
-export function originOf(evs: AgentEvent[]): { origin: Origin; userScheduled: boolean } {
+export function originOf(evs: AgentEvent[]): { origin: Origin; userScheduled: boolean; urgent?: true } {
   const kinds = new Set(evs.map((e) => e.kind))
   // Things the person just did themselves (a message, an answer, linking a chat or connecting an account) are replies.
   if (kinds.has('message') || kinds.has('answer') || kinds.has('reset') || kinds.has('connection')) return { origin: 'reply', userScheduled: false }
@@ -62,12 +62,16 @@ export function originOf(evs: AgentEvent[]): { origin: Origin; userScheduled: bo
   const taskLike = ['task_done', 'task_waiting', 'task_failed', 'agent_message', 'connection_request', 'connection_accepted', 'grant_used', 'probe', 'group_request', 'vault_saved', 'admitted', 'email', 'mail_reply', 'connector_broken']
   if (taskLike.some((k) => kinds.has(k))) return { origin: 'task', userScheduled: false }
   const timer = evs.find((e) => e.kind === 'timer')
-  // Planned by Impulse itself (an offer from their habits, a birthday from their contacts), not set by them: the
-  // quiet hours hold, and nothing in it counts as asked for.
+  // Planned by Impulse itself (an offer from their habits, a birthday from their contacts), not set by them:
+  // nothing in it counts as asked for. Its time is the planner's to choose, in their day unless that would be too
+  // late for what it is about (memory/patterns.ts nextMorning, agent/booked.ts, connect/deadlines.ts).
   if (timer && ['anticipate', 'birthday'].includes(String((timer.payload as { kind?: string }).kind))) return { origin: 'reminder', userScheduled: false }
   if (timer) return { origin: (timer.payload as { kind?: string }).kind === 'brief' ? 'brief' : 'reminder', userScheduled: true }
   if (kinds.has('admitted')) return { origin: 'task', userScheduled: false }
-  return { origin: 'checkin', userScheduled: false }
+  // A reason to speak first that cannot wait for their morning: marked so in code when it was raised
+  // (connect/urgent.ts), and read here only from a wake Impulse made itself.
+  const urgent = evs.some((e) => e.kind === 'initiative' && (e.payload as { urgent?: boolean } | null)?.urgent === true)
+  return { origin: 'checkin', userScheduled: false, ...(urgent ? { urgent: true as const } : {}) }
 }
 
 export function waitlistReplies(name: string | null): string[] {
@@ -279,7 +283,7 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
     return { events: evs.length, sent: 0, usd: 0, skipped: user.status }
   }
 
-  const { origin, userScheduled } = originOf(evs)
+  const { origin, userScheduled, urgent } = originOf(evs)
   // Past today's allowance replies are not stopped, they are slowed: this wake runs again after a wait,
   // and whatever arrives meanwhile joins it. The person is told once. Results of work already under way
   // and answers to approvals still go through at once, so nothing started is left hanging.
@@ -316,7 +320,7 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   // Whether this wake is Impulse speaking first, so what it says must be fit for a locked screen (discreet.ts).
   const first = speaksFirst(evs, origin, userScheduled, work.length > 0 && work.every((w) => w.itself))
   const fired = evs.filter((e) => e.kind === 'timer').map((e) => String((e.payload as { scheduleId?: string }).scheduleId ?? '')).filter(Boolean)
-  const state: TurnState = { ended: false, sent: 0, origin, userScheduled, channel, links, ...(first ? { speaksFirst: true, ...(origin === 'brief' ? { requested: true } : {}) } : {}), ...(fired.length ? { fired } : {}), ...(asked ? { asked } : {}), ...(gr ? { groupRequest: { groupId: gr.groupId, askedAt: gr.askedAt, groupName: gr.groupName } } : {}) }
+  const state: TurnState = { ended: false, sent: 0, origin, userScheduled, ...(urgent ? { urgent } : {}), channel, links, ...(first ? { speaksFirst: true, ...(origin === 'brief' ? { requested: true } : {}) } : {}), ...(fired.length ? { fired } : {}), ...(asked ? { asked } : {}), ...(gr ? { groupRequest: { groupId: gr.groupId, askedAt: gr.askedAt, groupName: gr.groupName } } : {}) }
   // What this wake has already done, so a second attempt never does it twice (an email sent, an event made).
   const did: string[] = []
   const QUIET = new Set([...NO_STEER, 'end_turn', 'react'])

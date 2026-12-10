@@ -2,6 +2,7 @@
 // Impulse hear of every kind of refusal, and a person who wrote is never left without a word. (Instinct's worst
 // complaint on Reddit: messages read and no reply for days, after a WhatsApp billing error stopped every text.)
 import { hasDb, wipe } from './helpers/testdb.ts'
+import { dayZone } from './helpers/zones.ts'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
@@ -138,6 +139,8 @@ test("a reaction past WhatsApp's 24 hours is not sent, and does not go round the
 async function admin() {
   const a = await users.create('+919800000499', { country: 'IN', timeZone: 'Asia/Kolkata', status: 'active', agentEmail: 'quiet9@mail.impulse.you' })
   await identities.upsert(a.id, 'telegram', 'tg-admin')
+  // In their day: an alert about one person's chat is kept out of the owner's chat at night (tests/quiet-hours.test.ts).
+  await q(`UPDATE users SET time_zone = $2 WHERE id = $1`, [a.id, dayZone()])
   process.env.IMPULSE_ADMIN_PHONES = '+919800000499'
   delete process.env.IMPULSE_ALERT_EMAIL
   process.env.IMPULSE_LIMITS = '1'
