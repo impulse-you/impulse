@@ -353,6 +353,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = liveDeps): P
       // What a reaction was put on, so the chat can show it on that message.
       ...(e.kind === 'reaction' ? { target: e.target } : {}),
       ...(e.profileName ? { profileName: e.profileName } : {}),
+      ...(e.service ? { service: e.service } : {}),
       ...((await acked) ? { ack } : {}),
       threadId: e.threadId,
     },
@@ -403,6 +404,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = liveDeps): P
     providerId: e.id,
     kind: e.kind,
     text: bodyOf(e),
+    ...(e.service ? { service: e.service } : {}),
     ...((e.kind === 'text' || e.kind === 'voice_note') && e.replyTo ? { replyTo: e.replyTo } : {}),
     ...(e.kind === 'text' && e.attachments?.length ? { attachments: e.attachments } : {}),
     ...((await acked) ? { ack } : {}),

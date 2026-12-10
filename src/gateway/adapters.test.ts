@@ -175,3 +175,10 @@ test('a failed status gives its code and Meta\'s reason in full, the title and t
   assert.equal(failedStatuses(body([{ code: 131042, title: 'Business eligibility payment issue' }]))[0]!.why, 'Business eligibility payment issue')
   assert.deepEqual([failedStatuses(body([]))[0]!.code, failedStatuses(body([]))[0]!.why], ['unknown', 'failed'])
 })
+
+test('a text on the Messages line says how it came: iMessage from an iPhone, SMS or RCS from any other phone', () => {
+  const got = (service: unknown) => parseLinq({ event_type: 'message.received', event_id: 'ev9', data: { id: 'msg9', direction: 'inbound', chat: { id: 'chat9', is_group: false }, sender_handle: { handle: '+919800000001', service }, parts: [{ type: 'text', value: 'Hiii' }], ...(service === undefined ? {} : { service }) } })[0] as { service?: string }
+  assert.deepEqual([got('iMessage').service, got('SMS').service, got('RCS').service], ['iMessage', 'SMS', 'RCS'])
+  // Nothing said, or something else: not guessed.
+  assert.deepEqual([got(undefined).service, got('carrier pigeon').service, got(null).service], [undefined, undefined, undefined])
+})

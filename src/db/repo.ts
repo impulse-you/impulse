@@ -300,6 +300,14 @@ export const messages = {
        WHERE user_id = $1 AND created_at >= $2 AND direction = 'out' AND meta->>'notice' IS NULL
          AND meta->>'job' IN (SELECT id FROM jobs WHERE user_id = $1 AND kind = 'agent_turn' AND done_at IS NULL)
        ORDER BY created_at LIMIT $3`, [userId, since, limit])),
+  /**
+   * How the person's latest text on Impulse's text line came (iMessage, SMS or RCS), when that was kept with it.
+   * One row, the newest, as lastInboundAt reads it: an older text is not searched for, so the cost does not grow
+   * with how long they have been writing.
+   */
+  async lineService(userId: string): Promise<string | undefined> {
+    return first(await orm().select({ service: sql<string | null>`${t.messages.meta}->>'service'` }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'in'), eq(t.messages.channel, 'imessage'))).orderBy(desc(t.messages.createdAt)).limit(1))?.service ?? undefined
+  },
   async lastInboundAt(userId: string, channel: string): Promise<Date | undefined> {
     return first(await orm().select({ at: t.messages.createdAt }).from(t.messages).where(and(eq(t.messages.userId, userId), eq(t.messages.direction, 'in'), eq(t.messages.channel, channel))).orderBy(desc(t.messages.createdAt)).limit(1))?.at
   },

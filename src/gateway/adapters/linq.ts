@@ -33,7 +33,9 @@ export function parseLinq(body: Json): Inbound[] {
       const parts: Json[] = d.parts ?? []
       const text = parts.filter((p) => p.type === 'text' || p.type === 'link').map((p) => p.value).join('\n')
       const attachments = parts.filter((p) => p.type === 'media').map((p) => ({ url: p.url, mime: p.mime_type ?? p.content_type ?? 'application/octet-stream', ...(p.filename ? { name: p.filename } : {}) }))
-      const base = { id: String(d.id), channel: 'imessage' as const, from, to: chat.owner_handle?.handle, threadId: String(chat.id), at, ...group }
+      // Linq says how each message came (its own field, per message: Apple may send one text of a chat as SMS).
+      const service = (['iMessage', 'SMS', 'RCS'] as const).find((x) => x === d.service)
+      const base = { id: String(d.id), channel: 'imessage' as const, from, to: chat.owner_handle?.handle, threadId: String(chat.id), at, ...group, ...(service ? { service } : {}) }
       const audio = attachments.find((a) => a.mime.startsWith('audio/'))
       const replyTo = d.reply_to?.message_id
       if (audio && !text) return [{ ...base, kind: 'voice_note', audio, ...(replyTo ? { replyTo: String(replyTo) } : {}) }]

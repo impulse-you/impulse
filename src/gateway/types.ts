@@ -31,6 +31,11 @@ interface InboundBase {
   bsuid?: string
   /** The sender's display name, when the channel shares it. */
   profileName?: string
+  /**
+   * On Impulse's text line (channel `imessage`, through Linq): how this text came. An iPhone sends iMessage, every
+   * other phone SMS or RCS. Kept with the message, so the line is not called iMessage to someone on Android.
+   */
+  service?: 'iMessage' | 'SMS' | 'RCS'
   /** Which of Impulse's lines/numbers/bots/addresses the message was sent to. */
   to?: string
   /** The conversation. One per user per channel, or one per group chat. */
