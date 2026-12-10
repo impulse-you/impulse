@@ -178,6 +178,10 @@ test('the reading is asked for what cannot wait, in words that keep it rare', ()
   assert.match(WHEN_I_WRITE_FIRST, /late at night \(22:00 to 08:00 their time\), unless it cannot wait for the morning/)
   assert.doesNotMatch(WHEN_I_WRITE_FIRST, /late at night, unless it is urgent/)
   assert.match(MAIN_SYSTEM, /From 22:00 to 08:00 their time, what nobody asked for waits for their morning/)
+  // One thing from someone else's assistant does not wait: a word that is only worth something at that moment.
+  // "Let Dipali know once I reach home", held until her morning, tells her nothing she can use (the owner left
+  // this one to be decided, 2026-12-11).
+  assert.match(MAIN_SYSTEM, /What someone else's assistant sends you at night waits the same way, with one exception: a short word one of their contacts asked to have passed on right then, which is only worth something at that moment \(they have reached home, they are safe, they are running late, they ask to be called back\)\. Pass that on at once, in one line/)
 })
 
 // ---- The half-hour reminder --------------------------------------------------------------------------------------
