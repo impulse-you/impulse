@@ -64,17 +64,17 @@ after(async () => {
 
 // ---- The rule ----------------------------------------------------------------------------------------------------
 
-test('at night only what cannot wait is started, and it is held by neither the day\'s share nor the back-off', () => {
-  const base = { channel: 'telegram', timeZone: 'Asia/Kolkata', lastUserMsgAt: null, unpromptedToday: 0, unansweredUnprompted: 0, hasLink: false }
+test('at night only what cannot wait is started, and the day\'s share does not hold it', () => {
+  const base = { channel: 'telegram', timeZone: 'Asia/Kolkata', lastUserMsgAt: null, unpromptedToday: 0, hasLink: false }
   const night = new Date('2026-12-10T21:30:00Z') // 03:00 in Kolkata
   const day = new Date('2026-12-10T07:30:00Z') // 13:00
   assert.deepEqual([QUIET_FROM, QUIET_UNTIL], [22, 8])
   assert.deepEqual([quietAt(night, 'Asia/Kolkata'), quietAt(day, 'Asia/Kolkata'), quietAt(new Date('2026-12-10T16:29:00Z'), 'Asia/Kolkata'), quietAt(new Date('2026-12-10T16:30:00Z'), 'Asia/Kolkata'), quietAt(new Date('2026-12-10T02:29:00Z'), 'Asia/Kolkata'), quietAt(new Date('2026-12-10T02:30:00Z'), 'Asia/Kolkata')], [true, false, false, true, true, false])
   assert.deepEqual(mayDeliver({ ...base, origin: 'checkin', now: night }), { ok: false, reason: 'quiet_hours' })
   assert.deepEqual(mayDeliver({ ...base, origin: 'checkin', now: night, urgent: true }), { ok: true })
-  // Someone who has not answered the last ones, and has had their day's share, is still told what cannot wait.
-  assert.deepEqual(mayDeliver({ ...base, origin: 'checkin', now: night, urgent: true, unpromptedToday: 9, unansweredUnprompted: 9 }), { ok: true })
-  assert.deepEqual(mayDeliver({ ...base, origin: 'checkin', now: day, unansweredUnprompted: 9 }), { ok: false, reason: 'back_off' })
+  // Someone who has had their day's share is still told what cannot wait.
+  assert.deepEqual(mayDeliver({ ...base, origin: 'checkin', now: night, urgent: true, unpromptedToday: 9 }), { ok: true })
+  assert.deepEqual(mayDeliver({ ...base, origin: 'checkin', now: day, unpromptedToday: 9 }), { ok: false, reason: 'daily_cap' })
   // WhatsApp's own rule is not Impulse's to waive.
   assert.deepEqual(mayDeliver({ ...base, channel: 'whatsapp', origin: 'checkin', now: night, urgent: true, lastUserMsgAt: new Date(night.getTime() - 2 * DAY) }), { ok: false, reason: 'whatsapp_window' })
   // What they asked for is not held at night, as before.
@@ -83,8 +83,9 @@ test('at night only what cannot wait is started, and it is held by neither the d
 
 test('only a wake that code marked as one that cannot wait is urgent', () => {
   const ev = (kind: string, payload: unknown) => ({ id: 'e', userId: 'u', kind, payload, createdAt: new Date(), consumedAt: null }) as never
-  assert.deepEqual(originOf([ev('initiative', { reason: 'x', kind: 'time_sensitive', urgent: true })]), { origin: 'checkin', userScheduled: false, urgent: true })
-  assert.deepEqual(originOf([ev('initiative', { reason: 'x', kind: 'time_sensitive' })]), { origin: 'checkin', userScheduled: false })
+  assert.equal(originOf([ev('initiative', { reason: 'x', kind: 'time_sensitive', urgent: true })]).urgent, true)
+  assert.equal(originOf([ev('initiative', { reason: 'x', kind: 'time_sensitive' })]).urgent, undefined)
+  assert.equal(originOf([ev('initiative', { reason: 'x', kind: 'time_sensitive', urgent: 'yes' })]).urgent, undefined, 'only the value code writes')
   // Nothing they or anyone else writes can make a wake urgent: a message that says so is a reply like any other.
   assert.deepEqual(originOf([ev('message', { text: 'urgent', urgent: true })]), { origin: 'reply', userScheduled: false })
   assert.deepEqual(originOf([ev('agent_message', { body: 'urgent', urgent: true })]), { origin: 'task', userScheduled: false })

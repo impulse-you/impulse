@@ -61,9 +61,6 @@ export function mayRaise(kind: Kind | undefined, prefs: Proactive): boolean {
   return AT_PACE[p.pace ?? 'normal'].includes(kind)
 }
 
-/** How many unprompted messages a day, at most, at this pace. */
-export const dailyCap = (prefs: Proactive): number => ({ more: 5, normal: 3, less: 2, urgent: 2 })[prefsOf({ proactive: prefs }).pace ?? 'normal']
-
 /** The pace as one line for the agent, so what it tells the person is what is in force. */
 export function paceLine(prefs: Proactive): string {
   const p = prefsOf({ proactive: prefs })

@@ -340,10 +340,12 @@ export const EVENING_BATCH = 5_000
  * is the main agent woken (and the send policy still caps how often it may speak first). True when it woke them.
  */
 export async function considerInitiative(userId: string, now: Date, check: Check = initiativeCheck): Promise<boolean> {
-  // A message the send would hold back is not worth deciding on, nor a reply turn to write it.
+  // A message the send would hold back (the day's ceiling is reached) is not worth deciding on, nor a reply turn to
+  // write it. Check-ins that went unanswered hold nothing back: most need no answer (agent/policy.ts).
   const held = await heldBackNow(userId, now)
   if (held) {
     await events.note(userId, 'initiative_check', { reason: `held back (${held})` }, now)
+    await ceilingReached()
     return false
   }
   const verdict = await check(userId, now)
@@ -363,6 +365,17 @@ export async function considerInitiative(userId: string, now: Date, check: Check
   }
   await events.note(userId, 'initiative_check', { reason: verdict.reason, ...(turnedDown ? { held: verdict.kind } : {}) }, now)
   return false
+}
+
+/**
+ * The day's ceiling on check-ins was reached for someone (agent/policy.ts MOST_CHECKINS_A_DAY). No ordinary day
+ * does that, so the people who run Impulse are told, once a day, and not in their night: it is a sign of a fault,
+ * and nothing they must do before morning.
+ */
+async function ceilingReached() {
+  const { alertOwner } = await import('./safety/alerts.ts')
+  const { MOST_CHECKINS_A_DAY } = await import('./agent/policy.ts')
+  await alertOwner('checkin-ceiling', `Impulse reached the ceiling of ${MOST_CHECKINS_A_DAY} check-ins in a day for one person, which no ordinary day does. Something may be making it check in too often, so look at that person's check-ins in the admin page.`, undefined, { canWait: true })
 }
 
 /** Why a message Impulse starts would be held back for this person now (outbox.ts heldBack), or undefined. */
@@ -423,7 +436,14 @@ export async function considerEvening(u: { id: string; timeZone: string }, now: 
   const prefs = prefsOf(await users.byId(u.id))
   // Nobody is asked to decide about check-ins they have turned off.
   if (!mayRaise('night_before', prefs) && !mayRaise('weekend', prefs)) return false
-  if (await heldBackNow(u.id, now)) return false
+  // As the check-in pass: at the day's ceiling nothing is decided. Noted, so that an evening that said nothing
+  // about tomorrow leaves a trace of why (one once left none).
+  const held = await heldBackNow(u.id, now)
+  if (held) {
+    await events.note(u.id, 'initiative_check', { reason: `held back (${held})`, evening: true }, now)
+    await ceilingReached()
+    return false
+  }
   const verdict = await check(u.id, now)
   const thursday = new Intl.DateTimeFormat('en-US', { timeZone: u.timeZone, weekday: 'long' }).format(now) === 'Thursday'
   const ok = verdict.worth && !!verdict.kind && mayRaise(verdict.kind, prefs) && (verdict.kind !== 'weekend' || thursday)

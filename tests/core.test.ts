@@ -128,13 +128,12 @@ test('initiative: quiet daytime users are checked at most every 4 hours; only "w
 })
 
 test('send policy: replies always go; unprompted ones respect night, caps, back-off and the WhatsApp window', () => {
-  const base = { channel: 'whatsapp', timeZone: 'Asia/Kolkata', lastUserMsgAt: new Date('2026-11-26T05:00:00Z'), unpromptedToday: 0, unansweredUnprompted: 0, hasLink: false }
+  const base = { channel: 'whatsapp', timeZone: 'Asia/Kolkata', lastUserMsgAt: new Date('2026-11-26T05:00:00Z'), unpromptedToday: 0, hasLink: false }
   const noon = new Date('2026-11-26T06:30:00Z')
   assert.equal(mayDeliver({ ...base, origin: 'reply', now: noon }).ok, true)
   assert.equal(mayDeliver({ ...base, origin: 'checkin', now: noon }).ok, true)
   assert.deepEqual(mayDeliver({ ...base, origin: 'checkin', now: new Date('2026-11-26T18:30:00Z') }), { ok: false, reason: 'quiet_hours' })
-  assert.deepEqual(mayDeliver({ ...base, origin: 'checkin', now: noon, unpromptedToday: 3 }), { ok: false, reason: 'daily_cap' })
-  assert.deepEqual(mayDeliver({ ...base, origin: 'checkin', now: noon, unansweredUnprompted: 2 }), { ok: false, reason: 'back_off' })
+  assert.deepEqual(mayDeliver({ ...base, origin: 'checkin', now: noon, unpromptedToday: 8 }), { ok: false, reason: 'daily_cap' })
   assert.deepEqual(mayDeliver({ ...base, origin: 'reminder', now: new Date('2026-11-28T06:30:00Z') }), { ok: false, reason: 'whatsapp_window' })
   assert.equal(mayDeliver({ ...base, channel: 'telegram', origin: 'reminder', now: new Date('2026-11-28T06:30:00Z') }).ok, true)
   assert.deepEqual(mayDeliver({ ...base, channel: 'imessage', origin: 'reply', now: noon, hasLink: true, firstInChat: true }), { ok: false, reason: 'link_in_first_message' })

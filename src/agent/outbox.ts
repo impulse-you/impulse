@@ -2,7 +2,6 @@
 // records it. The agent's tools, the scheduler and the nudge all use this;
 // nothing else talks to a channel directly.
 import { events, identities, messages, users, type Identity, type User } from '../db/repo.ts'
-import { dailyCap, prefsOf } from './pace.ts'
 import { channels } from '../gateway/channels.ts'
 import { deliver, errorCode, fitsVoice, tooFast } from '../gateway/deliver.ts'
 import type { Attachment, Channel, ChannelKind, Outbound } from '../gateway/types.ts'
@@ -47,25 +46,25 @@ export function threadOf(id: Identity): string {
   return id.externalId
 }
 
-async function unpromptedCounts(user: User, now: Date) {
+/**
+ * How many check-ins Impulse has started with this person today, by their own day. By the wake, not by the
+ * message: one check-in sent as a text and its link is one.
+ */
+async function unpromptedToday(user: User, now: Date): Promise<number> {
   const rows = await messages.unpromptedSince(user.id, new Date(now.getTime() - 2 * 86400_000))
   const today = localDay(now, user.timeZone)
-  return {
-    today: rows.filter((r) => localDay(r.createdAt, user.timeZone) === today).length,
-    unanswered: rows.filter((r) => !user.lastUserMsgAt || r.createdAt > user.lastUserMsgAt).length,
-  }
+  return new Set(rows.filter((r) => localDay(r.createdAt, user.timeZone) === today).map((r) => r.wake)).size
 }
 
 /**
- * Why the send would hold back a message Impulse starts itself to this person now (their day's share used, or two
- * still unanswered), or undefined. The check-in and evening looks ask it first, so neither wakes a reply turn, on
- * the main model, whose message mayDeliver would only block at the end. The same rule as the send, from the same
- * counts. Quiet hours and channel windows are left to the send: the looks run only in the person's day.
+ * Why the send would hold back a message Impulse starts itself to this person now (the day's ceiling reached,
+ * policy.ts MOST_CHECKINS_A_DAY), or undefined. The check-in and evening looks ask it first, so neither wakes a reply turn, on the main model, whose
+ * message mayDeliver would only block at the end. The same rule as the send, from the same count. Quiet hours and
+ * channel windows are left to the send: the looks run only in the person's day.
  */
-export async function heldBack(user: User, now = new Date()): Promise<'daily_cap' | 'back_off' | undefined> {
-  const counts = await unpromptedCounts(user, now)
-  const verdict = mayDeliver({ origin: 'checkin', channel: 'app', now, timeZone: user.timeZone, lastUserMsgAt: user.lastUserMsgAt, unpromptedToday: counts.today, cap: dailyCap(prefsOf(user)), unansweredUnprompted: counts.unanswered, hasLink: false, userScheduled: true })
-  return !verdict.ok && (verdict.reason === 'daily_cap' || verdict.reason === 'back_off') ? verdict.reason : undefined
+export async function heldBack(user: User, now = new Date()): Promise<'daily_cap' | undefined> {
+  const verdict = mayDeliver({ origin: 'checkin', channel: 'app', now, timeZone: user.timeZone, lastUserMsgAt: user.lastUserMsgAt, unpromptedToday: await unpromptedToday(user, now), hasLink: false })
+  return !verdict.ok && verdict.reason === 'daily_cap' ? verdict.reason : undefined
 }
 
 export interface SendResult {
@@ -225,7 +224,7 @@ type SendOptions = {
   taskId?: string | null
   /** A reminder or brief they set: it may go at night, and by email as the last resort. */
   userScheduled?: boolean
-  /** It cannot wait for their morning (policy.ts): it may go at night, whatever their day's share or the back-off. */
+  /** It cannot wait for their morning (policy.ts): it may go at night, and past the day's ceiling. */
   urgent?: boolean
   /** The person asked for this (the outcome of a task they started, the line saying a turn failed): it may go by email as the last resort. */
   asked?: boolean
@@ -286,7 +285,6 @@ async function sendVia(user: User, message: Outbound, o: SendOptions, tried: str
   // goes as its words when this channel plays another format or a smaller file (an OGG note is no voice memo on
   // iMessage). Reading it again here would take minutes for a long note, in the middle of a send or a webhook.
   if (message.kind === 'voice_note' && !fitsVoice(message.audio, ch.capabilities)) message = { kind: 'text', text: message.transcript }
-  const counts = await unpromptedCounts(user, now)
   const text = message.kind === 'text' ? message.text : ''
   const verdict = mayDeliver({
     origin: o.origin,
@@ -296,9 +294,7 @@ async function sendVia(user: User, message: Outbound, o: SendOptions, tried: str
     // WhatsApp's 24 hours run from their last message on WhatsApp, not from a text sent somewhere else.
     // (Someone with no WhatsApp message on record is judged by when they last wrote at all, as before.)
     lastUserMsgAt: kind === 'whatsapp' ? ((await messages.lastInboundAt(user.id, 'whatsapp')) ?? user.lastUserMsgAt) : user.lastUserMsgAt,
-    unpromptedToday: counts.today,
-    cap: dailyCap(prefsOf(user)),
-    unansweredUnprompted: counts.unanswered,
+    unpromptedToday: await unpromptedToday(user, now),
     hasLink: /https?:\/\//.test(text),
     ...(o.userScheduled ? { userScheduled: true } : {}),
     ...(o.urgent ? { urgent: true } : {}),
