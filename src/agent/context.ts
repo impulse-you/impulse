@@ -53,6 +53,14 @@ export function localTime(d: Date, tz: string): string {
   }
 }
 
+/**
+ * How a channel is named to the agent. Impulse's text line reaches an iPhone as iMessage and every other phone as
+ * SMS or RCS (gateway/adapters/linq.ts), and the agent once wrote "I'm here on iMessage" to someone on Android. So
+ * that line is named by how the person's own texts arrive, and plainly a text message while that is not known.
+ */
+export const lineName = (channel: string, service?: string | null): string =>
+  channel !== 'imessage' ? channel : service === 'iMessage' ? 'iMessage' : service === 'SMS' || service === 'RCS' ? `text message (${service})` : 'text message'
+
 export function describeEvent(e: AgentEvent, tz: string): string {
   const p = e.payload as Record<string, any>
   const at = localTime(e.createdAt, tz)
@@ -60,7 +68,7 @@ export function describeEvent(e: AgentEvent, tz: string): string {
     case 'message': {
       const bits = [p.channel === 'email'
         ? `[${at}] The person emailed you from their own address. Answer them by email in the same thread: agent_email_send to their address, subject "Re: ..." of theirs, in_reply_to the Message-ID shown, written as a short friendly email. Don't also answer in chat`
-        : `[${at}] The person wrote ${p.channel === 'app' ? 'in the Impulse app' : `on ${p.channel}`} (message id ${p.providerId})`]
+        : `[${at}] The person wrote ${p.channel === 'app' ? 'in the Impulse app' : `on ${lineName(p.channel, p.service)}`} (message id ${p.providerId})`]
       if (p.replyTo) bits.push(`in reply to ${p.replyTo}`)
       let s = bits.join(' ') + ':\n'
       if (p.kind === 'voice_note') s += p.transcript ? `(voice note) ${p.transcript}` : '(voice note; transcript unavailable)'
@@ -210,7 +218,10 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   const googleRows = await (await import('../connect/oauth.ts')).accountsOf(user.id, 'google')
   const google = googleRows.filter(Boolean)
   if (google.length > 1) lines.push(`Google accounts connected: ${google.map((a, n) => (n ? a : `${a} (main)`)).join(', ')}. Name one (account) to act on it; searches cover all of them.`)
-  lines.push(`Language: ${user.language ?? 'not known yet (match theirs)'}. Reachable on: ${ids.map((i) => (i.channel === 'app' ? 'the Impulse app (its Chat screen; a message goes there only while they are looking at it or have its notifications on, otherwise to their next app, and it always shows there too)' : i.channel)).join(', ') || 'none'}. Messages you start yourself go to ${user.channelChoice ? `${user.channelChoice} (their choice)` : `${(await messages.mainChannel(user.id)) ?? 'their sign-up app'} (the app they have used most this past week; they can ask for one in particular)`}; WhatsApp only within 24 hours of their last message there, otherwise their next app. Replies go where they wrote. Their Impulse email address: ${user.agentEmail ?? 'none'}.${callNumber() ? ` They can also phone you on ${callNumber()}.` : ''}`)
+  // How their texts on Impulse's text line arrive, from the newest one that said (lineName).
+  const service = ids.some((x) => x.channel === 'imessage') ? await messages.lineService(user.id) : undefined
+  lines.push(`Language: ${user.language ?? 'not known yet (match theirs)'}. Reachable on: ${ids.map((i) => (i.channel === 'app' ? 'the Impulse app (its Chat screen; a message goes there only while they are looking at it or have its notifications on, otherwise to their next app, and it always shows there too)' : lineName(i.channel, service))).join(', ') || 'none'}. Messages you start yourself go to ${user.channelChoice ? `${lineName(user.channelChoice, service)} (their choice)` : `${lineName((await messages.mainChannel(user.id)) ?? 'their sign-up app', service)} (the app they have used most this past week; they can ask for one in particular)`}; WhatsApp only within 24 hours of their last message there, otherwise their next app. Replies go where they wrote. Their Impulse email address: ${user.agentEmail ?? 'none'}.${callNumber() ? ` They can also phone you on ${callNumber()}.` : ''}`)
+  if (service === 'SMS' || service === 'RCS') lines.push(`Their texts reach you as ${service}, from a phone that is not on iMessage: call it text messages, never iMessage. Reactions, message effects and voice memos do not reach them there, so say it in words. In your tools that line is still named imessage.`)
   lines.push(paceLine(prefsOf(user)))
   // Today's usage, so "how much have I used?" is answered from the real count, with the calls allowance when calls are on.
   const calls = callNumber() ? await (await import('../voice/calls.ts')).callTime(user, now) : undefined
@@ -253,7 +264,7 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
     for (const m of recent) {
       const who = m.direction === 'in' ? 'Them' : 'You'
       const sent = ((m.meta as { attachments?: Array<{ url: string; mime: string; name?: string }> } | null)?.attachments ?? []).filter((a) => a.url.startsWith('r2:'))
-      lines.push(`[${localTime(m.createdAt, tz)}] ${who} (${m.channel}, id ${m.providerId ?? '-'}${m.replyTo ? `, reply to ${m.replyTo}` : ''})${unanswered.has(m) ? ' [NEW, not answered yet]' : ''}: ${(m.body ?? `[${m.kind}]`).slice(0, 1200)}${failed(m) ? ` [never reached them: ${m.channel} reported it failed, error ${failed(m)}]` : ''}${sent.length ? ` (files sent with this message: ${sent.map((a) => `${a.name ?? a.mime} ${a.url}`).join('; ')})` : ''}`)
+      lines.push(`[${localTime(m.createdAt, tz)}] ${who} (${lineName(m.channel, (m.meta as { service?: string } | null)?.service ?? service)}, id ${m.providerId ?? '-'}${m.replyTo ? `, reply to ${m.replyTo}` : ''})${unanswered.has(m) ? ' [NEW, not answered yet]' : ''}: ${(m.body ?? `[${m.kind}]`).slice(0, 1200)}${failed(m) ? ` [never reached them: ${m.channel} reported it failed, error ${failed(m)}]` : ''}${sent.length ? ` (files sent with this message: ${sent.map((a) => `${a.name ?? a.mime} ${a.url}`).join('; ')})` : ''}`)
     }
   }
   // The task's own latest note is all that is known of how it is going: without it, a question like "why is it
