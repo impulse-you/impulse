@@ -20,7 +20,7 @@ import { Field, Input } from '@/components/ui/input'
 import { attempt } from '@/components/ui/toast'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
 import { Conversation } from '@/routes/chat'
-import { ChatListRow, useChatState, type ChatRow, type RowAction } from '@/components/chat/row'
+import { ChatListRow, exitWords, useChatState, type ChatRow, type RowAction } from '@/components/chat/row'
 import { MoreSheet, SelectionBar } from '@/components/chat/row-menus'
 import { useBackClose } from '@/lib/back'
 import { Sheet } from '@/components/chat/sheet'
@@ -300,8 +300,8 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
       {held ? <MoreSheet c={held} onClose={() => setHeld(undefined)} onAct={(a) => act(held, a)} onInfo={() => (setHeld(undefined), openInfo(held))} onLeave={() => (setHeld(undefined), setLeaving(held))} /> : null}
       {leaving ? (
         // The same question the info screen asks.
-        <Sheet title={`Exit "${leaving.name}"?`} onClose={() => setLeaving(undefined)}>
-          <p className="px-6 pb-3 text-center text-[14px] text-[var(--chat-meta)]">You stop getting its messages, and the others see that you left. You can come back with its invite link.</p>
+        <Sheet title={exitWords(leaving.name, !!leaving.alone).title} onClose={() => setLeaving(undefined)}>
+          <p className="px-6 pb-3 text-center text-[14px] text-[var(--chat-meta)]">{exitWords(leaving.name, !!leaving.alone).text}</p>
           <button
             type="button"
             onClick={() => {
@@ -313,7 +313,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
             }}
             className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-bad active:bg-[var(--chat-press)]"
           >
-            Exit group
+            {exitWords(leaving.name, !!leaving.alone).button}
           </button>
           <button type="button" onClick={() => setLeaving(undefined)} className="flex w-full items-center justify-center border-t border-[var(--chat-line)] px-5 py-3.5 text-[16px] active:bg-[var(--chat-press)]">
             Cancel

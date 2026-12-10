@@ -606,6 +606,55 @@ test('leaving needs a group the person is in', opts, async () => {
   assert.equal(await count('group_members WHERE group_id = $1', [g.id]), 1)
 })
 
+test('when the last person exits a group it is deleted with everything said in it, and its invite link stops working', opts, async () => {
+  const a = await person('Asha Rao')
+  const b = await person('Ben Cole')
+  const g = await group('Trip', a, b)
+  const rows = async () => ({
+    groups: await count('groups WHERE id = $1', [g.id]),
+    members: await count('group_members WHERE group_id = $1', [g.id]),
+    messages: await count('messages WHERE group_id = $1', [g.id]),
+    states: await count('chat_state WHERE thread = $1', [g.id]),
+    stars: await count('message_state s JOIN messages m ON m.id = s.message_id WHERE m.group_id = $1', [g.id]),
+    versions: await count('chat_versions WHERE owner = $1 OR thread = $1', [g.id]),
+    schedules: await count(`schedules WHERE kind = 'group' AND payload->>'groupId' = $1`, [g.id]),
+  })
+  const listed = async (cookie: string) => ((await api('/api/chats', cookie)).data.chats as Array<{ id: string; alone?: boolean }>).find((c) => c.id === g.id)
+  await api('/api/chat/send', a.cookie, { id: uuid(), text: 'dinner on Friday?', thread: g.id })
+  await api('/api/chat/send', b.cookie, { id: uuid(), text: 'yes, at eight', thread: g.id })
+  const said = find(await items(a.cookie, g.id), 'yes, at eight')!
+  await api('/api/chat/star', a.cookie, { id: said.id })
+  await api('/api/chat/state', a.cookie, { thread: g.id, pin: true })
+  await q(`INSERT INTO schedules (id, user_id, kind, title, next_run_at, payload) VALUES (gen_random_uuid()::text, $1, 'group', 'Ask who is coming', now() + interval '1 day', $2::jsonb)`, [a.u.id, JSON.stringify({ groupId: g.id })])
+  assert.equal((await listed(a.cookie))?.alone, undefined, 'with two in it, exiting is only exiting')
+  // Ben exits: Asha is still in it, so the group stays, and she sees that he left.
+  const first = await api('/api/chat/leave', b.cookie, { thread: g.id })
+  assert.deepEqual([first.status, first.data], [200, { ok: true }])
+  assert.equal((await rows()).groups, 1)
+  assert.ok(find(await items(a.cookie, g.id), 'Ben left'))
+  assert.equal((await listed(a.cookie))?.alone, true, 'now she is told that exiting deletes it')
+  // Asha exits, the last one in it: nothing of the group is left.
+  const last = await api('/api/chat/leave', a.cookie, { thread: g.id })
+  assert.deepEqual([last.status, last.data], [200, { ok: true, deleted: true }])
+  assert.deepEqual(await rows(), { groups: 0, members: 0, messages: 0, states: 0, stars: 0, versions: 0, schedules: 0 })
+  assert.equal(await listed(a.cookie), undefined)
+  // The link that was shared no longer opens anything, for them or for anyone it was passed to.
+  const c = await person('Cy Doe')
+  for (const who of [a, c]) {
+    const j = await api('/api/chat/join', who.cookie, { code: g.code })
+    assert.deepEqual([j.status, j.data], [404, { error: 'This invite link is not valid.' }])
+  }
+})
+
+test('a person who made a group and exits it alone leaves nothing behind', opts, async () => {
+  const a = await person('Asha Rao')
+  const g = await group('Just me', a)
+  const r = await api('/api/chat/leave', a.cookie, { thread: g.id })
+  assert.deepEqual(r.data, { ok: true, deleted: true })
+  assert.equal(await count('groups WHERE id = $1', [g.id]), 0)
+  assert.equal(await count('messages WHERE group_id = $1', [g.id]), 0)
+})
+
 // ---- The list of chats --------------------------------------------------------------------------------------
 
 test('the list puts Impulse first, then pinned groups, then the rest by their newest message, each with its last line', opts, async () => {
