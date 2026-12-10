@@ -670,6 +670,10 @@ test('mail is raised for a notice that something of theirs is lost by a date, au
   assert.match(DISTIL_RULE, /Never list a line marked \(not given in full\), a newsletter, a promotion or a mail that carries a code/)
   assert.doesNotMatch(DISTIL_RULE, /write nothing else about a mail you list|or an offer gone/)
   assert.match(DISTIL_RULE, /a penalty or a late fee, a place lost\)\. Never for a promotion or an offer that ends/)
+  // A deadline already among the notes is still listed: a note raises nothing, and the key plans it once. Told to
+  // leave out what was known, the real model gave no deadline for an insurer's reminder three runs of three.
+  assert.match(DISTIL_RULE, /List it even when the known list already has it, and take the day from the known list when the mail itself does not give it/)
+  assert.doesNotMatch(DISTIL_RULE, /or for something the known list already has/)
   assert.match(MAIL_WORTH_RAISING, /or a notice, automated or not, says something of theirs \(a domain, an account, a service, a subscription, a policy, a document\) will be suspended, cancelled, closed, charged a penalty or lost unless they act by a date/)
   assert.match(MAIL_WORTH_RAISING, /Never raise other automated mail on your own: security alerts, sign-in codes, password resets/)
   assert.match(MAIL_WORTH_RAISING, /that they did not take up, unless it has a deadline that is now today or tomorrow\.$/)
