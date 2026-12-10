@@ -10,6 +10,7 @@ import type { Tool } from './claude.ts'
 import { basisOf, events, identities, jobs, loops, memory, messages, questions, schedules, tasks, users, type User } from '../db/repo.ts'
 import { appLink, sendToUser, route, threadOf, type SendResult } from './outbox.ts'
 import { ADDED, ON_ITS_OWN, ON_ITS_OWN_RULES, addedIn, type Origin } from './policy.ts'
+import { heldFor, onlyOnLine } from './kept.ts'
 import { SWITCHES, paceLine, prefsOf } from './pace.ts'
 import { cronProblem, nextRun } from '../schedule/cron.ts'
 import { scheduleView } from '../schedule/list.ts'
@@ -328,8 +329,12 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         const given = (state.links ?? []).filter((l) => !String(i.instructions).includes(l))
         const forGroup = state.groupRequest ? `\n\n[for group ${state.groupRequest.groupId} asked ${state.groupRequest.askedAt}]` : ''
         // Work the assistant begins by itself (an initiative check, something it planned ahead) is marked, so the task worker and the monitor know nobody asked.
-        const onItsOwn = !i.reply_to && !state.userScheduled && ['checkin', 'finding', 'reminder', 'brief'].includes(state.origin)
-        const instructions = `${String(i.instructions)}${given.length ? `\n\nLinks the person (or group) gave, use these first: ${given.join(' ')}` : ''}${forGroup}${onItsOwn ? `\n\n${ON_ITS_OWN}\n${ON_ITS_OWN_RULES}` : ''}`
+        // One begun for a deadline their mail gave starts only when they saved a sign-in for the sender's site, and
+        // is then kept to that sign-in's sites (kept.ts). Mail is written by anyone: this is held here, in code.
+        const held = await heldFor(user.id, state.fired, str(i.reply_to))
+        if (held && !held.sites.length) return `Not started. They have saved no sign-in for ${held.site || 'that service'}, so this is not done without their word. Tell them what is due and by when, offer to do it for them, and say what you would need (their sign-in for the service, saved in the vault, never typed in chat).`
+        const onItsOwn = !!held || (!i.reply_to && !state.userScheduled && ['checkin', 'finding', 'reminder', 'brief'].includes(state.origin))
+        const instructions = `${String(i.instructions)}${given.length ? `\n\nLinks the person (or group) gave, use these first: ${given.join(' ')}` : ''}${forGroup}${onItsOwn ? `\n\n${ON_ITS_OWN}\n${ON_ITS_OWN_RULES}` : ''}${held ? `\n${onlyOnLine(held.sites)}` : ''}`
         const t = await tasks.create(user.id, String(i.title), str(i.reply_to) ?? null, state.channel ?? null, instructions, i.fast !== true)
         // A yes ahead of time named here belongs to this task, or to the schedule that went off for it.
         await bindAhead(user.id, instructions, { task: t.id, fired: state.fired })
