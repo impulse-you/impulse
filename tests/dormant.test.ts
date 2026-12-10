@@ -88,26 +88,7 @@ test('a dormant person who writes again is back at once in every pass', opts, as
   assert.equal((await row(recent)).next_habits_at.getTime(), T.getTime() + 3 * 3600_000)
 })
 
-test('a check-in the send would hold back (two unanswered already) wakes nobody, unless it is about a date', opts, async () => {
-  const id = await person(0)
-  const lastWrote = (await users.byId(id))!.lastUserMsgAt!
-  for (const m of [1, 2]) await q(`INSERT INTO messages (id, user_id, direction, channel, kind, body, meta, created_at) VALUES (gen_random_uuid(), $1, 'out', 'whatsapp', 'text', $2, '{"origin":"checkin"}', $3)`, [id, `Check-in ${m}`, new Date(lastWrote.getTime() + m * 60_000)])
-  let asked = 0
-  const check = (kind: 'follow_up' | 'night_before') => async () => {
-    asked++
-    return { worth: true, reason: kind === 'night_before' ? 'their flight is tomorrow' : 'they never said which hotel', kind }
-  }
-  // Backed off, the check is still made, since only it can tell whether there is a date in it (tests/back-off.test.ts).
-  assert.equal(await considerInitiative(id, T, check('follow_up')), false)
-  assert.equal(asked, 1)
-  assert.deepEqual(await q(`SELECT 1 FROM events WHERE user_id = $1 AND kind = 'initiative'`, [id]), [], 'no turn is woken')
-  // Once they answer, it goes on as before.
-  await q(`UPDATE users SET last_user_msg_at = now() WHERE id = $1`, [id])
-  assert.equal(await considerInitiative(id, T, check('follow_up')), true)
-  assert.equal(asked, 2)
-})
-
-/** When they last used Impulse, and when they last wrote to it (what the back-off and nudges read). */
+/** When they last used Impulse, and when they last wrote to it (what the nudges read). */
 const marks = async (id: string) => (await q<{ used: Date | null; wrote: Date | null }>(`SELECT last_used_at AS used, last_user_msg_at AS wrote FROM users WHERE id = $1`, [id]))[0]!
 const justNow = (d: Date | null) => !!d && d.getTime() > Date.now() - 60_000
 
@@ -142,19 +123,3 @@ test('ringing Impulse from a number the network vouches for, or writing in a gro
   assert.deepEqual(await jobsFor('habits'), [caller, member].sort())
 })
 
-test('two check-ins left unanswered stay unanswered when they post in a group; a message to Impulse answers them', opts, async () => {
-  const { handleGroupEvent } = await import('../src/groups/groups.ts')
-  const id = await person(0)
-  const lastWrote = (await users.byId(id))!.lastUserMsgAt!
-  for (const m of [1, 2]) await q(`INSERT INTO messages (id, user_id, direction, channel, kind, body, meta, created_at) VALUES (gen_random_uuid(), $1, 'out', 'whatsapp', 'text', $2, '{"origin":"checkin"}', $3)`, [id, `Check-in ${m}`, new Date(lastWrote.getTime() + m * 60_000)])
-  let asked = 0
-  const check = async () => {
-    asked++
-    return { worth: true, reason: 'they never said which hotel', kind: 'follow_up' as const }
-  }
-  await handleGroupEvent({ id: 'g-msg-2', channel: 'app', groupId: 'fam-2', from: id, threadId: 'fam-2', kind: 'text', text: 'Dinner at 8?', at: new Date() } as never)
-  assert.equal(await considerInitiative(id, T, check), false, 'the back-off still holds')
-  assert.equal(asked, 1, 'asked, since only the check can tell whether it is about a date, and held')
-  await users.touch(id, 'user')
-  assert.equal(await considerInitiative(id, T, check), true, 'writing to Impulse answers it')
-})

@@ -129,8 +129,8 @@ export const users = {
   },
   /**
    * Notes when the person (or Impulse) last wrote, or that the person used Impulse another way.
-   * - 'user': they wrote to Impulse. Both last_user_msg_at (what waits on their answer reads it: the back-off on
-   *   unanswered messages, the nudges, WhatsApp's 24 hours) and last_used_at.
+   * - 'user': they wrote to Impulse. Both last_user_msg_at (what waits on their answer reads it: the nudges and
+   *   WhatsApp's 24 hours) and last_used_at.
    * - 'use': they used it without writing to it: a call from a number the network vouches for, a message in a group.
    *   Only last_used_at, so someone who ignored two check-ins and then posts in a family group has not answered them.
    * - 'agent': Impulse wrote to them.

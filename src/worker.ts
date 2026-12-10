@@ -8,7 +8,7 @@ import { REPLICA, leaving } from './replica.ts'
 import { peopleNudge } from './people/nudge.ts'
 import { leading, stopLeading } from './leader.ts'
 import { BULK, events, eveningUsers, jobs, loops, memory, messages, queueEvening, queueQuiet, quietUsers, schedules, tasks, TRIES, users, type Job } from './db/repo.ts'
-import { agentTurn, DATED, gaveUp } from './agent/turn.ts'
+import { agentTurn, gaveUp } from './agent/turn.ts'
 import { bankCodeLate, reportOrphan, runTask } from './agent/task.ts'
 import { changed } from './db/changes.ts'
 import { nextRun } from './schedule/cron.ts'
@@ -340,19 +340,14 @@ export const EVENING_BATCH = 5_000
  * is the main agent woken (and the send policy still caps how often it may speak first). True when it woke them.
  */
 export async function considerInitiative(userId: string, now: Date, check: Check = initiativeCheck): Promise<boolean> {
-  // A message the send would hold back is not worth deciding on, nor a reply turn to write it. Past the day's
-  // share that is everything. Backed off (the last check-ins unanswered), it is everything but what has a date:
-  // that is still decided, and raised, since their not answering says nothing about a deadline.
+  // A message the send would hold back (their day's share is used) is not worth deciding on, nor a reply turn to
+  // write it. Check-ins that went unanswered hold nothing back: most need no answer (agent/policy.ts).
   const held = await heldBackNow(userId, now)
-  if (held === 'daily_cap') {
+  if (held) {
     await events.note(userId, 'initiative_check', { reason: `held back (${held})` }, now)
     return false
   }
   const verdict = await check(userId, now)
-  if (held && !(verdict.worth && DATED.has(String(verdict.kind)))) {
-    await events.note(userId, 'initiative_check', { reason: `held back (${held})${verdict.worth ? `: ${verdict.reason}` : ''}`, ...(verdict.worth && verdict.kind ? { held: verdict.kind } : {}) }, now)
-    return false
-  }
   // What they have chosen to hear decides, not the model: a kind they turned down is noted and not sent.
   const turnedDown = verdict.worth && !mayRaise(verdict.kind, prefsOf(await users.byId(userId)))
   if (verdict.worth && !turnedDown) {
@@ -429,19 +424,14 @@ export async function considerEvening(u: { id: string; timeZone: string }, now: 
   const prefs = prefsOf(await users.byId(u.id))
   // Nobody is asked to decide about check-ins they have turned off.
   if (!mayRaise('night_before', prefs) && !mayRaise('weekend', prefs)) return false
-  // As the check-in pass: past the day's share nothing is decided, and backed off only what has a date is raised
-  // (the note the evening before something, not the weekend question). Noted either way: an evening that said
-  // nothing about tomorrow's event once left no trace of why.
+  // As the check-in pass: past the day's share nothing is decided. Noted, so that an evening that said nothing
+  // about tomorrow leaves a trace of why (one once left none).
   const held = await heldBackNow(u.id, now)
-  if (held === 'daily_cap') {
+  if (held) {
     await events.note(u.id, 'initiative_check', { reason: `held back (${held})`, evening: true }, now)
     return false
   }
   const verdict = await check(u.id, now)
-  if (held && !(verdict.worth && DATED.has(String(verdict.kind)))) {
-    await events.note(u.id, 'initiative_check', { reason: `held back (${held})${verdict.worth ? `: ${verdict.reason}` : ''}`, evening: true }, now)
-    return false
-  }
   const thursday = new Intl.DateTimeFormat('en-US', { timeZone: u.timeZone, weekday: 'long' }).format(now) === 'Thursday'
   const ok = verdict.worth && !!verdict.kind && mayRaise(verdict.kind, prefs) && (verdict.kind !== 'weekend' || thursday)
   if (ok) {

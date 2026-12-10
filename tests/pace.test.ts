@@ -52,7 +52,7 @@ test('the pace decides which kinds may be raised unasked', () => {
 })
 
 test('the daily limit on unprompted messages follows the pace', () => {
-  const base = { origin: 'checkin' as const, channel: 'sms', now: new Date('2026-11-26T06:30:00Z'), timeZone: 'Asia/Kolkata', lastUserMsgAt: new Date('2026-11-26T01:00:00Z'), unansweredUnprompted: 0, hasLink: false }
+  const base = { origin: 'checkin' as const, channel: 'sms', now: new Date('2026-11-26T06:30:00Z'), timeZone: 'Asia/Kolkata', lastUserMsgAt: new Date('2026-11-26T01:00:00Z'), hasLink: false }
   assert.equal(mayDeliver({ ...base, unpromptedToday: 3 }).ok, false)
   assert.equal(mayDeliver({ ...base, unpromptedToday: 3, cap: 5 }).ok, true, 'someone who asked for more')
   assert.deepEqual(mayDeliver({ ...base, unpromptedToday: 2, cap: 2 }), { ok: false, reason: 'daily_cap' })
