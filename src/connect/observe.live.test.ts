@@ -20,10 +20,10 @@ const SUBJECT = 'Action required: Verify your contact information for your domai
 const SNIPPET = 'Your information must be accurate and current Please verify your contact information Dear Sam, We need you to confirm that the contact information we have for one or more of your domains is correct:'
 const TEXT = 'Your information must be accurate and current\n# Please verify your contact information Dear Sam,\n\nWe need you to confirm that the contact information we have for one or more of your domains is correct:\n\n| Name | Sam Rivera |\n| Email Address | sam@example.com |\n\n*Domains:*\n\nexample.you\n\nIf you do not verify your contact information by 12/10/2026, your domains will be suspended.\n\n*What to do next*\n\nVerify your contact information through the verification link below. No further action is required.\n\n[Verify your contact information]([link])'
 
-async function reading(what: string): Promise<Distilled> {
+async function reading(what: string, head = HEAD): Promise<Distilled> {
   const { decide } = await import('../agent/claude.ts')
   const { DISTIL_RULE, DISTIL_SCHEMA } = await import('./observe.ts')
-  return decide<Distilled>({ purpose: 'live-check', model: config.models.fast, system: DISTIL_RULE, input: HEAD + what, schema: DISTIL_SCHEMA })
+  return decide<Distilled>({ purpose: 'live-check', model: config.models.fast, system: DISTIL_RULE, input: head + what, schema: DISTIL_SCHEMA })
 }
 
 test('Claude: a notice whose preview leaves out the date is asked for in full', live, async () => {
@@ -42,4 +42,15 @@ test('Claude: the notice in full gives its deadline, on the right day', live, as
   // given, and distil follows read only from the first reading.
   // The highlight is not checked here: the model sets one for this notice about half the time, whatever the rule
   // says, so distil drops it in code when a deadline was found (tests/mail-deadlines.test.ts).
+})
+
+// A deadline that is already among the notes still gets its reminders. The owner's car cover ran out on the 24th:
+// the insurer's mails had been noted for days, a reminder to finish the inspection came, and nothing was planned,
+// because the reading was told to leave out what the notes already had. The other assistant raised it that morning.
+test('Claude: a reminder about something already noted is still listed as a deadline, on the day the notes give', live, async () => {
+  const head = 'Today: Thursday, 10 December 2026 (Asia/Kolkata).\n\nAlready known:\n- Insurer car insurance policy expires 24 Dec 2026; renewal is pending, and a renewal mail was sent 9 Dec 2026 at 13:33 IST.\n- Insurer asked you to complete a PreInspection for your car on 9 Dec 2026 at 15:58 IST.\n\nTheir orders in the ledger (id | day | item | seller | order number | status):\n(none)\n\n'
+  const r = await reading(['Recent email (newest first):', '- 2026-12-10T02:30:00.000Z | Insurer <noreply@insurer.example> | Reminder: Complete Your Quick Pre Inspection | Your car pre-inspection is still pending. Complete it in the app so that your renewed policy can start. | #1'].join('\n'), head)
+  assert.equal(r.deadlines?.length, 1, JSON.stringify(r))
+  assert.deepEqual([r.deadlines![0]!.by, r.deadlines![0]!.mail, r.deadlines![0]!.about_them], ['2026-12-24', 1, true])
+  assert.match(r.deadlines![0]!.what, /inspection/i)
 })
