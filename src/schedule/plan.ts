@@ -14,6 +14,8 @@ export interface Plan {
   deadline?: string | null
   /** Where it was learned, when that was a connected account: "Delete imported data" removes those (web/account.ts). */
   from?: 'mail'
+  /** For one learned from mail: the host of the address it came from. A task begun for it is kept to the sign-ins saved for that site (agent/kept.ts). */
+  site?: string
 }
 
 /** Holds one person's planning until the transaction `c` is in ends, so two plans for them never cross. */
@@ -36,7 +38,7 @@ export async function plan(userId: string, plans: Plan[], c?: pg.PoolClient): Pr
     const fresh = plans.filter((p, i) => !have.has(p.key) && plans.findIndex((x) => x.key === p.key) === i)
     for (const p of fresh) {
       await c.query(`INSERT INTO schedules (id, user_id, kind, title, next_run_at, payload) VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5::jsonb)`,
-        [userId, p.kind, p.title.slice(0, 120), p.at, JSON.stringify({ instructions: p.instructions, key: p.key, deadline: p.deadline ?? null, ...(p.from ? { from: p.from } : {}) })])
+        [userId, p.kind, p.title.slice(0, 120), p.at, JSON.stringify({ instructions: p.instructions, key: p.key, deadline: p.deadline ?? null, ...(p.from ? { from: p.from } : {}), ...(p.site ? { site: p.site } : {}) })])
     }
     return fresh
   }

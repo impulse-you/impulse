@@ -7,7 +7,7 @@
 // once and kept nowhere. Right after
 // a connection the agent is told, so it can offer one useful thing (R7.7).
 import { jobsQueued } from '../db/wake.ts'
-import { localHour, MAIL_WORTH_RAISING } from '../agent/policy.ts'
+import { localHour, MAIL_WORTH_RAISING, quietAt } from '../agent/policy.ts'
 import { and, eq, sql } from 'drizzle-orm'
 import { decide } from '../agent/claude.ts'
 import { config } from '../config.ts'
@@ -227,9 +227,11 @@ export async function distil(user: User, provider: string, digest: string, mail:
     return true
   })
   if (!kept) return { observations: [], highlight: '', orders: [], deadlines: [], gone: true }
-  // What cannot wait for their morning (urgent.ts), unless its mail has a deadline: that has its own reminder, sent
-  // at once when it is due before the morning. Kept as the highlight too, so the morning still has it.
-  const due = new Set((out.deadlines ?? []).map((d) => d.mail))
+  // What cannot wait for their morning (urgent.ts). In their day a mail that also gave a deadline is left to that:
+  // its own notice goes at once. In their quiet hours the notice waits for 08:30, which is too late for what the
+  // mail says cannot wait, so it is still raised (and the notice then finds it was said, and stays quiet). Kept as
+  // the highlight too, so the morning still has it.
+  const due = new Set(quietAt(new Date(), user.timeZone) ? [] : (out.deadlines ?? []).map((d) => d.mail))
   const urgent = await raiseUrgent(user, (out.urgent ?? []).filter((u) => !due.has(u.mail)), mail)
   if (urgent && !out.highlight) out.highlight = urgent
   await raiseLateRefunds(user)

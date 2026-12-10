@@ -20,6 +20,7 @@ import { PAGE_DETAILS_ASK, PAGE_DETAILS_FULL_SCHEMA, PAGE_DETAILS_SCHEMA, PAGE_D
 import { events, memory, messages, questions, tasks, users, type Job, type Task, type User, jobs, STRANDED } from '../db/repo.ts'
 import { guardFor } from '../safety/monitor.ts'
 import { ON_ITS_OWN, addedIn } from './policy.ts'
+import { keptOn, onlyOn } from './kept.ts'
 import { browserTools, locate, openSession, outline, type BrowserSession, type VaultFill } from './browser.ts'
 import { e2b } from '../computer/machines.ts'
 import { TASK_SYSTEM } from './prompts.ts'
@@ -1100,7 +1101,8 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
       },
     },
   ]
-  return [...tools, ...(await Promise.all(extraTaskTools.map((f) => f(user, task, { stop: () => { s.stop = true } })))).flat()]
+  // A task begun for a deadline from mail is kept to the sites of the sign-in it was started on (kept.ts).
+  return keptOn([...tools, ...(await Promise.all(extraTaskTools.map((f) => f(user, task, { stop: () => { s.stop = true } })))).flat()], session, onlyOn(task.instructions))
 }
 
 /**

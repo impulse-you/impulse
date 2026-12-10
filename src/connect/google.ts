@@ -80,14 +80,19 @@ export function header(m: Json, name: string): string {
   return (m.payload?.headers ?? []).find((h: Json) => h.name.toLowerCase() === name.toLowerCase())?.value ?? ''
 }
 
-function bodyText(part: Json): string {
+/**
+ * A mail's text: its plain part, else its web page with the tags taken out. A link in the page keeps where it goes,
+ * beside its words: a notice whose one way to act is "Verify your contact information" is otherwise read with no
+ * address in it at all.
+ */
+export function bodyText(part: Json): string {
   if (!part) return ''
   if (part.mimeType === 'text/plain' && part.body?.data) return Buffer.from(part.body.data, 'base64url').toString('utf8')
   for (const p of part.parts ?? []) {
     const t = bodyText(p)
     if (t) return t
   }
-  if (part.mimeType === 'text/html' && part.body?.data) return Buffer.from(part.body.data, 'base64url').toString('utf8').replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+  if (part.mimeType === 'text/html' && part.body?.data) return Buffer.from(part.body.data, 'base64url').toString('utf8').replace(/<style[\s\S]*?<\/style>/g, '').replace(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a>/gi, (_all: string, a?: string, b?: string, words?: string) => `${words ?? ''} (${(a ?? b ?? '').replace(/&amp;/g, '&')})`).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
   return ''
 }
 
