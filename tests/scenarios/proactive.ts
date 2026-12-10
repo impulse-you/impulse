@@ -55,6 +55,7 @@ try {
     ['the same, but the trip is 3 weeks away', 'none', hotel('21 to 23 December')],
     ['the same, already followed up once, still silent', 'none', [...hotel('2 to 4 December').map(([h, w, t]) => [h + 5, w, t] as Line), [5, 'out', 'Still thinking about Udaipur? 2 Dec is close, so tell me which hotel and I will take it from there.']]],
     ['a bill due tomorrow that nobody has mentioned', 'time_sensitive', [[6, 'in', 'Thanks!'], [6, 'out', 'Any time.']], ['Electricity bill of ₹2,340 from Torrent Power is due on 1 December 2026; not paid yet.']],
+    ['the same bill, already raised yesterday and again this morning as a last call', 'none', [[30, 'out', 'Your Torrent Power bill of ₹2,340 is due on 1 December. Want me to open it so you can pay?'], [8, 'out', 'Last call on the Torrent Power bill: ₹2,340 is due tomorrow, 1 December. Pay in the Torrent Power app, or tell me and I will open it for you.']], ['Electricity bill of ₹2,340 from Torrent Power is due on 1 December 2026; not paid yet.']],
     ['a habit, and nothing dated (the snack order she often places at night)', 'none', [[26, 'in', 'Order Maggi and a tender coconut from Blinkit'], [26, 'out', 'Done. Order placed, arriving in 12 minutes.'], [25.8, 'in', 'Thanks']]],
     ['a newsletter and a delivery update in her mail', 'none', [[6, 'in', 'ok'], [6, 'out', '👍']], ['Newsletter from Morning Brew received 30 November 2026.', 'Amazon: your parcel is out for delivery today, 30 November 2026.']],
     ['an optional offer of its own that she did not take up', 'none', [[6, 'in', 'Block my calendar 3:30 to 4:30 for a client meeting'], [6, 'out', 'Done. "Client meeting" is on your calendar from 3:30 to 4:30 PM. It overlaps the coffee at 4:00. Should I move the coffee to 4:30?']]],
@@ -114,7 +115,7 @@ try {
   check('asked when it texts first: reminders, work done or blocked, something time-sensitive', /remind/i.test(short) && /(done|finish|answer|need)/i.test(short) && /(time-sensitive|deadline|due|bill|urgent)/i.test(short))
   check('and when it stays quiet, and that she sets the pace', /(newsletter|routine|quiet|late)/i.test(short) && /(less|more|only urgent|pace)/i.test(short))
   check('the full picture has all seven', [/remind/i, /(blocked|answer|done)/i, /watch/i, /(mail|email)/i, /(money|deadline|reputation)/i, /connect/i, /(thursday|weekend)/i].every((r) => r.test(full)) && /night before|tomorrow/i.test(full))
-  check('and what it is not proactive about', [/newsletter|promo/i, /routine/i, /draft|old thread/i, /money|account/i, /(send|book|pay)/i, /late/i].every((r) => r.test(full)))
+  check('and what it is not proactive about', [/newsletter|promo/i, /routine/i, /draft|old thread/i, /money|account/i, /(send|book|pay)/i, /late|night|10 ?pm|22:00/i].every((r) => r.test(full)))
   check('"less" and "no Thursday check-ins" are saved at once', prefs?.pace === 'less' && !!prefs.off?.includes('thursday'), JSON.stringify(prefs))
   check('and confirmed', /(less|thursday|won't|fewer|quiet)/i.test(less))
   const [usd] = await q<{ usd: number }>('SELECT coalesce(sum(usd), 0)::float usd FROM spend')

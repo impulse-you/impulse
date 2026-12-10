@@ -392,6 +392,14 @@ test('a deadline found only in the text of a notice is planned as two reminders,
   assert.match(last!.instructions, /^Last call\./)
   assert.match(last!.instructions, /which is tomorrow/)
   assert.match(last!.instructions, /look for a later mail from registrar\.example that says it is done \(gmail_search\)/)
+  // Impulse is an assistant, not only a reminder: both offer to do it, on their yes, with a sign-in that goes to the
+  // vault and is never typed in chat.
+  for (const sch of [first!, last!]) {
+    assert.match(sch.instructions, /offer to do it for them/)
+    assert.match(sch.instructions, /kept in the vault and never typed in chat/)
+    assert.match(sch.instructions, /only on their yes/)
+    assert.doesNotMatch(sch.instructions, /Do nothing about it yourself unless they ask/)
+  }
   // The registrar sends the same notice again: the same sender and day, so nothing more is planned.
   mail('again', { ...NOTICE, at: NOTICE.at + 3 * DAY })
   m = new ScriptedModel([], [{ ...NOTHING, deadlines: [{ ...found, what: 'Confirm the contact details for example.you with the registrar.' }] }]).install()
@@ -676,7 +684,11 @@ test('mail is raised for a notice that something of theirs is lost by a date, au
   assert.doesNotMatch(DISTIL_RULE, /or for something the known list already has/)
   assert.match(MAIL_WORTH_RAISING, /or a notice, automated or not, says something of theirs \(a domain, an account, a service, a subscription, a policy, a document\) will be suspended, cancelled, closed, charged a penalty or lost unless they act by a date/)
   assert.match(MAIL_WORTH_RAISING, /Never raise other automated mail on your own: security alerts, sign-in codes, password resets/)
-  assert.match(MAIL_WORTH_RAISING, /that they did not take up, unless it has a deadline that is now today or tomorrow\.$/)
+  assert.match(MAIL_WORTH_RAISING, /that they did not take up, unless it has a deadline that is now today or tomorrow: then once more, as a last call, and never a third time\.$/)
+  // The same matter is not raised at every check while its day is near (a subscription's renewal was once raised
+  // three times in two days): mentioned once, then once more as the last call, and then it is theirs.
+  assert.match(INITIATIVE_RULE, /even if it was mentioned once before: the time on it is the reason\. A second mention is the last call and says so\. After that it is theirs: never raise the same matter a third time/)
+  assert.doesNotMatch(INITIATIVE_RULE, /even if it was mentioned before: the time on it is the reason/)
   // What Impulse tells a person about when it writes first says the same.
   // It is told as a time-sensitive risk, which is how it is held in code: at every pace, and with mail turned off.
   assert.match(WHEN_I_WRITE_FIRST, /5\. Time-sensitive risks: [^\n]*like a notice that something of theirs will be suspended, cancelled or lost unless they act by a date\. These are raised whatever the pace, and with mail turned off\./)
