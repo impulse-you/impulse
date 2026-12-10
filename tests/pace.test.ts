@@ -7,8 +7,8 @@ import { events, eveningUsers, identities, users } from '../src/db/repo.ts'
 import { FakeChannel } from '../src/gateway/fake.ts'
 import { setChannels } from '../src/gateway/channels.ts'
 import { mainTools } from '../src/agent/tools.ts'
-import { SWITCHES, WHEN_I_WRITE_FIRST, dailyCap, mayRaise, paceLine, prefsOf, type Kind } from '../src/agent/pace.ts'
-import { DAILY_UNPROMPTED_CAP, mayDeliver } from '../src/agent/policy.ts'
+import { SWITCHES, WHEN_I_WRITE_FIRST, mayRaise, paceLine, prefsOf, type Kind } from '../src/agent/pace.ts'
+import { MOST_CHECKINS_A_DAY, mayDeliver } from '../src/agent/policy.ts'
 import { MAIN_SYSTEM } from '../src/agent/prompts.ts'
 import { EVENING_RULE, INITIATIVE_RULE, evening, initiative } from '../src/worker.ts'
 import { WAITING_RULE } from '../src/agent/followthrough.ts'
@@ -47,15 +47,15 @@ test('the pace decides which kinds may be raised unasked', () => {
   assert.deepEqual(Object.keys(SWITCHES), ['nightly', 'thursday', 'mail', 'follow_ups', 'ideas'])
   // Nonsense stored for a person is the default, not a crash.
   assert.deepEqual(prefsOf({ proactive: { pace: 'loud', off: ['x', 'nightly'] } }), { pace: 'normal', off: ['nightly'] })
-  assert.deepEqual([dailyCap({}), dailyCap({ pace: 'more' }), dailyCap({ pace: 'less' }), dailyCap({ pace: 'urgent' })], [DAILY_UNPROMPTED_CAP, 5, 2, 2])
   assert.match(paceLine({ pace: 'less', off: ['thursday'] }), /less \(work they asked for and things with a clock on them; no check-ins\)\. Turned off: thursday\./)
 })
 
-test('the daily limit on unprompted messages follows the pace', () => {
+test('the pace decides which kinds are raised, never how many: the day has one ceiling, far above an ordinary day', () => {
   const base = { origin: 'checkin' as const, channel: 'sms', now: new Date('2026-11-26T06:30:00Z'), timeZone: 'Asia/Kolkata', lastUserMsgAt: new Date('2026-11-26T01:00:00Z'), hasLink: false }
-  assert.equal(mayDeliver({ ...base, unpromptedToday: 3 }).ok, false)
-  assert.equal(mayDeliver({ ...base, unpromptedToday: 3, cap: 5 }).ok, true, 'someone who asked for more')
-  assert.deepEqual(mayDeliver({ ...base, unpromptedToday: 2, cap: 2 }), { ok: false, reason: 'daily_cap' })
+  // Someone who asked for only what is urgent is told every urgent thing, a third and a fifth in a day as well.
+  assert.equal(MOST_CHECKINS_A_DAY, 8)
+  for (const n of [0, 3, 5, 7]) assert.equal(mayDeliver({ ...base, unpromptedToday: n }).ok, true, String(n))
+  assert.deepEqual(mayDeliver({ ...base, unpromptedToday: 8 }), { ok: false, reason: 'daily_cap' })
 })
 
 test('"less", "only urgent" and turning one kind off are saved at once and can be undone', opts, async () => {

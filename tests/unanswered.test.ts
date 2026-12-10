@@ -2,8 +2,12 @@
 // back-off: after two unanswered check-in messages Impulse started nothing more until the person wrote. On the
 // owner's account (2026-12-10) one check-in, sent as a text and its link, was those two messages, and it silenced
 // a deadline and the note about the next day's event. Most check-ins need no answer, so not replying is not
-// ignoring, and the product being matched has no such pause. What holds check-ins is the day's share, counted by
-// check-in and not by message, and the quiet hours.
+// ignoring, and the product being matched has no such pause.
+//
+// Nor is there a share of the day (the same decision, a little later): a count that does not know what matters
+// held a deadline behind three lighter things, and the product being matched sent five that day. What is left is
+// one ceiling far above an ordinary day, there to stop a fault from flooding someone, counted by check-in and not
+// by message. Reaching it is told to the people who run Impulse.
 import { hasDb, wipe } from './helpers/testdb.ts'
 import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -12,7 +16,7 @@ import { identities, messages, users, type User } from '../src/db/repo.ts'
 import { FakeChannel } from '../src/gateway/fake.ts'
 import { setChannels } from '../src/gateway/channels.ts'
 import { heldBack, sendToUser } from '../src/agent/outbox.ts'
-import { DAILY_UNPROMPTED_CAP, mayDeliver } from '../src/agent/policy.ts'
+import { MOST_CHECKINS_A_DAY, mayDeliver } from '../src/agent/policy.ts'
 import { considerEvening, considerInitiative } from '../src/worker.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
@@ -67,39 +71,49 @@ test('check-ins nobody answered hold back nothing: the next one is decided, rais
   assert.deepEqual((await raised(u.id)).map((e) => e.payload.kind), ['time_sensitive', 'follow_up', 'mail'])
   // And sent: nothing in the send rule looks at whether they answered.
   assert.equal((await sendToUser(u, { kind: 'text', text: 'The insurer needs the inspection before the cover ends on the 24th.' }, { origin: 'checkin', now: NOON })).sent, true)
-  assert.deepEqual(mayDeliver({ origin: 'checkin', channel: 'telegram', timeZone: 'Asia/Kolkata', lastUserMsgAt: null, unpromptedToday: 2, hasLink: false, now: NOON }), { ok: true })
+  assert.deepEqual(mayDeliver({ origin: 'checkin', channel: 'telegram', timeZone: 'Asia/Kolkata', lastUserMsgAt: null, unpromptedToday: 4, hasLink: false, now: NOON }), { ok: true })
 })
 
-test('the evening before something they are told, answered or not, and a held evening leaves a note of why', opts, async () => {
+test('the evening before something they are told, answered or not, on a day that already had several check-ins', opts, async () => {
   const u = await person()
-  await checkedIn(u, new Date(EVENING.getTime() - 9 * 3600_000), 2, 'job-a')
-  await checkedIn(u, new Date(EVENING.getTime() - 7 * 3600_000), 1, 'job-b')
+  // Five check-ins today already, as the other assistant sent the owner on 10 December.
+  for (let i = 0; i < 5; i++) await checkedIn(u, new Date(EVENING.getTime() - (10 - i) * 3600_000), 2, `job-${i}`)
+  assert.equal(await heldBack(u, EVENING), undefined)
   assert.equal(await considerEvening(u, EVENING, async () => ({ worth: true, kind: 'night_before', reason: 'Tomorrow, 4 to 7 PM, the AI Cafe at House of Starts.' })), true)
   assert.deepEqual((await raised(u.id)).map((e) => e.payload.kind), ['night_before'])
-  // A third check-in today uses the day's share: now the evening is held, without asking any model, and says so.
-  await checkedIn(u, new Date(EVENING.getTime() - 3600_000), 1, 'job-c')
-  let asked = 0
-  assert.equal(await considerEvening(u, EVENING, async () => (asked++, { worth: true, kind: 'night_before', reason: 'x' })), false)
-  assert.equal(asked, 0)
-  const last = (await noted(u.id)).at(-1)!.payload
-  assert.deepEqual([last.evening, last.reason], [true, 'held back (daily_cap)'])
+  assert.deepEqual(mayDeliver({ origin: 'checkin', channel: 'telegram', timeZone: 'Asia/Kolkata', lastUserMsgAt: null, unpromptedToday: 6, hasLink: false, now: EVENING }), { ok: true })
 })
 
-test('a check-in counts once in the day\'s share, however many messages it went out in', opts, async () => {
+test('one ceiling far above an ordinary day stops a fault from flooding someone, counts a check-in once, and is told to the owner', opts, async () => {
   const u = await person()
-  assert.equal(DAILY_UNPROMPTED_CAP, 3)
-  // Two check-ins today, as five messages: two of the day's three, not five.
-  await checkedIn(u, new Date(NOON.getTime() - 3 * 3600_000), 2, 'job-a')
-  await checkedIn(u, new Date(NOON.getTime() - 2 * 3600_000), 3, 'job-b')
+  assert.equal(MOST_CHECKINS_A_DAY, 8)
+  // Seven check-ins today as fifteen messages: seven, not fifteen.
+  for (let i = 0; i < 7; i++) await checkedIn(u, new Date(NOON.getTime() - (3 - i * 0.25) * 3600_000), i === 0 ? 3 : 2, `job-${i}`)
   assert.equal(await heldBack(u, NOON), undefined)
-  await checkedIn(u, new Date(NOON.getTime() - 3600_000), 2, 'job-c')
+  // The eighth is the ceiling: nothing more is decided, sent or left without a trace, and the owner hears once.
+  await checkedIn(u, new Date(NOON.getTime() - 600_000), 1, 'job-7')
   assert.equal(await heldBack(u, NOON), 'daily_cap')
+  const said: string[] = []
+  const was = console.error
+  console.error = (...a: unknown[]) => void said.push(a.map(String).join(' '))
+  let asked = 0
+  try {
+    assert.equal(await considerInitiative(u.id, NOON, async () => (asked++, { worth: true, kind: 'time_sensitive', reason: 'x' })), false)
+    assert.equal(await considerEvening(u, EVENING, async () => (asked++, { worth: true, kind: 'night_before', reason: 'x' })), false)
+  } finally {
+    console.error = was
+  }
+  assert.equal(asked, 0)
+  assert.deepEqual((await noted(u.id)).map((e) => [e.payload.reason, e.payload.evening ?? false]), [['held back (daily_cap)', false], ['held back (daily_cap)', true]])
+  const alerts = said.filter((l) => l.startsWith('[alert]'))
+  assert.match(alerts[0] ?? '', /reached the ceiling of 8 check-ins in a day for one person/)
+  assert.doesNotMatch((alerts[0] ?? '').replace('[alert] ', ''), /[:;—]/, 'copy the owner reads')
   assert.deepEqual((await sendToUser(u, { kind: 'text', text: 'One more thing.' }, { origin: 'checkin', now: NOON })).blocked, { ok: false, reason: 'daily_cap' })
   // Yesterday's do not count today, and a message with no wake on record counts as one of its own, as before.
   await q(`DELETE FROM messages WHERE user_id = $1`, [u.id])
-  await checkedIn(u, new Date(NOON.getTime() - DAY), 4, 'job-y')
-  await checkedIn(u, new Date(NOON.getTime() - 1800_000), 2)
+  await checkedIn(u, new Date(NOON.getTime() - DAY), 20, 'job-y')
+  for (let i = 0; i < 7; i++) await checkedIn(u, new Date(NOON.getTime() - (i + 1) * 300_000), 1)
   assert.equal(await heldBack(u, NOON), undefined)
-  await checkedIn(u, new Date(NOON.getTime() - 900_000), 1)
+  await checkedIn(u, new Date(NOON.getTime() - 60_000), 1)
   assert.equal(await heldBack(u, NOON), 'daily_cap')
 })

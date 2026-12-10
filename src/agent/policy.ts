@@ -3,10 +3,12 @@
 //
 // - Replies to something the user just said always go.
 // - Unprompted messages (check-ins, findings, briefs) respect quiet hours
-//   (22:00 to 08:00 in the user's time zone) and a daily cap. There is no back-off for check-ins that went
+//   (22:00 to 08:00 in the user's time zone). There is no back-off for check-ins that went
 //   unanswered (the owner's decision of 2026-12-11): most need no answer, so not replying is not ignoring, and
 //   the product being matched has no such pause. A matter that does wait on them is followed up once and then
 //   let go by its own rules (worker.ts sendNudges and letGo).
+// - Nor is there a share of the day (the same decision): a count does not know what matters, and held a deadline
+//   behind lighter things. MOST_CHECKINS_A_DAY is a ceiling against a fault, not a throttle.
 // - The one exception is what cannot wait for the morning (`urgent`): a wake that code marked so, from a mail
 //   that says something is lost by then (connect/urgent.ts). The owner's decision of 2026-12-11: very urgent, or
 //   Impulse never disturbs in the quiet hours. What the person asked for themselves (a reply, their own reminder,
@@ -52,8 +54,6 @@ export interface PolicyInput {
   firstInChat?: boolean
   /** Reminders and briefs the user asked for may go at night if scheduled then. */
   userScheduled?: boolean
-  /** How many unprompted messages a day this person wants at most (their pace); DAILY_UNPROMPTED_CAP if not given. */
-  cap?: number
   /** It cannot wait for their morning: set only in code (turn.ts originOf), never by a model or by what anyone wrote. */
   urgent?: boolean
 }
@@ -74,7 +74,15 @@ export const quietAt = (now: Date, timeZone: string): boolean => {
 /** `no_channel` is never decided here: sendToUser gives it when the person has no app it can reach them on. */
 export type PolicyResult = { ok: true } | { ok: false; reason: 'quiet_hours' | 'daily_cap' | 'whatsapp_window' | 'link_in_first_message' | 'no_channel' }
 
-export const DAILY_UNPROMPTED_CAP = 3
+/**
+ * The most check-ins Impulse starts with one person in a day, by their own day. A ceiling against a fault (a pass
+ * that keeps choosing the same person, a model that finds everything worth saying), not a share to be used up: an
+ * ordinary day has at most four (one each quiet spell of the day and one in the evening), and the product being
+ * matched sent five in a day. It is the same at every pace, since a pace chooses which kinds are raised and never
+ * how many: someone who asked for only what is urgent is told every urgent thing. Reaching it is told to the
+ * people who run Impulse (worker.ts), because it should not happen.
+ */
+export const MOST_CHECKINS_A_DAY = 8
 
 export function localHour(now: Date, timeZone: string): number {
   try {
@@ -100,9 +108,9 @@ export function mayDeliver(p: PolicyInput): PolicyResult {
     if (sinceUser > 24 * 3600_000) return { ok: false, reason: 'whatsapp_window' }
   }
   if (!unprompted) return { ok: true }
-  // What cannot wait is held by nothing of Impulse's own: not the night, and not the day's share.
+  // What cannot wait is held by nothing of Impulse's own: not the night, and not the day's ceiling.
   if (p.urgent) return { ok: true }
   if (!p.userScheduled && quietAt(p.now, p.timeZone)) return { ok: false, reason: 'quiet_hours' }
-  if (p.origin !== 'brief' && p.unpromptedToday >= (p.cap ?? DAILY_UNPROMPTED_CAP)) return { ok: false, reason: 'daily_cap' }
+  if (p.origin !== 'brief' && p.unpromptedToday >= MOST_CHECKINS_A_DAY) return { ok: false, reason: 'daily_cap' }
   return { ok: true }
 }

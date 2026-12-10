@@ -49,7 +49,7 @@ export interface Due { what: string; by: string; mail: number; about_them?: bool
 
 /**
  * The most new deadlines planned for one person in a day. Mail is written by anyone, and these reminders are not
- * held to the day's share of unprompted messages, so the limit is here, in code: a mailbox full of "final notices"
+ * held to the day's ceiling on check-ins, so the limit is here, in code: a mailbox full of "final notices"
  * is not a day full of reminders. By the day rather than by how many are open, so a flood of far-off dates cannot
  * shut out a real notice that comes later (and a real one is sent again).
  */
