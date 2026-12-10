@@ -6,7 +6,7 @@ import { and, asc, desc, eq, gte, inArray, isNull, lt, notInArray, sql, type SQL
 import { route, json, body, RAW_BODY, type Ctx } from '../server.ts'
 import { Readable } from 'node:stream'
 import { AuthError } from './auth.ts'
-import { orm, q } from '../db/pool.ts'
+import { orm, q, tx } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
 import { identities, messages, type User } from '../db/repo.ts'
 import { changed } from '../db/changes.ts'
@@ -354,7 +354,13 @@ export async function joinGroup(u: User, code: string): Promise<AppGroup | undef
     if ((size?.n ?? 0) >= ceilings.groupMembers()) throw new AuthError('This group is full.', 409)
     if ((await groupsOf(u.id)) >= ceilings.groupsPerPerson()) throw new AuthError('You are in a great many groups. Leave one to join another.', 409)
   }
-  const added = await orm().insert(t.groupMembers).values({ groupId: g.id, externalId: u.id, userId: u.id }).onConflictDoNothing().returning()
+  // Joined under the group's row lock, which the last person's exit also takes (POST /api/chat/leave): a link
+  // opened in the moment the group empties either joins it before it is deleted, or finds it gone.
+  const added = await tx(async (c) => {
+    if (!(await c.query(`SELECT 1 FROM groups WHERE id = $1 FOR UPDATE`, [g.id])).rows.length) return undefined
+    return (await c.query(`INSERT INTO group_members (group_id, external_id, user_id) VALUES ($1, $2, $2) ON CONFLICT DO NOTHING RETURNING user_id`, [g.id, u.id])).rows
+  })
+  if (!added) return undefined
   if (added.length) {
     // Replies a member's own Impulse was asked for before now wait for their owner's yes again (R11.6).
     await orm().update(t.groups).set({ lastJoinAt: new Date() }).where(eq(t.groups.id, g.id))
@@ -606,9 +612,11 @@ export async function chatList(u: User) {
     return { id, name, isGroup, ...(picture ? { picture } : {}), last: await lastOf(scope, isGroup ? u.id : undefined), unread: await unreadIn(u.id, id, s), pinned: !!s?.pinnedAt, pinnedAt: s?.pinnedAt?.toISOString(), muted: !!s?.muted, archived: !!s?.archived, typing }
   }
   const groups = await orm().select({ g: t.groups }).from(t.groupMembers).innerJoin(t.groups, eq(t.groups.id, t.groupMembers.groupId)).where(and(eq(t.groupMembers.userId, u.id), eq(t.groups.channel, 'app')))
+  // The groups they are the only one in: exiting one of those deletes it, and the list says so before they do.
+  const sizes = groups.length ? new Map((await q<{ id: string; n: number }>(`SELECT group_id AS id, count(*)::int AS n FROM group_members WHERE group_id = ANY($1::text[]) GROUP BY 1`, [groups.map(({ g }) => g.id)])).map((r) => [r.id, r.n])) : new Map<string, number>()
   const chats = [
     await row(IMPULSE, 'Impulse', false, and(eq(t.messages.userId, u.id), isNull(t.messages.groupId))!, await busy(u.id)),
-    ...(await Promise.all(groups.map(async ({ g }) => row(g.id, g.name ?? 'Group', true, eq(t.messages.groupId, g.id), await groupBusy(g.id), g.picture)))),
+    ...(await Promise.all(groups.map(async ({ g }) => ({ ...(await row(g.id, g.name ?? 'Group', true, eq(t.messages.groupId, g.id), await groupBusy(g.id), g.picture)), ...(sizes.get(g.id) === 1 ? { alone: true } : {}) })))),
   ]
   chats.sort((a, b) => (a.id === IMPULSE ? -1 : b.id === IMPULSE ? 1 : (b.pinnedAt ?? '').localeCompare(a.pinnedAt ?? '') || (b.last?.at ?? '').localeCompare(a.last?.at ?? '')))
   return { chats }
@@ -796,17 +804,39 @@ route('POST', '/api/chat/join', async (_req, res, ctx) => {
   json(res, 200, { id: g.id, name: g.name ?? 'Group' })
 })
 
-/** Leaves an app group: the person is no longer a member, the others see that they left, and it is gone from their list. */
+/**
+ * Leaves an app group: the person is no longer a member, the others see that they left, and it is gone from their
+ * list. When they were the last one in it, the group is deleted with everything said in it: a group nobody is in
+ * can be read by nobody, and left in place it would still open for anyone holding its invite link.
+ */
 route('POST', '/api/chat/leave', async (_req, res, ctx) => {
   const u = me(ctx)
   const b = body<{ thread?: unknown }>(ctx)
   const g = await threadOf(u, b.thread)
   if (!g) throw new AuthError('Not found.', 404)
-  await orm().delete(t.groupMembers).where(and(eq(t.groupMembers.groupId, g.id), eq(t.groupMembers.userId, u.id)))
-  await orm().delete(t.chatState).where(and(eq(t.chatState.userId, u.id), eq(t.chatState.thread, g.id)))
-  await messages.put({ groupId: g.id, channel: 'app', direction: 'in', kind: 'member_joined', body: `${u.name?.split(' ')[0] ?? 'Someone'} left`, meta: { from: u.id } })
+  const deleted = await tx(async (c) => {
+    // Held while it is decided whether anyone is left: a join at the same moment waits for it (joinGroup).
+    await c.query(`SELECT 1 FROM groups WHERE id = $1 FOR UPDATE`, [g.id])
+    await c.query(`DELETE FROM group_members WHERE group_id = $1 AND user_id = $2`, [g.id, u.id])
+    // What this person kept of it (how they kept the chat, their own count of its changes) goes at their exit, by
+    // their id, so nothing of the group is left under anyone once the last has gone.
+    await c.query(`DELETE FROM chat_state WHERE user_id = $1 AND thread = $2`, [u.id, g.id])
+    await c.query(`DELETE FROM chat_versions WHERE owner = $1 AND thread = $2`, [u.id, g.id])
+    if ((await c.query(`SELECT 1 FROM group_members WHERE group_id = $1 LIMIT 1`, [g.id])).rows.length) return false
+    // Everything kept for the group itself, each through an index: what was said (messages_group_id_created_at_idx;
+    // each person's stars and hidden marks go with the messages), its own counters (by owner), what it had planned
+    // and any turn still waiting to run (as groups.ts finds them). A file sent into it stays in its sender's own
+    // folder, and goes when they delete it or their account.
+    await c.query(`DELETE FROM messages WHERE group_id = $1`, [g.id])
+    await c.query(`DELETE FROM chat_versions WHERE owner = $1`, [g.id])
+    await c.query(`DELETE FROM schedules WHERE kind = 'group' AND payload->>'groupId' = $1`, [g.id])
+    await c.query(`DELETE FROM jobs WHERE kind = 'group_turn' AND payload->>'groupId' = $1 AND done_at IS NULL AND locked_at IS NULL`, [g.id])
+    await c.query(`DELETE FROM groups WHERE id = $1`, [g.id])
+    return true
+  })
+  if (!deleted) await messages.put({ groupId: g.id, channel: 'app', direction: 'in', kind: 'member_joined', body: `${u.name?.split(' ')[0] ?? 'Someone'} left`, meta: { from: u.id } })
   changed.groups(u.id)
-  json(res, 200, { ok: true })
+  json(res, 200, { ok: true, ...(deleted ? { deleted: true } : {}) })
 })
 
 /**

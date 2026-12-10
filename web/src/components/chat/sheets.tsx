@@ -8,6 +8,7 @@ import { ArrowDownLeft, ArrowLeft, X as Close, BellOff, ChevronLeft, ChevronRigh
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { Sheet } from '@/components/chat/sheet'
+import { exitWords } from '@/components/chat/row'
 import { Link } from '@tanstack/react-router'
 import { toast } from '@/components/ui/toast'
 import { CHANNEL_NAME, callLabel, dayLabel, fileType, href, isImage, isVideo, linkify, size, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
@@ -338,10 +339,10 @@ export function AboutPanel(p: { thread: string; title: string; picture?: string;
         ))}
       </div>
       {leaving ? (
-        <Sheet title={`Exit "${p.title}"?`} onClose={() => setLeaving(false)}>
-          <p className="px-6 pb-3 text-center text-[14px] text-[var(--chat-meta)]">You stop getting its messages, and the others see that you left. You can come back with its invite link.</p>
+        <Sheet title={exitWords(p.title, p.members?.length === 1).title} onClose={() => setLeaving(false)}>
+          <p className="px-6 pb-3 text-center text-[14px] text-[var(--chat-meta)]">{exitWords(p.title, p.members?.length === 1).text}</p>
           <button type="button" onClick={leave} className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-bad active:bg-[var(--chat-press)]">
-            Exit group
+            {exitWords(p.title, p.members?.length === 1).button}
           </button>
           <button type="button" onClick={() => setLeaving(false)} className="flex w-full items-center justify-center border-t border-[var(--chat-line)] px-5 py-3.5 text-[16px] active:bg-[var(--chat-press)]">
             Cancel

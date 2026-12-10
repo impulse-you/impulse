@@ -34,6 +34,18 @@ export interface ChatRow {
   muted: boolean
   archived: boolean
   typing: boolean
+  /** A group they are the only one in: exiting it deletes it. */
+  alone?: boolean
+}
+
+/**
+ * What exiting a group is called and what it does, asked before it is done: said once here for the list and for
+ * the group's own screen. Someone alone in a group is deleting it, with everything said in it, and is told so.
+ */
+export function exitWords(name: string, alone: boolean): { title: string; text: string; button: string } {
+  return alone
+    ? { title: `Delete "${name}"?`, text: 'You are the only one in it, so exiting deletes the group and everything said in it. Its invite link stops working. This cannot be undone.', button: 'Delete group' }
+    : { title: `Exit "${name}"?`, text: 'You stop getting its messages, and the others see that you left. You can come back with its invite link.', button: 'Exit group' }
 }
 export type RowAction = 'unread' | 'read' | 'pin' | 'unpin' | 'mute' | 'unmute' | 'archive' | 'unarchive' | 'leave' | 'more'
 
