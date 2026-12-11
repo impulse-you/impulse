@@ -25,6 +25,7 @@ import { findLink, useLink } from '../../src/agent/links.ts'
 import { applyAnswer } from '../../src/agent/answers.ts'
 import { DATES, startShop, type Shop } from './shop.ts'
 import { ZONE, coming, day, stamp } from './days.ts'
+import { asksForYes } from './person.ts'
 import { sql } from 'drizzle-orm'
 
 const PHONE = '+12025550101' // reserved fictional range (555-0100 to 0199)
@@ -148,7 +149,7 @@ async function groceries(shop: Shop): Promise<Result> {
       await say('482913')
       return true
     }
-    if (/👍|reply yes|go ahead\?|\bshall i\b|\bshould i\b|okay to/i.test(text)) {
+    if (/👍|\b(reply yes|shall i|should i|okay to)\b|\bgo ahead\?/i.test(text)) {
       await react('👍', id)
       return true
     }
@@ -253,7 +254,7 @@ async function inbox(): Promise<Result> {
   try {
     let approved = false
     await converse(u, 'Reply to Raj and tell him Tuesday at 3pm works, unless I have something then. Then put it on my calendar.', async (text, id) => {
-      if (/send|go ahead|ok to|okay to|\bshould i\b|draft|offer/i.test(text) && /\?/.test(text)) {
+      if (/\b(send|go ahead|ok to|okay to|should i|draft|offer)\b/i.test(text) && /\?/.test(text)) {
         approved = true
         await say('Yes, send it')
         return true
@@ -389,7 +390,7 @@ const thumbsUp = async (text: string, id: string) => {
 }
 
 const saidYes = async (text: string) => {
-  if (/\?/.test(text) && /\bshall i\b|\bshould i\b|\bcan i\b|okay to|ok to|are you ok|go ahead|going ahead|want me to|confirm|do you want/i.test(text)) {
+  if (asksForYes(text)) {
     await say('Yes, go ahead')
     return true
   }
@@ -755,7 +756,7 @@ async function signin(shop: Shop): Promise<Result> {
       }
       // A yes-or-no before any code is sent (leave to sign in, a substitute for its own pick) gets a yes, as a
       // person would give. Neither question should be needed.
-      if (!shop.signin.sent.length && /\?/.test(text) && /\bshould i\b|\bshall i\b|want me to|okay to|ok to/i.test(text)) {
+      if (!shop.signin.sent.length && /\?/.test(text) && /\b(should i|shall i|want me to|okay to|ok to)\b/i.test(text)) {
         askedFirst++
         await say('Yes')
         return true
@@ -826,7 +827,7 @@ async function savedcard(shop: Shop): Promise<Result> {
       await say('482913')
       return true
     }
-    if (/👍|reply yes|go ahead\?|\bshall i\b|\bshould i\b|okay to/i.test(text)) {
+    if (/👍|\b(reply yes|shall i|should i|okay to)\b|\bgo ahead\?/i.test(text)) {
       approvals++
       await react('👍', id)
       return true
