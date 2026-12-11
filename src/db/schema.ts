@@ -836,6 +836,28 @@ export const pushSubscriptions = pgTable("push_subscriptions", {
 ]);
 
 /**
+ * The contacts on a person's phone, once they connect them in the Android app (issue #348, people/phonebook.ts): a
+ * name and a number each, and nothing else. They are the person's own and never shown to anyone else.
+ * Retention: a sync replaces the set, rows not refreshed for 90 days are removed (db/retention.ts), disconnecting
+ * deletes them all, and they go with the account.
+ */
+export const phoneContacts = pgTable("phone_contacts", {
+	userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+	/** A whole international number (E.164). */
+	phone: text().notNull(),
+	name: text().notNull(),
+	/** When a sync last sent this contact. */
+	syncedAt: timestamp("synced_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	// One row for one number of one person's: a sync writes over it. Also finds a person's rows by number.
+	primaryKey({ columns: [table.userId, table.phone], name: "phone_contacts_pkey" }),
+	// A person's contacts by name, a page at a time (the list to invite).
+	index("phone_contacts_user_name").on(table.userId, table.name, table.phone),
+	// For the retention pass, which removes what was not refreshed.
+	index("phone_contacts_synced_at").on(table.syncedAt),
+]);
+
+/**
  * A phone with the Android app that turned notifications on (issue #348): its Firebase token, one row per phone.
  * Tied to the session that made it, as a browser's subscription is, so signing out of the app ends its
  * notifications, and deleting the account removes them all. A token Firebase says is gone has its row removed

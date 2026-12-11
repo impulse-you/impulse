@@ -232,7 +232,12 @@ export async function peopleFiles(u: User, c: Clock): Promise<File[]> {
     rows.push({ at: l.createdAt, cells: ['Someone not on Impulse yet', l.toPhone ?? '', l.status === 'blocked' ? 'You blocked them' : 'Asked to connect, and they have not joined yet', c.cell(l.createdAt), '', l.grantText ?? '', ''] })
   }
   rows.sort((a, b) => a.at.getTime() - b.at.getTime())
-  return [{ path: 'trusted-people.csv', content: csv(['Name', 'Their number', 'Where things stand', 'Since', 'Last message', 'What your Impulse may share', 'What theirs may share'], rows.map((r) => r.cells)) }]
+  // The contacts they connected from their phone in the Impulse app (people/phonebook.ts), if they did.
+  const book = await db.select({ name: t.phoneContacts.name, phone: t.phoneContacts.phone, syncedAt: t.phoneContacts.syncedAt }).from(t.phoneContacts).where(eq(t.phoneContacts.userId, u.id)).orderBy(asc(t.phoneContacts.name), asc(t.phoneContacts.phone))
+  return [
+    { path: 'trusted-people.csv', content: csv(['Name', 'Their number', 'Where things stand', 'Since', 'Last message', 'What your Impulse may share', 'What theirs may share'], rows.map((r) => r.cells)) },
+    ...(book.length ? [{ path: 'contacts-from-your-phone.csv', content: csv(['Name', 'Number', 'Last read from your phone'], book.map((b) => [b.name, b.phone, c.cell(b.syncedAt)])) }] : []),
+  ]
 }
 
 // ---- browser-use.csv and monthly-summary.csv -------------------------------------------------------------------

@@ -15,6 +15,7 @@ import { deleteObject } from '../storage/r2.ts'
 export const RETENTION = {
   jobsDone: 7, seenEvents: 30, initiativeChecks: 90, spendCalls: 30, learning: 90,
   browserSessions: 365, exportRows: 365, closedLoops: 365, confirmCodes: 1, expired: 1, googleMail: 90, googleEventsPast: 14, batchCallsDone: 7,
+  phoneContacts: 90,
 }
 const BATCH = () => Number(process.env.IMPULSE_RETENTION_BATCH) || 5_000
 const BATCHES = () => Number(process.env.IMPULSE_RETENTION_BATCHES) || 200
@@ -71,6 +72,9 @@ const RULES = {
   // lapsed sign-in's record for the export is the sign_in event (web/auth.ts), which stays; its notifications
   // (push_subscriptions, and a phone's row in push_devices) go with it, by their foreign key.
   sessions: `DELETE FROM sessions WHERE id IN (SELECT id FROM sessions WHERE expires_at < now() - interval '${RETENTION.expired} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
+  // A phone's contacts not sent by a sync for ninety days: the app is gone from the phone, or the account is quiet,
+  // and other people's numbers are not kept for someone who no longer uses them. Served by phone_contacts_synced_at.
+  phoneContacts: `DELETE FROM phone_contacts WHERE (user_id, phone) IN (SELECT user_id, phone FROM phone_contacts WHERE synced_at < now() - interval '${RETENTION.phoneContacts} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
   // Served by secure_links_expires_at. An expired link answers as a missing one does (server.ts /api/links).
   secureLinks: `DELETE FROM secure_links WHERE id IN (SELECT id FROM secure_links WHERE expires_at < now() - interval '${RETENTION.expired} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
   // Served by passkey_challenges_expires_at. Each new challenge also clears those long past (web/passkeys.ts); this
@@ -118,7 +122,7 @@ export async function retentionPass(o: { batch?: number; maxBatches?: number; re
   const out: PassResult = {
     jobs: 0, deadJobs: 0, staleTurns: 0, seenEvents: 0, initiativeChecks: 0, learningCases: 0, taskOutcomes: 0, oldLessons: 0, spendRolledUp: 0,
     browserSessions: 0, exportRows: 0, confirmCodes: 0, googleMail: 0, googleEvents: 0, batchCalls: 0, exportFiles: 0,
-    sessions: 0, secureLinks: 0, passkeyChallenges: 0, limits: 0, connectLinks: 0, closedLoops: 0,
+    sessions: 0, secureLinks: 0, passkeyChallenges: 0, limits: 0, connectLinks: 0, closedLoops: 0, phoneContacts: 0,
   }
   // Export files first, so a row whose file has just gone is not left for a pass a year away.
   for (let i = 0; i < maxBatches; i++) {

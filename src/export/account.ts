@@ -35,7 +35,7 @@ const METHOD_WORDS: Record<string, string> = { code: 'Signed in with a phone cod
 const LIVE_WORDS: Record<string, string> = { code: ', with a phone code', passkey: ', with a passkey', app: ', on a page opened from the Impulse app' }
 /** What a vault item is, after its name ("Blinkit, a login"). */
 const VAULT_ITEM: Record<string, string> = { login: 'a login', card: 'a card', personal: 'personal details', insurance: 'insurance details' }
-const SETTING_WORDS: Record<string, string> = { trainingOptIn: 'Help improve Impulse', connectionsOn: 'Trusted people can reach your Impulse' }
+const SETTING_WORDS: Record<string, string> = { trainingOptIn: 'Help improve Impulse', connectionsOn: 'Trusted people can reach your Impulse', phoneContacts: 'Contacts from your phone' }
 const SERVICE_WORDS: Record<Service, string> = { mail: 'Gmail', calendar: 'Calendar', tasks: 'Tasks', drive: 'Drive', docs: 'Docs', sheets: 'Sheets', slides: 'Slides', contacts: 'Contacts' }
 /** Each connector by the name Settings gives it (connect/catalog.ts), so "github" reads "GitHub". */
 const providerName = (id: string) => catalog().find((p) => p.id === id)?.name ?? 'Another service'

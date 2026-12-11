@@ -8,6 +8,7 @@ import { AuthError } from '../web/auth.ts'
 import { questions, users, type User } from '../db/repo.ts'
 import { askYes, SHARE_FILE, SHARE_YES_HOLDS_MS, yesFor, type Where } from '../connect/consent.ts'
 import { TRUSTED_ACCESS, accept, connectLink, contacts, decline, findContact, linkOwner, messageAgent, newConnectLink, noticeGrantUse, reportProbe, requestConnection, setGrant, setStatus, sharedWith } from './people.ts'
+import { BATCH, contactFor, contactsTotal, disconnectContacts, findInPhonebook, inviteList, peopleOnImpulse, readCursor, syncContacts } from './phonebook.ts'
 import { normalisePhone } from '../web/auth.ts'
 import { getObject, putObject } from '../storage/r2.ts'
 import { ownKey } from '../storage/keys.ts'
@@ -41,6 +42,16 @@ function peopleTools(me: User, at: Where): Tool[] {
         if (r.status === 'invite') return `They don't use Impulse yet. Send them this link (it signs them up and connects you): ${r.inviteLink}`
         if (r.status === 'already') return 'Already connected or requested.'
         return 'Request sent. Their Impulse will ask them; you will hear when they accept.'
+      },
+    },
+    {
+      name: 'phone_contacts',
+      description: 'Look someone up by name (or part of a number) in the contacts the person connected from their phone, to find the number to message, call or connect with. Empty when they have not connected their phone\'s contacts (the Impulse app offers it). These are their private address book: use a number only for what they asked, and never tell anyone else what is in it.',
+      input_schema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'], additionalProperties: false },
+      async run(i) {
+        const found = await findInPhonebook(me.id, String(i.name ?? ''))
+        if (!found.length) return 'Nobody by that name in the contacts from their phone.'
+        return found.map((c) => `${c.name}: ${c.phone}`).join('\n')
       },
     },
     {
@@ -254,5 +265,80 @@ route('POST', '/api/c/:token', async (_req, res, ctx) => {
   if (!owner) throw new AuthError('This link has expired.', 410)
   if (owner.id === u.id) throw new AuthError('This is your own link.')
   await requestConnection(u, owner.phone)
+  json(res, 200, { ok: true })
+})
+
+// ---- The contacts on their phone (the Android app, issue #348) -------------------------------------------------
+
+/** Someone whose account is open: a person still waiting has no trusted people to find yet. */
+function active(ctx: Ctx): User {
+  const u = me(ctx)
+  if (u.status !== 'active') throw new AuthError('This opens when your spot on the waitlist does.', 403)
+  return u
+}
+/** A sync is one pass over the phone's contacts: its batches must arrive within this of its start. */
+const SYNC_MS = 30 * 60_000
+
+/**
+ * One batch of the phone's contacts. The first batch of a sync carries no `started` and is counted against the
+ * day's syncs; its answer says when the sync began, and later batches send that back. The last batch says `done`,
+ * and what the sync did not send is then removed.
+ */
+route('POST', '/api/contacts/sync', async (_req, res, ctx) => {
+  const u = active(ctx)
+  const b = body(ctx)
+  if (!Array.isArray(b.contacts) || b.contacts.length > BATCH) throw new AuthError('Bad request.')
+  let started: Date
+  if (b.started === undefined) {
+    if (!(await allow(`contacts:sync:${u.id}`, ceilings.contactSyncsPerPersonPerDay(), windows.DAY))) throw new AuthError('Your contacts were updated several times today. Try again tomorrow.', 429)
+    started = new Date()
+  } else {
+    started = new Date(String(b.started))
+    const age = Date.now() - started.getTime()
+    if (Number.isNaN(age) || age < -60_000 || age > SYNC_MS) throw new AuthError('Bad request.')
+  }
+  const { total } = await syncContacts(u, b.contacts, { started, done: b.done === true })
+  json(res, 200, { ok: true, started: started.toISOString(), total })
+})
+
+/** Whether they connected their contacts, how many are kept, and the ones on Impulse with where each stands. */
+route('GET', '/api/contacts', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const [total, people] = await Promise.all([contactsTotal(u.id), peopleOnImpulse(u)])
+  json(res, 200, { connected: total > 0, total, people: people.map((p) => ({ name: p.name, phone: p.phone, state: p.state })) })
+})
+
+/** The contacts to invite, by name, a page at a time, optionally only those matching what was typed. */
+route('GET', '/api/contacts/list', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const asked = ctx.url.searchParams.get('after')
+  const after = asked ? readCursor(asked) : undefined
+  if (asked && !after) throw new AuthError('Bad request.')
+  const n = Number(ctx.url.searchParams.get('limit'))
+  const limit = Number.isInteger(n) && n > 0 ? Math.min(n, 100) : 50
+  const query = (ctx.url.searchParams.get('q') ?? '').trim().slice(0, 80)
+  json(res, 200, await inviteList(u, { ...(query ? { query } : {}), ...(after ? { after } : {}), limit }))
+})
+
+/**
+ * "Add" on one of their contacts who is on Impulse: a connection request, as the agent's connect_person sends, and
+ * counted with it. Only a number that is in their own contacts and shown as on Impulse is taken, with one answer for
+ * every other, so a number cannot be tested by trying to add it.
+ */
+route('POST', '/api/contacts/add', async (_req, res, ctx) => {
+  const u = active(ctx)
+  const phone = body(ctx).phone
+  if (typeof phone !== 'string') throw new AuthError('Bad request.')
+  const c = await contactFor(u, phone)
+  if (!c?.state) throw new AuthError('That contact is not on Impulse.', 404)
+  if (c.state !== 'add') return json(res, 200, { state: c.state })
+  if (!(await allow(`connect:${u.id}`, ceilings.connectionRequestsPerPersonPerDay(), windows.DAY))) throw new AuthError('You have sent as many requests as a day allows. Try again tomorrow.', 429)
+  await requestConnection(u, phone, c.name)
+  json(res, 200, { state: (await contactFor(u, phone))?.state ?? 'asked' })
+})
+
+/** Disconnect: every contact of theirs is deleted. */
+route('POST', '/api/contacts/disconnect', async (_req, res, ctx) => {
+  await disconnectContacts(me(ctx).id)
   json(res, 200, { ok: true })
 })
