@@ -46,10 +46,10 @@ describe('the conversation as rows', () => {
   const now = new Date('2026-12-11T12:00:00')
   const at = (day: number, hour: number) => new Date(2026, 11, day, hour).toISOString()
 
-  test("today has no day name, an earlier day has, and only the person's newest message carries the line", () => {
+  test("each day opens with its time line, and only the person's newest message carries the status line", () => {
     const items = [item({ id: 'a', at: at(10, 9), text: 'Yesterday' }), item({ id: 'b', cid: 'cb', from: 'me', at: at(11, 9), text: 'First' }), item({ id: 'c', at: at(11, 10) }), item({ id: 'd', cid: 'cd', from: 'me', at: at(11, 11), text: 'Second' })]
-    const rows = rowsOf(items, [], false, now)
-    expect(rows.map((r) => (r.k === 'day' ? `day:${r.label}` : r.item.id))).toEqual(['day:Yesterday', 'a', 'b', 'c', 'd'])
+    const rows = rowsOf(items, [], false, now, 'en-US')
+    expect(rows.map((r) => (r.k === 'time' ? `${r.day} ${r.time}` : r.item.id))).toEqual(['Yesterday 9:00 am', 'a', 'Today 9:00 am', 'b', 'Today 10:00 am', 'c', 'Today 11:00 am', 'd'])
     const withLine = rows.filter((r) => r.k === 'msg' && r.status)
     expect(withLine.map((r) => (r.k === 'msg' ? r.item.id : ''))).toEqual(['d'])
   })
@@ -57,10 +57,10 @@ describe('the conversation as rows', () => {
   test('a message being sent is shown last, and not twice once its stored copy has arrived', () => {
     const p = { cid: 'c9', at: at(11, 11), text: 'On my way', kind: 'text' as const, body: { id: 'c9', text: 'On my way' } }
     const waiting = rowsOf([item({ id: 'a', at: at(11, 9) })], [p], false, now)
-    expect(waiting.map((r) => (r.k === 'msg' ? r.item.id : ''))).toEqual(['a', 'p:c9'])
+    expect(waiting.flatMap((r) => (r.k === 'msg' ? [r.item.id] : []))).toEqual(['a', 'p:c9'])
     expect(waiting.at(-1)).toMatchObject({ status: { kind: 'sending' }, failed: false })
     const stored = rowsOf([item({ id: 'a', at: at(11, 9) }), item({ id: 's9', cid: 'c9', from: 'me', at: at(11, 11), text: 'On my way' })], [p], false, now)
-    expect(stored.map((r) => (r.k === 'msg' ? r.item.id : ''))).toEqual(['a', 's9'])
+    expect(stored.flatMap((r) => (r.k === 'msg' ? [r.item.id] : []))).toEqual(['a', 's9'])
   })
 
   test('a failed message is marked, so the bubble offers to try again', () => {
@@ -399,15 +399,91 @@ describe('a link to one of Impulse’s web pages, tapped in the chat', () => {
   })
 })
 
-describe('a recording that reaches ten minutes', () => {
-  const { sentWhenFull } = require('../src/chat/voice-shape') as { sentWhenFull: (mode: 'idle' | 'held' | 'locked') => boolean }
+describe('the time line between messages', () => {
+  const now = new Date(2026, 11, 11, 15)
+  const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).toISOString()
+  const lines = (items: ChatItem[]) => rowsOf(items, [], false, now, 'en-US').flatMap((r) => (r.k === 'time' ? [`${r.day} ${r.time}`] : []))
 
-  test('one the person locked is sent as it stands', () => {
-    expect(sentWhenFull('locked')).toBe(true)
+  test('a day opens with one, and a message an hour or more after the one before it gets one', () => {
+    expect(lines([item({ id: 'a', at: at(11, 9) }), item({ id: 'b', at: at(11, 9, 59) }), item({ id: 'c', at: at(11, 10, 59) }), item({ id: 'd', at: at(11, 12, 30) })])).toEqual(['Today 9:00 am', 'Today 10:59 am', 'Today 12:30 pm'])
   })
 
-  test('one still marked as held is thrown away, since nobody holds a thumb down that long and the lift was lost', () => {
-    expect(sentWhenFull('held')).toBe(false)
-    expect(sentWhenFull('idle')).toBe(false)
+  test('messages minutes apart share one', () => {
+    expect(lines([item({ id: 'a', at: at(11, 9) }), item({ id: 'b', at: at(11, 9, 20) }), item({ id: 'c', at: at(11, 9, 40) })])).toEqual(['Today 9:00 am'])
+  })
+
+  test('an older day is named by its weekday, then by its date', () => {
+    expect(lines([item({ id: 'a', at: at(1, 8, 5) }), item({ id: 'b', at: at(8, 8, 5) }), item({ id: 'c', at: at(10, 22, 1) })])).toEqual(['December 1 8:05 am', 'Tuesday 8:05 am', 'Yesterday 10:01 pm'])
+  })
+
+  test('a message being sent an hour after the last one gets one too', () => {
+    const p = { cid: 'c1', at: at(11, 14), text: 'Hi', kind: 'text' as const, body: { id: 'c1', text: 'Hi' } }
+    expect(rowsOf([item({ id: 'a', at: at(11, 9) })], [p], false, now, 'en-US').flatMap((r) => (r.k === 'time' ? [r.time] : []))).toEqual(['9:00 am', '2:00 pm'])
+  })
+})
+
+describe('when a message was read', () => {
+  const { readWords } = require('../src/chat/status') as { readWords: (at: string | undefined, now?: Date, locale?: string) => string }
+  const now = new Date(2026, 11, 11, 15)
+
+  test('today it is the time', () => {
+    expect(readWords(new Date(2026, 11, 11, 1, 39).toISOString(), now, 'en-US')).toBe('1:39 am')
+  })
+
+  test('on an earlier day it is the day', () => {
+    expect(readWords(new Date(2026, 11, 10, 23, 59).toISOString(), now, 'en-US')).toBe('Yesterday')
+    expect(readWords(new Date(2026, 11, 8, 12).toISOString(), now, 'en-US')).toBe('Tuesday')
+  })
+
+  test('with no time kept there is nothing after Read', () => {
+    expect(readWords(undefined, now)).toBe('')
+  })
+})
+
+describe('recording a voice note, step by step', () => {
+  const { voiceStep } = require('../src/chat/voice-steps') as typeof import('../src/chat/voice-steps')
+
+  test('a tap starts it, and Stop keeps it to be played, sent or thrown away', () => {
+    expect(voiceStep('idle', 'start')).toEqual({ at: 'recording', do: 'begin' })
+    expect(voiceStep('recording', 'stop')).toEqual({ at: 'stopped', do: 'end' })
+    expect(voiceStep('stopped', 'send')).toEqual({ at: 'idle', do: 'send' })
+    expect(voiceStep('stopped', 'discard')).toEqual({ at: 'idle', do: 'drop' })
+  })
+
+  test('Send while recording sends it as it stands, and the cross throws it away', () => {
+    expect(voiceStep('recording', 'send')).toEqual({ at: 'idle', do: 'send' })
+    expect(voiceStep('recording', 'discard')).toEqual({ at: 'idle', do: 'drop' })
+  })
+
+  test('ten minutes, a call, or leaving the app stop it and keep it: it is never sent on its own', () => {
+    for (const why of ['full', 'away', 'cut'] as const) expect(voiceStep('recording', why)).toEqual({ at: 'stopped', do: 'end' })
+    expect(voiceStep('stopped', 'away')).toEqual({ at: 'stopped' })
+    expect(voiceStep('stopped', 'full')).toEqual({ at: 'stopped' })
+  })
+
+  test('Back while recording stops it, and Back again throws it away', () => {
+    expect(voiceStep('recording', 'back')).toEqual({ at: 'stopped', do: 'end' })
+    expect(voiceStep('stopped', 'back')).toEqual({ at: 'idle', do: 'drop' })
+    // Nothing is being recorded: Back is the phone's own.
+    expect(voiceStep('idle', 'back')).toEqual({ at: 'idle' })
+  })
+
+  test('a microphone that is refused, or that will not start, ends the recording with nothing kept', () => {
+    expect(voiceStep('recording', 'refused')).toEqual({ at: 'idle', do: 'drop' })
+  })
+
+  test('nothing starts a second recording over one in hand', () => {
+    expect(voiceStep('recording', 'start')).toEqual({ at: 'recording' })
+    expect(voiceStep('stopped', 'start')).toEqual({ at: 'stopped' })
+  })
+})
+
+describe('a voice note going up', () => {
+  const { goingUp } = require('../src/chat/bars') as typeof import('../src/chat/bars')
+
+  test('its pill names its type and size where the length will be', () => {
+    expect(goingUp({ mime: 'audio/mp4', name: 'voice.m4a', size: 31 * 1024 })).toBe('M4A \u2022 31 kB')
+    expect(goingUp({ mime: 'audio/mp4' })).toBe('M4A')
+    expect(goingUp(undefined)).toBe('')
   })
 })

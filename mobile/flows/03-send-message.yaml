@@ -14,4 +14,4 @@ appId: you.impulse.app
     visible: "Delivered|Read.*"
     timeout: 20000
 # The field is empty again and the mic is back.
-- assertVisible: "Hold to record a voice note"
+- assertVisible: "Record a voice note"

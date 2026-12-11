@@ -5,6 +5,16 @@ import { File } from 'expo-file-system'
 import { ApiError, headers, OFFLINE } from './api'
 import { API } from './env'
 
+/** A file's size on the phone, or nothing when it cannot be read. */
+export function sizeOf(uri: string): number | undefined {
+  try {
+    const n = new File(uri).size
+    return n > 0 ? n : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export async function upload(uri: string, mime: string, name: string): Promise<{ key: string; url: string }> {
   const bytes = new Uint8Array(await new File(uri).arrayBuffer())
   let r: Response

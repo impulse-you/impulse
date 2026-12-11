@@ -23,6 +23,9 @@ const unsentKey = (thread: string) => `${PERSON}unsent:${thread}`
 interface Cached { items: ChatItem[]; more: boolean; info?: ThreadInfo }
 
 /** Tells the server the chat was put away, so the next message is sent as a notification. */
+/** Puts up what a message needs, saying how far it has got, and gives what the server is then sent. */
+export type Work = (progress: (done: number) => void) => Promise<Record<string, unknown>>
+
 export const sayAway = () => void api('/chat/away', {}).catch(() => undefined)
 
 export function useChat(thread: string) {
@@ -201,15 +204,50 @@ export function useChat(thread: string) {
     return cid
   }, [deliver])
 
+  /** What each message with something to put up first still has to do. Gone once it is up, or with the app. */
+  const works = useRef(new Map<string, Work>())
+  const work = useCallback(async (p: Pending) => {
+    const todo = works.current.get(p.cid)
+    if (!todo) return
+    try {
+      const body = await todo((progress) => setPending((all) => all.map((x) => (x.cid === p.cid ? { ...x, progress } : x))))
+      works.current.delete(p.cid)
+      const { progress: _p, ...rest } = p
+      const ready: Pending = { ...rest, failed: false, body: { ...body, id: p.cid } }
+      setPending((all) => all.map((x) => (x.cid === p.cid ? ready : x)))
+      await deliverRef.current(ready)
+    } catch {
+      setPending((all) => all.map((x) => (x.cid === p.cid ? { ...x, failed: true } : x)))
+    }
+  }, [])
+
+  /**
+   * Shows a message at once that has something to put up first (a voice note, photos, files), does that, then sends
+   * it. Until its files are up it is not kept on the phone: the copies it points at may not outlive the app.
+   */
+  const sendWith = useCallback((p: Omit<Pending, 'cid' | 'at' | 'body'>, todo: Work) => {
+    const cid = Crypto.randomUUID()
+    const one: Pending = { ...p, cid, at: new Date().toISOString(), body: {}, progress: 0 }
+    works.current.set(cid, todo)
+    setPending((all) => [...all, one])
+    void work(one)
+    return cid
+  }, [work])
+
   const retry = useCallback((cid: string) => {
     const p = pending.find((x) => x.cid === cid)
     if (!p) return
     setPending((all) => all.map((x) => (x.cid === cid ? { ...x, failed: false, refused: false } : x)))
+    // Its files never went up: they go up again, under the same id.
+    if (works.current.has(cid)) return void work({ ...p, failed: false, refused: false })
     void deliver({ ...p, failed: false, refused: false })
-  }, [pending, deliver])
+  }, [pending, deliver, work])
 
   /** Takes a message that was never sent out of the list (the person gave up on it). */
-  const drop = useCallback((cid: string) => setPending((all) => all.filter((x) => x.cid !== cid)), [])
+  const drop = useCallback((cid: string) => {
+    works.current.delete(cid)
+    setPending((all) => all.filter((x) => x.cid !== cid))
+  }, [])
 
   const react = useCallback(async (id: string, emoji: string) => {
     // Shown at once on the message; the next answer brings the stored one.
@@ -222,5 +260,5 @@ export function useChat(thread: string) {
     }
   }, [q, thread])
 
-  return { items, more, busy, loaded, error, pending, info, loadOlder, send, retry, drop, react, refresh }
+  return { items, more, busy, loaded, error, pending, info, loadOlder, send, sendWith, retry, drop, react, refresh }
 }

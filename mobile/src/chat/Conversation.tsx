@@ -8,14 +8,14 @@ import { Image } from 'expo-image'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Clipboard from 'expo-clipboard'
 import { ArrowDown, X } from 'lucide-react-native'
-import { isVideo, timeLabel, type ChatFile, type ChatItem } from '@shared/chat'
+import { isVideo, type ChatFile, type ChatItem } from '@shared/chat'
 import { labelOf } from '@shared/label'
 import { reason } from '../lib/api'
-import { upload } from '../lib/upload'
+import { sizeOf, upload } from '../lib/upload'
 import { openLink } from '../lib/open'
 import { useChat } from '../lib/use-chat'
 import { rowsOf, type Row } from './rows'
-import type { Status } from './status'
+import { readWords, type Status } from './status'
 import { F, useTheme } from '../theme'
 import { Button, Round, T } from '../ui/kit'
 import { Bubble } from './Bubble'
@@ -31,7 +31,7 @@ export function StatusLine({ status }: { status: Status }) {
       {status.kind === 'read' ? (
         <>
           <T v="fine" tone="soft" style={{ fontFamily: F.semi }}>Read</T>
-          {status.at ? ` ${timeLabel(status.at).toLowerCase()}` : ''}
+          {status.at ? ` ${readWords(status.at)}` : ''}
         </>
       ) : status.kind === 'sending' ? 'Sending' : 'Delivered'}
     </T>
@@ -56,7 +56,6 @@ export function Conversation({ thread, top, topHeight }: ConversationProps) {
   /** The message a long press is about, and the one the next message answers. */
   const [pressed, setPressed] = useState<ChatItem>()
   const [replyTo, setReplyTo] = useState<{ id: string; text: string; from: string }>()
-  const [voiceError, setVoiceError] = useState<string>()
   const rows = useMemo(() => rowsOf(chat.items, chat.pending, chat.busy).reverse(), [chat.items, chat.pending, chat.busy])
   const names = useMemo(() => new Map((chat.info?.members ?? []).map((m) => [m.id, m.name])), [chat.info])
 
@@ -69,19 +68,17 @@ export function Conversation({ thread, top, topHeight }: ConversationProps) {
     setReplyTo(undefined)
     toNewest()
   }
-  // A voice note goes up first, then is sent naming what went up, with its shape and length for its bubble.
-  const sendVoice = async (note: VoiceNote) => {
-    setVoiceError(undefined)
+  // A voice note is shown at once, from the phone's own copy, while it goes up. It is then sent naming what went
+  // up, with its shape and length for its pill.
+  const sendVoice = (note: VoiceNote) => {
     const answering = replyTo
     setReplyTo(undefined)
-    try {
+    const audio = { url: note.uri, mime: 'audio/mp4', name: 'voice.m4a', size: sizeOf(note.uri), waveform: note.waveform, seconds: note.seconds }
+    chat.sendWith({ kind: 'voice', text: '', audio, ...(answering ? { replyTo: answering } : {}) }, async () => {
       const up = await upload(note.uri, 'audio/mp4', 'voice.m4a')
-      const audio = { url: up.url, mime: 'audio/mp4', waveform: note.waveform, seconds: note.seconds }
-      chat.send({ kind: 'voice', text: '', audio, ...(answering ? { replyTo: answering } : {}), body: { voice: { key: up.key, mime: 'audio/mp4', waveform: note.waveform, seconds: note.seconds }, ...(answering ? { replyTo: answering.id } : {}) } })
-      toNewest()
-    } catch (e) {
-      setVoiceError(`Your voice note was not sent. ${reason(e)}`)
-    }
+      return { voice: { key: up.key, mime: 'audio/mp4', waveform: note.waveform, seconds: note.seconds }, ...(answering ? { replyTo: answering.id } : {}) }
+    })
+    toNewest()
   }
   const who = (from: string) => (from === 'me' ? 'You' : from === 'impulse' ? 'Impulse' : (names.get(from) ?? 'Someone'))
 
@@ -117,8 +114,10 @@ export function Conversation({ thread, top, topHeight }: ConversationProps) {
             ListFooterComponent={chat.more ? <ActivityIndicator color={c.inkFaint} style={{ marginVertical: 16 }} /> : undefined}
             ListEmptyComponent={empty ? <T tone="faint" style={{ textAlign: 'center', padding: 32, transform: [{ scaleY: -1 }] }}>Say hello to get started.</T> : undefined}
             renderItem={({ item: r }) =>
-              r.k === 'day' ? (
-                <T v="fine" tone="faint" style={{ textAlign: 'center', marginTop: 22, marginBottom: 4 }}>{r.label}</T>
+              r.k === 'time' ? (
+                <T v="fine" tone="faint" style={{ textAlign: 'center', marginTop: 22, marginBottom: 4 }}>
+                  <T v="fine" tone="soft" style={{ fontFamily: F.semi }}>{r.day}</T> {r.time}
+                </T>
               ) : (
                 <View>
                   <Bubble
@@ -146,12 +145,12 @@ export function Conversation({ thread, top, topHeight }: ConversationProps) {
           </Round>
         ) : null}
       </View>
-      {voiceError || (chat.loaded && chat.error) ? <T v="fine" tone={voiceError ? 'bad' : 'faint'} style={{ textAlign: 'center', paddingBottom: 6, paddingHorizontal: 24 }}>{voiceError ?? chat.error}</T> : null}
+      {chat.loaded && chat.error ? <T v="fine" tone="faint" style={{ textAlign: 'center', paddingBottom: 6, paddingHorizontal: 24 }}>{chat.error}</T> : null}
       <View style={{ paddingBottom: insets.bottom }}>
         <Composer
           thread={thread}
           onSend={send}
-          onVoice={(note) => void sendVoice(note)}
+          onVoice={sendVoice}
           above={
             replyTo ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 20, paddingRight: 10, paddingTop: 12 }}>

@@ -1,28 +1,39 @@
-# A voice note: the phone asks for the microphone once, a tap alone records nothing, a hold on the mic records,
-# sliding up locks it, and Send sends it. The bubble then plays it back.
+# A voice note, as in Instinct's app: a tap on the mic records, Stop keeps the note to be heard, and Send sends it.
+# The cross throws one away. Back stops a recording, and Back again throws the note away.
 appId: you.impulse.app
 ---
 - launchApp
 - extendedWaitUntil:
     visible: "Message"
     timeout: 30000
-# Maestro allows the microphone when it starts the app. On a phone the first hold only asks for it.
-- tapOn:
-    text: "While using the app"
-    optional: true
-# A quick tap is not a hold: nothing is left recording once the finger is off.
-- tapOn: "Hold to record a voice note"
-- assertNotVisible: "Slide left to cancel.*"
-- assertVisible: "Hold to record a voice note"
-# Hold and slide up, which locks the recording so the finger can lift.
-- swipe:
-    from: "Hold to record a voice note"
-    direction: UP
-    duration: 2500
+
+# Recorded, stopped, heard, sent. Maestro allows the microphone when it starts the app.
+- tapOn: "Record a voice note"
 - assertVisible: "Recording"
-- assertVisible: "Throw this voice note away"
+- assertVisible: "Stop recording"
+- assertVisible: "Send voice note"
+- tapOn: "Stop recording"
+- assertVisible: "Play voice note"
+- assertNotVisible: "Stop recording"
+- tapOn: "Play voice note"
 - tapOn: "Send voice note"
 - extendedWaitUntil:
     visible: "Play voice message"
     timeout: 20000
+- assertVisible: "Record a voice note"
+
+# Thrown away while it is being recorded: the field is back and nothing was sent.
+- tapOn: "Record a voice note"
+- assertVisible: "Recording"
+- tapOn: "Throw this voice note away"
+- assertVisible: "Message"
 - assertNotVisible: "Recording"
+
+# Back stops it and keeps it, and Back again throws it away. The app stays open.
+- tapOn: "Record a voice note"
+- assertVisible: "Recording"
+- back
+- assertVisible: "Play voice note"
+- back
+- assertVisible: "Record a voice note"
+- assertNotVisible: "Play voice note"

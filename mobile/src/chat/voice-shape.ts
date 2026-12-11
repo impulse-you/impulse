@@ -27,10 +27,3 @@ export function shape(levels: number[], n = BARS): number[] {
 }
 
 export const worthKeeping = (seconds: number) => seconds >= MIN_SECONDS
-
-/**
- * Whether a recording that reaches the longest length is sent. One the person locked is, as it stands. One still
- * marked as held is thrown away: nobody holds a thumb down for ten minutes, so the lift was lost, and what the
- * phone heard since was never meant for anyone.
- */
-export const sentWhenFull = (mode: 'idle' | 'held' | 'locked') => mode === 'locked'

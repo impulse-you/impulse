@@ -44,15 +44,17 @@ export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, lab
   }
   // A card Impulse placed is drawn in place of its words.
   if (item.card) return <CardView card={item.card} />
-  const bg = mine ? c.ink : c.mist
-  const fg = mine ? c.paper : c.ink
-  const soft = mine ? (dark ? 'rgba(17,18,20,0.65)' : 'rgba(251,251,250,0.72)') : c.inkSoft
+  // A voice message is a light pill with a ring, whoever said it, as in Instinct's app.
+  const voice = item.kind === 'voice'
+  const bg = voice ? c.surface : mine ? c.ink : c.mist
+  const fg = voice ? c.ink : mine ? c.paper : c.ink
+  const soft = voice ? c.inkSoft : mine ? (dark ? 'rgba(17,18,20,0.65)' : 'rgba(251,251,250,0.72)') : c.inkSoft
   const pictures = (item.files ?? []).filter((f) => !f.doc && (isImage(f) || isVideo(f)))
   const documents = (item.files ?? []).filter((f) => f.doc || (!isImage(f) && !isVideo(f)))
   const big = item.kind === 'text' && !item.files?.length && !item.reply && bigEmoji(item.text)
 
   let body: ReactNode
-  if (item.kind === 'voice') body = <VoiceRow audio={item.audio} text={item.text} fg={fg} soft={soft} />
+  if (voice) body = <VoiceRow audio={item.audio} text={item.text} fg={fg} soft={soft} back={bg} sending={item.id.startsWith('p:') && !failed} />
   else if (item.kind === 'location') {
     const at = item.location
     body = (
@@ -109,7 +111,7 @@ export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, lab
         {big ? (
           <T style={{ fontSize: 44, lineHeight: 54 }}>{item.text.trim()}</T>
         ) : (
-          <View style={{ backgroundColor: bg, borderRadius: 22, overflow: 'hidden' }}>
+          <View style={[{ backgroundColor: bg, borderRadius: 22, overflow: 'hidden' }, voice ? ring(c, dark) : null]}>
             {pictures.length ? <Pictures files={pictures} onImage={onImage} /> : null}
             {item.reply || body || documents.length || card ? (
               <View style={{ paddingHorizontal: 16, paddingVertical: 11, gap: 8 }}>
