@@ -72,9 +72,13 @@ colours and words. It is not a test on a phone.
 
 Notifications and links that open the app need the app's own build. That needs, on the machine that builds:
 
-- the Android SDK (platform and build tools for the API level this Expo SDK targets) and `ANDROID_HOME` set,
-- a JDK the Android Gradle plugin supports (the Expo docs name the version for each SDK),
-- a phone with USB debugging on, listed by `adb devices`.
+- the Android SDK and `ANDROID_HOME` set: the platform, build tools and NDK the generated project names
+  (`platforms;android-37.0`, `build-tools;37.0.0`, `ndk;27.1.12297006` and `cmake;3.22.1` for Expo SDK 58),
+- JDK 17 as `JAVA_HOME`. A newer JDK than Gradle knows will not run it,
+- a phone with USB debugging on, or an emulator, listed by `adb devices`.
+
+If Gradle cannot fetch what it needs and says "Network is unreachable" on a network without IPv6, set
+`JAVA_TOOL_OPTIONS=-Djava.net.preferIPv4Stack=true`.
 
 ```bash
 cd mobile
@@ -92,8 +96,8 @@ screen, a voice note, and a reply arriving as a notification with the app closed
 its first lines say how to start that server. The three notification flows run only with `NOTIFICATIONS=1`, since
 they need Firebase and a model that answers.
 
-The flows are written from the labels the screens carry. They have not been run yet: that needs the app's own
-build, so the Android SDK.
+The five that need no Firebase pass on an emulator (Android 16, 2026-12-12). The three notification flows have
+not been run.
 
 ## Notifications (Firebase)
 

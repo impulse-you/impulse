@@ -1,16 +1,19 @@
-# A voice note: the phone asks for the microphone once, a hold on the mic records, sliding up locks it, and Send
-# sends it. The bubble then plays it back.
+# A voice note: the phone asks for the microphone once, a tap alone records nothing, a hold on the mic records,
+# sliding up locks it, and Send sends it. The bubble then plays it back.
 appId: you.impulse.app
 ---
 - launchApp
 - extendedWaitUntil:
     visible: "Message"
     timeout: 30000
-# The first hold only asks for the microphone.
-- longPressOn: "Hold to record a voice note"
+# Maestro allows the microphone when it starts the app. On a phone the first hold only asks for it.
 - tapOn:
     text: "While using the app"
     optional: true
+# A quick tap is not a hold: nothing is left recording once the finger is off.
+- tapOn: "Hold to record a voice note"
+- assertNotVisible: "Slide left to cancel.*"
+- assertVisible: "Hold to record a voice note"
 # Hold and slide up, which locks the recording so the finger can lift.
 - swipe:
     from: "Hold to record a voice note"

@@ -39,7 +39,8 @@ appId: you.impulse.app
 - tapOn: "Help"
 - assertVisible: "Go to your chat"
 - back
-- assertVisible: "Sign out"
+# Back from a page lands on Settings again, and one more Back on the chat.
+- assertVisible: "Your account"
 - back
 - assertVisible: "Message"
-- assertNotVisible: "Sign out"
+- assertNotVisible: "Your account"

@@ -333,10 +333,15 @@ There is no shared family account. Each person has their own agent; agents link.
 ## R17. Android app (issue #348)
 
 Modelled on Instinct's Android app (the owner's screen recording, 2026-12-11), in Impulse's own look and words.
-None of it has been run on a phone yet: the proofs below are the server's tests, the app's own unit tests,
+It has run on an Android 16 emulator, in Expo Go and as its own build, and not yet on a phone in a hand. The
+proofs below are the server's tests, the app's own unit tests,
 pictures of each screen taken in a phone-sized browser with made-up data (`mobile/scripts/look.mjs`), and the app
 built for a browser driven against a real server (`mobile/scripts/against-server.mjs`, all checks passed
-2026-12-11). The flows for a phone are written (`mobile/flows/`) and not yet run. How to run
+2026-12-11). On the emulator the five scripted flows that need no Firebase pass (`mobile/flows/`: signing in, a message,
+Back from every screen, a voice note), and by hand the contacts question and sync, the vault kept out of a
+screenshot, the browser asking whose account it is before connecting one, and a web page opened signed in inside the
+app. Notifications, links that open the app and the human check inside the app have not run anywhere: they need
+Firebase, the signing key and the production address. How to run
 and release it is in `docs/android.md`.
 
 | ID | Requirement | Status | Proof |
