@@ -333,8 +333,10 @@ There is no shared family account. Each person has their own agent; agents link.
 ## R17. Android app (issue #348)
 
 Modelled on Instinct's Android app (the owner's screen recording, 2026-12-11), in Impulse's own look and words.
-None of it has been run on a phone yet: the proofs below are the server's tests, the app's own unit tests, and
-pictures of each screen taken in a phone-sized browser with made-up data (`mobile/scripts/look.mjs`). How to run
+None of it has been run on a phone yet: the proofs below are the server's tests, the app's own unit tests,
+pictures of each screen taken in a phone-sized browser with made-up data (`mobile/scripts/look.mjs`), and the app
+built for a browser driven against a real server (`mobile/scripts/against-server.mjs`, all checks passed
+2026-12-11). How to run
 and release it is in `docs/android.md`.
 
 | ID | Requirement | Status | Proof |
