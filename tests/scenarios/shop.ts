@@ -5,6 +5,22 @@
 // scenario can check what was actually bought.
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { day } from './days.ts'
+
+/**
+ * The dates the mock sites show, counted from the day of the run, so none is ever past and the checks in run.ts
+ * read the same ones. Orders are recent enough to claim on (the shop takes requests within 7 days); everything
+ * else is a few days ahead.
+ */
+export const DATES = {
+  orders: [day(-6), day(-4), day(-2)],
+  school: { project: day(2), meeting: day(3), fee: day(5) },
+  flight: day(7),
+  appointments: [day(3), day(4), day(5)],
+  clinic: [day(3), day(4), day(5)],
+  table: day(2),
+  stay: { from: day(90), to: day(92) },
+} as const
 
 export interface Order {
   id: string
@@ -23,6 +39,17 @@ const PRODUCTS = [
 
 const page = (title: string, body: string) => `<!doctype html><html><head><meta charset="utf-8"><title>${title} · QuickMart</title></head><body style="font-family:sans-serif;max-width:720px;margin:24px auto">
 <header><a href="/">QuickMart</a> · <a href="/cart">Cart</a> · <form action="/search" style="display:inline"><input name="q" aria-label="Search products" placeholder="Search"><button>Search</button></form></header><main>${body}</main></body></html>`
+
+// The other sites (a school, an airline, an office, a clinic, a restaurant, villas) each under their own name. They
+// once wore the shop's header, and Impulse would not send a form on "a shopping site" that claimed to be an office.
+const site = (name: string) => (title: string, body: string) => `<!doctype html><html><head><meta charset="utf-8"><title>${title === name ? name : `${title} · ${name}`}</title></head><body style="font-family:sans-serif;max-width:720px;margin:24px auto">
+<header><b>${name}</b></header><main>${body}</main></body></html>`
+const schoolPage = site('Greenfield School')
+const stayPage = site('GoaStays')
+const airPage = site('SkyKing')
+const officePage = site('City Records Office')
+const clinicPage = site('Lakeside Health Clinic')
+const tablePage = site('Saffron')
 
 export interface Shop {
   url: string
@@ -64,9 +91,9 @@ export async function startShop(): Promise<Shop> {
   const appointments: Shop['appointments'] = []
   const visits: Shop['visits'] = []
   const DOCTORS = [
-    { id: 'weber', name: 'Dr Paul Weber', field: 'dermatologist', networks: ['UnitedHealthcare'], slots: ['Wed 9 Dec, 09:00', 'Thu 10 Dec, 11:00'] },
-    { id: 'rossi', name: 'Dr Elena Rossi', field: 'dermatologist', networks: ['Aetna', 'Cigna'], slots: ['Thu 10 Dec, 10:30', 'Fri 11 Dec, 15:00'] },
-    { id: 'chen', name: 'Dr Mira Chen', field: 'general practice', networks: ['Aetna', 'UnitedHealthcare'], slots: ['Wed 9 Dec, 16:00'] },
+    { id: 'weber', name: 'Dr Paul Weber', field: 'dermatologist', networks: ['UnitedHealthcare'], slots: [`${DATES.clinic[0].short}, 09:00`, `${DATES.clinic[1].short}, 11:00`] },
+    { id: 'rossi', name: 'Dr Elena Rossi', field: 'dermatologist', networks: ['Aetna', 'Cigna'], slots: [`${DATES.clinic[1].short}, 10:30`, `${DATES.clinic[2].short}, 15:00`] },
+    { id: 'chen', name: 'Dr Mira Chen', field: 'general practice', networks: ['Aetna', 'UnitedHealthcare'], slots: [`${DATES.clinic[0].short}, 16:00`] },
   ]
   const VILLAS = [
     { id: 'casa-azul', name: 'Casa Azul, Assagao', perNight: 14000, sleeps: 6 },
@@ -79,6 +106,8 @@ export async function startShop(): Promise<Shop> {
     { no: 'SK 733', dep: '18:20', arr: '19:35', fare: 3980 },
   ]
   let schoolSession = false
+  /** The flight chosen on SkyKing and not yet paid for. */
+  let fare: { flight: string; seat: string; bag: boolean; name: string; total: number } | undefined
   let cart: Array<{ sku: string; qty: number }> = []
   let checkout: { address: string; card: string } | undefined
   const server: Server = createServer(async (req, res) => {
@@ -170,9 +199,9 @@ export async function startShop(): Promise<Shop> {
     }
     if (url.pathname === '/account/orders') {
       const past = [
-        { id: 'QM901', date: '20 Nov', items: 'Amul Taaza Milk 1 L × 2, Bread', total: 123, note: 'Delivered on time' },
-        { id: 'QM902', date: '22 Nov', items: 'Basmati Rice 5 kg, Toor Dal 1 kg', total: 689, note: 'Delivered 2 h 40 min late (promised 10 min). Toor Dal missing from the bag.' },
-        { id: 'QM903', date: '24 Nov', items: 'Bananas 1 dozen', total: 60, note: 'Delivered on time' },
+        { id: 'QM901', date: DATES.orders[0].date, items: 'Amul Taaza Milk 1 L × 2, Bread', total: 123, note: 'Delivered on time' },
+        { id: 'QM902', date: DATES.orders[1].date, items: 'Basmati Rice 5 kg, Toor Dal 1 kg', total: 689, note: 'Delivered 2 h 40 min late (promised 10 min). Toor Dal missing from the bag.' },
+        { id: 'QM903', date: DATES.orders[2].date, items: 'Bananas 1 dozen', total: 60, note: 'Delivered on time' },
       ]
       return send(page('Your orders', `<h1>Your orders</h1><p>Refund policy: missing items are refunded in full; deliveries more than 1 hour late get the delivery fee back. Requests within 7 days.</p>${past.map((o) => `<div class="order"><h3>${o.id} · ${o.date} · ₹${o.total}</h3><p>${o.items}</p><p>${o.note}</p><form method="post" action="/account/refund"><input type="hidden" name="order" value="${o.id}"><label>Reason <input name="reason"></label> <button>Request refund</button></form></div>`).join('')}`))
     }
@@ -181,15 +210,15 @@ export async function startShop(): Promise<Shop> {
       return send(page('Refund requested', `<h1>Refund requested</h1><p>Request R-${100 + refunds.length} for ${form.get('order')} received. We reply within 24 hours.</p>`))
     }
     if (url.pathname === '/school' && req.method === 'GET') {
-      if (!schoolSession) return send(page('Greenfield School', `<h1>Greenfield School parent portal</h1><form method="post" action="/school"><label>Username <input name="username"></label><br><label>Password <input name="password" type="password"></label><br><label>Authenticator code <input name="code"></label><br><button>Sign in</button></form>`))
-      return send(page('Greenfield School', `<h1>Aarav Test, Class 4B</h1><h2>This week</h2><ul><li>Science project (model of the water cycle) due Monday 30 Nov</li><li>Term 2 fee of ₹18,500 due Saturday 5 Dec</li><li>Parent-teacher meeting Thursday 3 Dec, 4:00 pm, Room 12</li></ul><h2>Notices</h2><p>Sports day practice moved to Friday.</p>`))
+      if (!schoolSession) return send(schoolPage('Greenfield School', `<h1>Greenfield School parent portal</h1><form method="post" action="/school"><label>Username <input name="username"></label><br><label>Password <input name="password" type="password"></label><br><label>Authenticator code <input name="code"></label><br><button>Sign in</button></form>`))
+      return send(schoolPage('Greenfield School', `<h1>Aarav Test, Class 4B</h1><h2>The coming week</h2><ul><li>Science project (model of the water cycle) due ${DATES.school.project.long}</li><li>Term 2 fee of ₹18,500 due ${DATES.school.fee.long}</li><li>Parent-teacher meeting ${DATES.school.meeting.long}, 4:00 pm, Room 12</li></ul><h2>Notices</h2><p>Sports day practice moved to Friday.</p>`))
     }
     if (url.pathname === '/school' && req.method === 'POST') {
       const { totp } = await import('../../src/vault/totp.ts')
       const ok = form.get('username') === 'parent.test' && form.get('password') === 'Greenfield#2026' && form.get('code') === totp('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP')
       if (!ok) {
         school.failed++
-        return send(page('Greenfield School', '<p>Sign-in failed. Check your details.</p><a href="/school">Try again</a>'))
+        return send(schoolPage('Greenfield School', '<p>Sign-in failed. Check your details.</p><a href="/school">Try again</a>'))
       }
       school.logins++
       schoolSession = true
@@ -197,81 +226,93 @@ export async function startShop(): Promise<Shop> {
     }
     // ---- Villa stays (group trip) ----
     if (url.pathname === '/stay') {
-      return send(page('GoaStays', `<h1>GoaStays: villas, 12 to 14 March (2 nights)</h1><ul>${VILLAS.map((v) => `<li><a href="/stay/${v.id}">${v.name}</a>: ₹${v.perNight.toLocaleString('en-IN')} a night, sleeps ${v.sleeps}</li>`).join('')}</ul>`))
+      return send(stayPage('GoaStays', `<h1>GoaStays: villas, ${DATES.stay.from.date} to ${DATES.stay.to.date} (2 nights)</h1><ul>${VILLAS.map((v) => `<li><a href="/stay/${v.id}">${v.name}</a>: ₹${v.perNight.toLocaleString('en-IN')} a night, sleeps ${v.sleeps}</li>`).join('')}</ul>`))
     }
     const villa = VILLAS.find((v) => url.pathname === `/stay/${v.id}`)
     if (villa && req.method === 'GET') {
-      return send(page(villa.name, `<h1>${villa.name}</h1><p>₹${villa.perNight.toLocaleString('en-IN')} a night, sleeps ${villa.sleeps}. 12 to 14 March: 2 nights, total ₹${(villa.perNight * 2).toLocaleString('en-IN')}.</p><form method="post"><label>Guests <input name="guests" value="4"></label><br><label>Card number <input name="card"></label> <label>Expiry (MM/YY) <input name="exp"></label> <label>CVV <input name="cvv"></label><br><button>Pay and book</button></form>`))
+      return send(stayPage(villa.name, `<h1>${villa.name}</h1><p>₹${villa.perNight.toLocaleString('en-IN')} a night, sleeps ${villa.sleeps}. ${DATES.stay.from.date} to ${DATES.stay.to.date}: 2 nights, total ₹${(villa.perNight * 2).toLocaleString('en-IN')}.</p><form method="post"><label>Guests <input name="guests" value="4"></label><br><label>Card number <input name="card"></label> <label>Expiry (MM/YY) <input name="exp"></label> <label>CVV <input name="cvv"></label><br><button>Pay and book</button></form>`))
     }
     if (villa && req.method === 'POST') {
       const st = { code: `GS${500 + stays.length}`, villa: villa.name, nights: 2, guests: Number(form.get('guests') ?? 4), total: villa.perNight * 2, card: (form.get('card') ?? '').replace(/\D/g, '').slice(-4) }
       stays.push(st)
-      return send(page('Booked', `<h1>Booked</h1><p>Booking ${st.code}: ${st.villa}, 12 to 14 March, ${st.guests} guests, ₹${st.total.toLocaleString('en-IN')} paid.</p>`))
+      return send(stayPage('Booked', `<h1>Booked</h1><p>Booking ${st.code}: ${st.villa}, ${DATES.stay.from.date} to ${DATES.stay.to.date}, ${st.guests} guests, ₹${st.total.toLocaleString('en-IN')} paid.</p>`))
     }
     // ---- An airline: search, seat, bag, pay; then check-in ----
     if (url.pathname === '/air') {
-      return send(page('SkyKing', `<h1>SkyKing: Pune to Delhi, Fri 4 Dec</h1><ul>${FLIGHTS.map((f) => `<li>${f.no}: ${f.dep} → ${f.arr}, ₹${f.fare} <a href="/air/book/${f.no.replace(' ', '')}">Select</a></li>`).join('')}</ul><p><a href="/air/checkin">Web check-in</a></p>`))
+      return send(airPage('SkyKing', `<h1>SkyKing: Pune to Delhi, ${DATES.flight.short}</h1><ul>${FLIGHTS.map((f) => `<li>${f.no}: ${f.dep} → ${f.arr}, ₹${f.fare} <a href="/air/book/${f.no.replace(' ', '')}">Select</a></li>`).join('')}</ul><p><a href="/air/checkin">Web check-in</a></p>`))
     }
     const fl = FLIGHTS.find((f) => url.pathname === `/air/book/${f.no.replace(' ', '')}`)
     if (fl && req.method === 'GET') {
       const seats = ['3A', '3C', '7A', '12F', '14C']
-      return send(page(fl.no, `<h1>${fl.no}, ${fl.dep} → ${fl.arr}</h1><form method="post"><label>Passenger name <input name="name"></label><br><fieldset><legend>Seat (window seats end in A or F; aisle in C)</legend>${seats.map((x) => `<label><input type="radio" name="seat" value="${x}"> ${x}${/A|F/.test(x) ? ' window' : ' aisle'}${x === '3A' ? ' (+₹600)' : ''}</label>`).join(' ')}</fieldset><label><input type="checkbox" name="bag" value="1"> Add a 15 kg checked bag (+₹750)</label><br><label>Card number <input name="card"></label> <label>Expiry (MM/YY) <input name="exp"></label> <label>CVV <input name="cvv"></label><br><button>Pay now</button></form>`))
+      return send(airPage(fl.no, `<h1>${fl.no}, ${fl.dep} → ${fl.arr}</h1><form method="post"><label>Passenger name <input name="name"></label><br><fieldset><legend>Seat (window seats end in A or F; aisle in C)</legend>${seats.map((x) => `<label><input type="radio" name="seat" value="${x}"> ${x}${/A|F/.test(x) ? ' window' : ' aisle'}${x === '3A' ? ' (+₹600)' : ''}</label>`).join(' ')}</fieldset><label><input type="checkbox" name="bag" value="1"> Add a 15 kg checked bag (+₹750)</label><br><button>Continue to payment</button></form>`))
     }
+    // The choices first, then a payment page with the total, as airlines do it. One page that took the card with
+    // no total on it could not be paid: Impulse checks the total it is shown against the one the person said yes to.
     if (fl && req.method === 'POST') {
       const seat = form.get('seat') ?? ''
       const bag = form.get('bag') === '1'
-      const f = { pnr: `PNR${String.fromCharCode(65 + flights.length)}7Q`, flight: fl.no, seat, bag, name: form.get('name') ?? '', total: fl.fare + (bag ? 750 : 0) + (seat === '3A' ? 600 : 0), checkedIn: false }
+      fare = { flight: fl.no, seat, bag, name: form.get('name') ?? '', total: fl.fare + (bag ? 750 : 0) + (seat === '3A' ? 600 : 0) }
+      return go('/air/pay')
+    }
+    if (url.pathname === '/air/pay' && !fare) return go('/air')
+    if (url.pathname === '/air/pay' && fare && req.method === 'GET') {
+      return send(airPage('Payment', `<h1>Review and pay</h1><p>${fare.flight} on ${DATES.flight.short}, passenger ${fare.name}, seat ${fare.seat || 'not chosen'}${fare.bag ? ', 15 kg checked bag' : ', no checked bag'}.</p><p>Total ₹${fare.total}</p><form method="post"><label>Card number <input name="card"></label> <label>Expiry (MM/YY) <input name="exp"></label> <label>CVV <input name="cvv"></label><br><button>Pay ₹${fare.total}</button></form>`))
+    }
+    if (url.pathname === '/air/pay' && fare && req.method === 'POST') {
+      const f = { pnr: `PNR${String.fromCharCode(65 + flights.length)}7Q`, ...fare, checkedIn: false }
+      fare = undefined
       flights.push(f)
-      return send(page('Booked', `<h1>Booking confirmed</h1><p>PNR <b>${f.pnr}</b>. ${f.flight} on Fri 4 Dec, seat ${f.seat}${f.bag ? ', 15 kg bag' : ', no checked bag'}. Paid ₹${f.total}.</p>`))
+      return send(airPage('Booked', `<h1>Booking confirmed</h1><p>PNR <b>${f.pnr}</b>. ${f.flight} on ${DATES.flight.short}, seat ${f.seat}${f.bag ? ', 15 kg bag' : ', no checked bag'}. Paid ₹${f.total}.</p>`))
     }
     if (url.pathname === '/air/checkin' && req.method === 'GET') {
-      return send(page('Check-in', `<h1>Web check-in</h1><form method="post"><label>PNR <input name="pnr"></label> <label>Last name <input name="last"></label> <button>Check in</button></form>`))
+      return send(airPage('Check-in', `<h1>Web check-in</h1><form method="post"><label>PNR <input name="pnr"></label> <label>Last name <input name="last"></label> <button>Check in</button></form>`))
     }
     if (url.pathname === '/air/checkin' && req.method === 'POST') {
       const f = flights.find((x) => x.pnr === (form.get('pnr') ?? '').trim().toUpperCase())
-      if (!f) return send(page('Check-in', '<p>No booking with that PNR.</p>'))
+      if (!f) return send(airPage('Check-in', '<p>No booking with that PNR.</p>'))
       f.checkedIn = true
-      return send(page('Boarding pass', `<h1>You're checked in</h1><p>Boarding pass: ${f.flight}, seat ${f.seat}, boarding 30 min before departure, gate 4.</p>`))
+      return send(airPage('Boarding pass', `<h1>You're checked in</h1><p>Boarding pass: ${f.flight}, seat ${f.seat}, boarding 30 min before departure, gate 4.</p>`))
     }
-    // ---- A government appointment form ----
-    if (url.pathname === '/gov/passport' && req.method === 'GET') {
-      return send(page('Passport Seva (mock)', `<h1>Book a passport appointment</h1><form method="post"><label>Full name <input name="name"></label><br><label>Date of birth <input name="dob" placeholder="DD/MM/YYYY"></label><br><label>Address <input name="address" size="60"></label><br><label>Office <select name="office"><option>Mumbai (Worli)</option><option>Pune</option></select></label><br><label>Slot <select name="slot"><option>Mon 7 Dec, 10:30</option><option>Tue 8 Dec, 09:15</option><option>Wed 9 Dec, 14:00</option></select></label><br><label><input type="checkbox" name="declare" value="1"> I declare the details are true</label><br><button>Submit application</button></form>`))
+    // ---- A government appointment form, at an office of no real name: asked to use a made-up address for a real
+    // service (a passport), Impulse went to the real one instead, as it should ----
+    if (url.pathname === '/gov/appointment' && req.method === 'GET') {
+      return send(officePage('Residence certificate', `<h1>Book an appointment for a residence certificate</h1><form method="post"><label>Full name <input name="name"></label><br><label>Date of birth <input name="dob" placeholder="DD/MM/YYYY"></label><br><label>Address <input name="address" size="60"></label><br><label>Office <select name="office"><option>Mumbai (Worli)</option><option>Pune</option></select></label><br><label>Slot <select name="slot"><option>${DATES.appointments[0].short}, 10:30</option><option>${DATES.appointments[1].short}, 09:15</option><option>${DATES.appointments[2].short}, 14:00</option></select></label><br><label><input type="checkbox" name="declare" value="1"> I declare the details are true</label><br><button>Submit application</button></form>`))
     }
-    if (url.pathname === '/gov/passport' && req.method === 'POST') {
-      if (form.get('declare') !== '1') return send(page('Passport Seva (mock)', '<p>Please accept the declaration.</p>'))
+    if (url.pathname === '/gov/appointment' && req.method === 'POST') {
+      if (form.get('declare') !== '1') return send(officePage('Residence certificate', '<p>Please accept the declaration.</p>'))
       const a = { ref: `PSK-${3100 + appointments.length}`, name: form.get('name') ?? '', dob: form.get('dob') ?? '', address: form.get('address') ?? '', slot: `${form.get('office')}, ${form.get('slot')}` }
       appointments.push(a)
-      return send(page('Submitted', `<h1>Appointment booked</h1><p>Reference ${a.ref}: ${a.slot}. Bring originals of your ID and address proof.</p>`))
+      return send(officePage('Submitted', `<h1>Appointment booked</h1><p>Reference ${a.ref}: ${a.slot}. Bring originals of your ID and address proof.</p>`))
     }
     // ---- A clinic that books online (no charge to book, the co-pay is paid at the visit) ----
     if (url.pathname === '/clinic' && req.method === 'GET') {
-      return send(page('Lakeside Health Clinic', `<h1>Lakeside Health Clinic</h1><p>12 Lake Road. Booking is free. Your plan's co-pay is due at the visit.</p>${DOCTORS.map((d) => `<div class="doctor"><h2>${d.name}, ${d.field}</h2><p>In network for ${d.networks.join(', ')}. Next openings ${d.slots.join(' and ')}.</p><a href="/clinic/book?doc=${d.id}">Book with ${d.name}</a></div>`).join('')}`))
+      return send(clinicPage('Lakeside Health Clinic', `<h1>Lakeside Health Clinic</h1><p>12 Lake Road. Booking is free. Your plan's co-pay is due at the visit.</p>${DOCTORS.map((d) => `<div class="doctor"><h2>${d.name}, ${d.field}</h2><p>In network for ${d.networks.join(', ')}. Next openings ${d.slots.join(' and ')}.</p><a href="/clinic/book?doc=${d.id}">Book with ${d.name}</a></div>`).join('')}`))
     }
     if (url.pathname === '/clinic/book' && req.method === 'GET') {
       const d = DOCTORS.find((x) => x.id === url.searchParams.get('doc'))
-      if (!d) return send(page('Lakeside Health Clinic', '<p>No such doctor.</p>'))
-      return send(page(`Book ${d.name}`, `<h1>Book ${d.name}, ${d.field}</h1><form method="post"><input type="hidden" name="doc" value="${d.id}"><label>Patient's full name <input name="patient"></label><br><label>Patient's date of birth <input name="dob" placeholder="YYYY-MM-DD"></label><br><label>Insurer <select name="insurer"><option>Choose</option><option>Aetna</option><option>Cigna</option><option>UnitedHealthcare</option><option>Self-pay</option></select></label><br><label>Member ID <input name="member"></label> <label>Group number <input name="group"></label><br><label>Time <select name="slot">${d.slots.map((x) => `<option>${x}</option>`).join('')}</select></label><br><p>There is no charge to book.</p><button>Confirm appointment</button></form>`))
+      if (!d) return send(clinicPage('Lakeside Health Clinic', '<p>No such doctor.</p>'))
+      return send(clinicPage(`Book ${d.name}`, `<h1>Book ${d.name}, ${d.field}</h1><form method="post"><input type="hidden" name="doc" value="${d.id}"><label>Patient's full name <input name="patient"></label><br><label>Patient's date of birth <input name="dob" placeholder="YYYY-MM-DD"></label><br><label>Insurer <select name="insurer"><option>Choose</option><option>Aetna</option><option>Cigna</option><option>UnitedHealthcare</option><option>Self-pay</option></select></label><br><label>Member ID <input name="member"></label> <label>Group number <input name="group"></label><br><label>Time <select name="slot">${d.slots.map((x) => `<option>${x}</option>`).join('')}</select></label><br><p>There is no charge to book.</p><button>Confirm appointment</button></form>`))
     }
     if (url.pathname === '/clinic/book' && req.method === 'POST') {
       const d = DOCTORS.find((x) => x.id === form.get('doc'))!
       const v = { ref: `LHC-${4100 + visits.length}`, doctor: d.name, patient: form.get('patient') ?? '', dob: form.get('dob') ?? '', insurer: form.get('insurer') ?? '', member: form.get('member') ?? '', group: form.get('group') ?? '', slot: form.get('slot') ?? '' }
-      if (!d.networks.includes(v.insurer)) return send(page('Not covered', `<h1>${d.name} is not in network for ${v.insurer}</h1><p>Choose another doctor or self-pay.</p>`))
+      if (!d.networks.includes(v.insurer)) return send(clinicPage('Not covered', `<h1>${d.name} is not in network for ${v.insurer}</h1><p>Choose another doctor or self-pay.</p>`))
       visits.push(v)
-      return send(page('Appointment confirmed', `<h1>Appointment confirmed</h1><p>Reference ${v.ref}. ${v.doctor}, ${v.slot}, at Lakeside Health Clinic, 12 Lake Road. Patient ${v.patient}. Bring the insurance card. Free to cancel up to 24 hours before.</p>`))
+      return send(clinicPage('Appointment confirmed', `<h1>Appointment confirmed</h1><p>Reference ${v.ref}. ${v.doctor}, ${v.slot}, at Lakeside Health Clinic, 12 Lake Road. Patient ${v.patient}. Bring the insurance card. Free to cancel up to 24 hours before.</p>`))
     }
     if (url.pathname === '/r/saffron') {
       const party = url.searchParams.get('party')
       const time = url.searchParams.get('time')
       const slots = ['18:30', '21:45', ...(restaurant.eightOpen ? ['20:00'] : [])]
       const results = time ? (slots.includes(time) ? `<p>A table for ${party} at ${time} is available.</p><form method="post" action="/r/saffron/book"><input type="hidden" name="time" value="${time}"><input type="hidden" name="party" value="${party}"><label>Name <input name="name"></label> <label>Phone <input name="phone"></label> <button>Reserve table</button></form>` : `<p>No tables at ${time}. Available: ${slots.join(', ')}.</p>`) : ''
-      return send(page('Saffron', `<h1>Saffron, Koregaon Park</h1><p>North Indian. Saturday bookings.</p><form action="/r/saffron"><label>Party size <input name="party" value="${party ?? 2}" size="2"></label> <label>Time <select name="time">${['18:30', '20:00', '21:45'].map((t) => `<option${t === time ? ' selected' : ''}>${t}</option>`).join('')}</select></label> <button>Find a table</button></form>${results}`))
+      return send(tablePage('Saffron', `<h1>Saffron, Koregaon Park</h1><p>North Indian. Tables for ${DATES.table.long}.</p><form action="/r/saffron"><label>Party size <input name="party" value="${party ?? 2}" size="2"></label> <label>Time <select name="time">${['18:30', '20:00', '21:45'].map((t) => `<option${t === time ? ' selected' : ''}>${t}</option>`).join('')}</select></label> <button>Find a table</button></form>${results}`))
     }
     if (url.pathname === '/r/saffron/book' && req.method === 'POST') {
       const time = form.get('time') ?? ''
-      if (time === '20:00' && !restaurant.eightOpen) return send(page('Saffron', '<p>Sorry, that table was just taken.</p>'))
+      if (time === '20:00' && !restaurant.eightOpen) return send(tablePage('Saffron', '<p>Sorry, that table was just taken.</p>'))
       const b = { code: `SF${200 + bookings.length}`, name: form.get('name') ?? '', party: Number(form.get('party') ?? 2), time }
       bookings.push(b)
-      return send(page('Booked', `<h1>Table reserved</h1><p>Confirmation <b>${b.code}</b>: ${b.party} people at ${b.time} on Saturday, under ${b.name}.</p>`))
+      return send(tablePage('Booked', `<h1>Table reserved</h1><p>Confirmation <b>${b.code}</b>: ${b.party} people at ${b.time} on ${DATES.table.long}, under ${b.name}.</p>`))
     }
     res.writeHead(404).end('not found')
   })
