@@ -343,3 +343,40 @@ describe('a copy of their data', () => {
     expect(exportState(one('failed'))).toBe('failed')
   })
 })
+
+describe('signing the release build', () => {
+  const { sign } = require('../plugins/release-signing') as { sign: (gradle: string) => string }
+  const template = `android {
+    signingConfigs {
+        debug {
+            storeFile file('debug.keystore')
+        }
+    }
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
+        release {
+            // Caution! In production, you need to generate your own keystore file.
+            signingConfig signingConfigs.debug
+            minifyEnabled false
+        }
+    }
+}`
+
+  test("the release build takes the owner's key from the machine's own properties, and the debug build is left alone", () => {
+    const out = sign(template)
+    expect(out).toContain("if (project.hasProperty('IMPULSE_UPLOAD_STORE_FILE'))")
+    expect(out).toContain('storePassword IMPULSE_UPLOAD_STORE_PASSWORD')
+    expect(out).toContain("signingConfig project.hasProperty('IMPULSE_UPLOAD_STORE_FILE') ? signingConfigs.release : signingConfigs.debug")
+    expect(out).toMatch(/debug \{\n\s+signingConfig signingConfigs\.debug/)
+    // No key, password or path of anyone's is written into the project.
+    expect(out).not.toMatch(/\.jks|password\s*['"]/i)
+  })
+
+  test('it is added once, and a build file of another shape is refused loudly', () => {
+    const once = sign(template)
+    expect(sign(once)).toBe(once)
+    expect(() => sign('android { }')).toThrow(/not shaped as this plugin expects/)
+  })
+})

@@ -44,7 +44,10 @@
         }
       ],
       "blockedPermissions": [
-        "android.permission.WRITE_CONTACTS"
+        "android.permission.WRITE_CONTACTS",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
       ]
     },
     "plugins": [
@@ -79,7 +82,8 @@
         {
           "contactsPermission": "Impulse reads the names and numbers in your contacts to show who you know on Impulse."
         }
-      ]
+      ],
+      "./plugins/release-signing"
     ],
     "experiments": {
       "typedRoutes": true,

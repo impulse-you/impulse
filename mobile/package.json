@@ -57,8 +57,7 @@
     "android": "expo start --android",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "test": "jest",
-    "lint": "expo lint"
+    "test": "jest"
   },
   "private": true,
   "jest": {
