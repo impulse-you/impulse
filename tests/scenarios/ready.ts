@@ -3,8 +3,7 @@
 // from the migrations on every run (tests/helpers/global-setup.ts); nothing did the same here, and a database made
 // weeks ago failed every scenario on the first column added since.
 import pg from 'pg'
-import { MIGRATE_LOCK } from '../../src/db/locks.ts'
-import { applyMigrations } from '../../src/db/migrations.ts'
+import { migrateUnderLock } from '../../src/db/migrations.ts'
 
 const folder = new URL('../../drizzle', import.meta.url).pathname
 
@@ -31,12 +30,9 @@ export async function readyDatabase(url: string, admin: string, o: { log?: (line
   const c = new pg.Client({ connectionString: url })
   await c.connect()
   try {
-    // Two runs starting together apply the migrations one after the other. The lock is asked for again and again
-    // and never waited on: a statement waiting for it would be a transaction left open, which a concurrent index
-    // build of the run that holds it waits on in turn, and Postgres ends that as a deadlock.
-    while (!(await c.query<{ got: boolean }>('SELECT pg_try_advisory_lock($1) AS got', [MIGRATE_LOCK])).rows[0]!.got) await new Promise((r) => setTimeout(r, 100))
-    // Never as a preview, which may only add to a database it shares: this one is the scenarios' own.
-    return await applyMigrations(c, folder, { log: o.log, preview: false })
+    // Under the lock two copies of the app share (two runs may start together), and never as a preview, which may
+    // only add to a database it shares: this one is the scenarios' own.
+    return await migrateUnderLock(c, folder, { log: o.log, preview: false })
   } finally {
     await c.end()
   }
