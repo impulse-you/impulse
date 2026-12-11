@@ -4,8 +4,12 @@
 #
 # The server is started so that it sends no code and writes it to its output, which is kept in a file:
 #
-#   PORT=3111 PUBLIC_URL=http://localhost:3111 TURNSTILE_SITE_KEY= TURNSTILE_SECRET_KEY= TWILIO_ACCOUNT_SID= \
-#     WHATSAPP_SIGNIN_TEMPLATE= IMPULSE_DEV_CODES=1 npm start > /tmp/impulse-server.log 2>&1
+#   PORT=3111 PUBLIC_URL=http://localhost:3111 TWILIO_ACCOUNT_SID= WHATSAPP_SIGNIN_TEMPLATE= IMPULSE_DEV_CODES=1 \
+#     TURNSTILE_SITE_KEY=1x00000000000000000000AA TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA \
+#     ANTHROPIC_API_KEY= OPENAI_API_KEY= npm start > /tmp/impulse-server.log 2>&1
+#
+# The two Turnstile keys are Cloudflare's published test keys, so the human check runs inside the app and passes.
+# With no model keys nothing is spent, and the flows do not wait for an answer.
 #
 # and the app is built with EXPO_PUBLIC_API_URL=http://localhost:3111. The phone reaches this machine's port as its
 # own localhost through adb, which this script sets up.

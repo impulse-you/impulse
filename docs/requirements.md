@@ -340,8 +340,9 @@ built for a browser driven against a real server (`mobile/scripts/against-server
 2026-12-11). On the emulator the five scripted flows that need no Firebase pass (`mobile/flows/`: signing in, a message,
 Back from every screen, a voice note), and by hand the contacts question and sync, the vault kept out of a
 screenshot, the browser asking whose account it is before connecting one, and a web page opened signed in inside the
-app. Notifications, links that open the app and the human check inside the app have not run anywhere: they need
-Firebase, the signing key and the production address. How to run
+app. The human check runs inside the app with Cloudflare's test keys and its token is taken by the server. Notifications
+and links that open the app have not run anywhere: they need Firebase, and the signing key with the production
+address. How to run
 and release it is in `docs/android.md`.
 
 | ID | Requirement | Status | Proof |

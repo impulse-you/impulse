@@ -34,16 +34,22 @@ that is deployed, production cannot sign the app in (it has no page for the huma
 the app), so point the app at a server on this machine:
 
 ```bash
-# in the repository root. The human check is switched off, since its key is tied to the production address.
-PUBLIC_URL=http://<this machine's address on the Wi-Fi>:3100 TURNSTILE_SITE_KEY= TURNSTILE_SECRET_KEY= npm start
+# in the repository root. The human check's own key is tied to the production address, so Cloudflare's published
+# test keys stand in for it: the check runs for real inside the app and always passes.
+PUBLIC_URL=http://<this machine's address on the Wi-Fi>:3100 \
+  TURNSTILE_SITE_KEY=1x00000000000000000000AA TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA npm start
 
 # in mobile/
 EXPO_PUBLIC_API_URL=http://<this machine's address on the Wi-Fi>:3100 npx expo start
 ```
 
 This server uses the database and the keys in `.env`. With real keys it sends a real sign-in code and a real model
-answers, so the model's key needs credit. To send nothing, add `TWILIO_ACCOUNT_SID= WHATSAPP_SIGNIN_TEMPLATE=
-IMPULSE_DEV_CODES=1`: the code is then written to the server's output.
+answers. Know whose credit that is: a key from the same Anthropic organization as production draws on production's
+balance, and running it dry stops production. To send no code, add `TWILIO_ACCOUNT_SID= WHATSAPP_SIGNIN_TEMPLATE=
+IMPULSE_DEV_CODES=1`: the code is then written to the server's output. To spend nothing on a model, add
+`ANTHROPIC_API_KEY= OPENAI_API_KEY=`: every screen still works, and Impulse answers only that something went wrong.
+
+The same app opens in Expo Go on an iPhone. Nothing has been checked there.
 
 Pages opened inside the app (a vault link, a private file) need `https`, since their sign-in is a cookie marked
 Secure. They do not open against a plain `http` server.

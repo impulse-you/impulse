@@ -6,8 +6,11 @@ appId: you.impulse.app
     visible: "Message"
     timeout: 30000
 
-# The search pane.
+# The search pane opens with its field ready, as in the reference. Android's Back closes the keyboard first, as it
+# does everywhere, and then the pane.
 - tapOn: "Search"
+- assertVisible: "Search conversations"
+- hideKeyboard
 - assertVisible: "Search conversations"
 - back
 - assertVisible: "Message"

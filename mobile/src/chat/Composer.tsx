@@ -14,7 +14,7 @@ import { clock } from '@shared/chat'
 import { kept, PERSON } from '../lib/store'
 import { F, ring, useTheme } from '../theme'
 import { T } from '../ui/kit'
-import { level, MAX_SECONDS, shape, worthKeeping } from './voice-shape'
+import { level, MAX_SECONDS, sentWhenFull, shape, worthKeeping } from './voice-shape'
 
 /** The longest message the server takes (src/web/chat.ts). */
 export const MAX_TEXT = 4000
@@ -97,13 +97,13 @@ export function Composer({ thread, onSend, onVoice, above }: { thread: string; o
     }
   }
 
-  // Ten minutes is the longest note: it is sent as it stands.
-  useEffect(() => {
-    if (state.isRecording && state.durationMillis >= MAX_SECONDS * 1000) void finishRef.current(true)
-  }, [state.isRecording, state.durationMillis])
-
   const modeRef = useRef(mode)
   modeRef.current = mode
+
+  // Ten minutes is the longest note. A locked one is sent as it stands, and one still marked as held is not.
+  useEffect(() => {
+    if (state.isRecording && state.durationMillis >= MAX_SECONDS * 1000) void finishRef.current(sentWhenFull(modeRef.current))
+  }, [state.isRecording, state.durationMillis])
   // What the gesture reads is set at once and never waits for the screen to draw. If the lift came before the hold
   // was drawn it would still see "idle", be ignored, and leave the recording running with nobody holding.
   const go = (next: 'held' | 'locked') => {
@@ -113,6 +113,12 @@ export function Composer({ thread, onSend, onVoice, above }: { thread: string; o
   const pan = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onPanResponderGrant: () => {
+      // A new touch while a hold is still marked means the lift before it never arrived. The recording nobody is
+      // holding is thrown away, so there is always a way out of it.
+      if (modeRef.current === 'held') {
+        want.current = 'cancel'
+        return void finishRef.current(false)
+      }
       if (modeRef.current !== 'idle') return
       go('held')
       void start()

@@ -398,3 +398,16 @@ describe('a link to one of Impulse’s web pages, tapped in the chat', () => {
     expect(routeFor('/settings/general')).toEqual({ screen: 'web', to: '/settings/general' })
   })
 })
+
+describe('a recording that reaches ten minutes', () => {
+  const { sentWhenFull } = require('../src/chat/voice-shape') as { sentWhenFull: (mode: 'idle' | 'held' | 'locked') => boolean }
+
+  test('one the person locked is sent as it stands', () => {
+    expect(sentWhenFull('locked')).toBe(true)
+  })
+
+  test('one still marked as held is thrown away, since nobody holds a thumb down that long and the lift was lost', () => {
+    expect(sentWhenFull('held')).toBe(false)
+    expect(sentWhenFull('idle')).toBe(false)
+  })
+})
