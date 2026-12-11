@@ -6,8 +6,9 @@
 //  - only a name and a number are kept for each, and there is nowhere to keep more;
 //  - a sync replaces the set, so someone taken off the phone is gone at the next one, and rows not refreshed for
 //    ninety days are removed (db/retention.ts), so an account gone quiet keeps none;
-//  - one account holds only so many, and starts only so many syncs a day, so nobody can put list after list of
-//    numbers to the test to learn who uses Impulse;
+//  - one account holds only so many, starts only so many syncs a day, and sends only so many numbers a day
+//    (counted number by number, whatever a batch says of itself), so nobody can put list after list of numbers to
+//    the test to learn who uses Impulse;
 //  - someone who turned connecting off, is not in yet, or blocked the person (or was blocked) is never shown as
 //    being on Impulse. They look like anyone who is not, and a block is never revealed;
 //  - disconnecting deletes every one, and both choices are kept as consents;

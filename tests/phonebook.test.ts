@@ -106,8 +106,9 @@ test('one account keeps only so many contacts, and starts only so many syncs a d
       assert.equal(one.data.total, 3)
       // A batch of a sync already started is not a new sync.
       assert.equal((await post(token, '/api/contacts/sync', { contacts: [], started: one.data.started, done: true })).status, 200)
-      assert.equal((await post(token, '/api/contacts/sync', { contacts: five, done: true })).status, 200)
-      const third = await post(token, '/api/contacts/sync', { contacts: five, done: true })
+      // The second sync of the day, within the day's numbers (two syncs' worth: six here, five already sent).
+      assert.equal((await post(token, '/api/contacts/sync', { contacts: five.slice(0, 1), done: true })).status, 200)
+      const third = await post(token, '/api/contacts/sync', { contacts: [], done: true })
       assert.equal(third.status, 429, 'so a script cannot put list after list of numbers to the test')
     })
   } finally {
@@ -289,4 +290,33 @@ test("their contacts are in the copy of their data, and the guide names the list
   assert.match(list, /Meera Shah,["']?'?\+12025550111/)
   const guide = readmeMd({ c, now: new Date(), files: ['lists/trusted-people.csv', 'lists/contacts-from-your-phone.csv'], left: 0, gone: 0 } as never)
   assert.ok(guide.includes('## Contacts from your phone') && guide.includes('lists/contacts-from-your-phone.csv'))
+})
+
+test('the day has a ceiling on numbers sent, however the batches are labelled', opts, async () => {
+  // A client that says every batch belongs to a sync already started is never counted as starting one. What bounds
+  // how many numbers an account can put to the test is the count of numbers themselves.
+  const { u, token } = await person()
+  process.env.IMPULSE_CONTACTS_PER_PERSON = '4'
+  process.env.IMPULSE_CONTACT_SYNCS_PER_PERSON_PER_DAY = '2'
+  try {
+    await limited(async () => {
+      const batch = (from: number) => Array.from({ length: 4 }, (_, i) => ({ name: `P${from + i}`, phone: `+120255502${String(from + i).padStart(2, '0')}` }))
+      const send = (from: number) => post(token, '/api/contacts/sync', { contacts: batch(from), started: new Date().toISOString(), done: true })
+      // Two syncs' worth of numbers in a day: 8 here.
+      assert.equal((await send(0)).status, 200)
+      assert.equal((await send(4)).status, 200)
+      const third = await send(8)
+      assert.equal(third.status, 429, 'the third replacement of the set is refused, though no batch said it started a sync')
+      // What was refused was not kept, and what was there stays.
+      assert.deepEqual((await kept(u.id)).map((r) => r[0]), ['P4', 'P5', 'P6', 'P7'])
+      // An empty batch that only ends a sync costs nothing.
+      assert.equal((await post(token, '/api/contacts/sync', { contacts: [], started: new Date().toISOString(), done: false })).status, 200)
+      // Counted by the person: someone else is not slowed.
+      const other = await person()
+      assert.equal((await post(other.token, '/api/contacts/sync', { contacts: batch(20), done: true })).status, 200)
+    })
+  } finally {
+    delete process.env.IMPULSE_CONTACTS_PER_PERSON
+    delete process.env.IMPULSE_CONTACT_SYNCS_PER_PERSON_PER_DAY
+  }
 })

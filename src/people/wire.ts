@@ -297,6 +297,11 @@ route('POST', '/api/contacts/sync', async (_req, res, ctx) => {
     const age = Date.now() - started.getTime()
     if (Number.isNaN(age) || age < -60_000 || age > SYNC_MS) throw new AuthError('Bad request.')
   }
+  // What bounds how many numbers one account can put to the test is the count of numbers themselves: as many in a
+  // day as the syncs allowed would carry. The count of syncs alone would not hold, since a client could say every
+  // batch belongs to a sync already started.
+  const day = ceilings.contactsPerPerson() * ceilings.contactSyncsPerPersonPerDay()
+  if (b.contacts.length && !(await allow(`contacts:numbers:${u.id}`, day, windows.DAY, b.contacts.length))) throw new AuthError('Your contacts were updated several times today. Try again tomorrow.', 429)
   const { total } = await syncContacts(u, b.contacts, { started, done: b.done === true })
   json(res, 200, { ok: true, started: started.toISOString(), total })
 })
