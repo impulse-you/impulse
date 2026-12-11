@@ -61,7 +61,9 @@ function Screens({ fonts }: { fonts: boolean }) {
 }
 
 export default function Root() {
-  const [fonts] = useFonts({ Geist_400Regular, Geist_500Medium, Geist_600SemiBold, Newsreader_400Regular, Newsreader_500Medium })
+  // A font that fails to load must never keep the app shut: it opens in the phone's own typeface. Seen on a first
+  // run in Expo Go, where the fonts come over the network and the first ask was refused.
+  const [loaded, fontError] = useFonts({ Geist_400Regular, Geist_500Medium, Geist_600SemiBold, Newsreader_400Regular, Newsreader_500Medium })
   // A read that fails for a reason the server gave (not signed in, not allowed) is not tried again.
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, retry: (n, e) => n < 1 && !(e instanceof ApiError && e.status > 0 && e.status < 500) } } }))
   return (
@@ -70,7 +72,7 @@ export default function Root() {
         <QueryClientProvider client={client}>
           <ThemeProvider>
             <SessionProvider>
-              <Screens fonts={fonts} />
+              <Screens fonts={loaded || !!fontError} />
             </SessionProvider>
           </ThemeProvider>
         </QueryClientProvider>

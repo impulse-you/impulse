@@ -74,7 +74,7 @@ export default function Search() {
         )}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingBottom: 12, paddingTop: 6 }}>
           <View style={{ flex: 1 }}>
-            <Field value={q} onChangeText={setQ} placeholder="Search conversations" autoFocus returnKeyType="search" autoCorrect={false} accessibilityLabel="Search conversations" before={<SearchIcon size={18} color={c.inkFaint} />} />
+            <Field value={q} onChangeText={setQ} placeholder="Search conversations" returnKeyType="search" autoCorrect={false} accessibilityLabel="Search conversations" before={<SearchIcon size={18} color={c.inkFaint} />} />
           </View>
           <Round label="Close search" size={52} onPress={() => router.back()}>
             <X size={20} color={c.ink} />

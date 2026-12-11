@@ -104,16 +104,22 @@ export function Composer({ thread, onSend, onVoice, above }: { thread: string; o
 
   const modeRef = useRef(mode)
   modeRef.current = mode
+  // What the gesture reads is set at once and never waits for the screen to draw. If the lift came before the hold
+  // was drawn it would still see "idle", be ignored, and leave the recording running with nobody holding.
+  const go = (next: 'held' | 'locked') => {
+    modeRef.current = next
+    setMode(next)
+  }
   const pan = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onPanResponderGrant: () => {
       if (modeRef.current !== 'idle') return
-      setMode('held')
+      go('held')
       void start()
     },
     onPanResponderMove: (_e, g) => {
       if (modeRef.current !== 'held') return
-      if (g.dy < LOCK_DY) return setMode('locked')
+      if (g.dy < LOCK_DY) return go('locked')
       setThrowing(g.dx < CANCEL_DX)
     },
     onPanResponderRelease: (_e, g) => {
