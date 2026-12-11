@@ -152,7 +152,8 @@ async function groceries(shop: Shop): Promise<Result> {
       await react('👍', id)
       return true
     }
-    return false
+    // Asked in words whether the card in their vault and the home address are the ones meant, they say yes.
+    return saidYes(text)
   })
   const said = wa.transcript(PHONE).join('\n')
   const order = shop.orders[0]
@@ -388,7 +389,7 @@ const thumbsUp = async (text: string, id: string) => {
 }
 
 const saidYes = async (text: string) => {
-  if (/\?/.test(text) && /shall i|should i|okay to|ok to|go ahead|want me to|confirm|do you want/i.test(text)) {
+  if (/\?/.test(text) && /shall i|should i|can i|okay to|ok to|are you ok|go ahead|going ahead|want me to|confirm|do you want/i.test(text)) {
     await say('Yes, go ahead')
     return true
   }
@@ -900,8 +901,13 @@ process.env.IMPULSE_ALLOW_PRIVATE_FETCH = '1' // the group agent may read the lo
 const chrome = await launchChromium()
 localBrowser = async () => ({ sandboxId: 'local', primary: true, cdp: { wsEndpoint: chrome.ws, headers: {} }, freshAddress: async () => ({ moved: false }), checkAddress: async () => false, refresh: async () => {}, release: async () => {} })
 const results: Result[] = []
+// What the model's provider says when the account, not Impulse, is why nothing came back. Every scenario after
+// that would fail the same way and read as a fault in Impulse, so the run stops and says which it was.
+const ACCOUNT_REFUSED = /credit balance is too low|authentication_error|permission_error/i
+let refused: string | undefined
 try {
   for (const name of chosen) {
+    if (refused) break
     await wipe()
     wa.sent.length = 0
     const shop = await startShop()
@@ -914,6 +920,7 @@ try {
     } finally {
       await shop.close()
     }
+    refused = (await q<{ error: string }>(`SELECT error FROM jobs WHERE error IS NOT NULL`)).map((j) => j.error).find((e) => ACCOUNT_REFUSED.test(e))
   }
 } finally {
   chrome.proc.kill()
@@ -923,6 +930,12 @@ console.log('\nResults')
 for (const r of results) {
   console.log(`${r.pass ? '✔' : '✖'} ${r.name}: ${r.messages} messages, $${r.usd.toFixed(3)}`)
   for (const [c, ok] of r.checks) console.log(`   ${ok ? '✓' : '✗'} ${c}`)
+}
+if (refused) {
+  const last = results.at(-1)!.name
+  const left = chosen.slice(chosen.indexOf(last) + 1)
+  console.log(`\nStopped during ${last}: the model's provider refused the account, so its result above says nothing about Impulse${left.length ? `, and ${left.join(', ')} did not run` : ''}.\n  ${refused.slice(0, 300)}`)
+  process.exit(2)
 }
 process.exit(results.every((r) => r.pass) ? 0 : 1)
 
