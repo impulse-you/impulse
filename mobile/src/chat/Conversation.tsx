@@ -6,8 +6,12 @@ import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Pressable, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 import { Image } from 'expo-image'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import * as Clipboard from 'expo-clipboard'
 import { ArrowDown, X } from 'lucide-react-native'
 import { isVideo, timeLabel, type ChatFile, type ChatItem } from '@shared/chat'
+import { labelOf } from '@shared/label'
+import { reason } from '../lib/api'
+import { upload } from '../lib/upload'
 import { openLink } from '../lib/open'
 import { useChat } from '../lib/use-chat'
 import { rowsOf, type Row } from './rows'
@@ -15,7 +19,8 @@ import type { Status } from './status'
 import { F, useTheme } from '../theme'
 import { Button, Round, T } from '../ui/kit'
 import { Bubble } from './Bubble'
-import { Composer } from './Composer'
+import { Composer, type VoiceNote } from './Composer'
+import { MessageMenu } from './MessageMenu'
 import { Dots } from './Working'
 
 /** The line under the person's newest message. A message that failed says so on the bubble itself. */
@@ -35,26 +40,23 @@ export function StatusLine({ status }: { status: Status }) {
 
 export interface ConversationProps {
   thread: string
-  /** What floats over the top of the conversation (the three round buttons), given whether Impulse is working. */
+  /** What floats over the top of the conversation (the round buttons), given whether Impulse is working. */
   top: (o: { busy: boolean; title?: string | undefined }) => ReactNode
   /** How much room the floating top takes, so the oldest message can scroll clear of it. */
   topHeight: number
-  /** What the composer shows in place of Send while nothing is typed. */
-  composerExtra?: (chat: ReturnType<typeof useChat>) => ReactNode
-  onLongPress?: (item: ChatItem, chat: ReturnType<typeof useChat>) => void
-  /** A bar above the composer's field, and what to send with the next message (a reply). */
-  composerAbove?: ReactNode
-  replyTo?: { id: string; text: string; from: string } | undefined
-  onSent?: () => void
 }
 
-export function Conversation({ thread, top, topHeight, composerExtra, onLongPress, composerAbove, replyTo, onSent }: ConversationProps) {
+export function Conversation({ thread, top, topHeight }: ConversationProps) {
   const { c } = useTheme()
   const insets = useSafeAreaInsets()
   const chat = useChat(thread)
   const list = useRef<FlatList<Row>>(null)
   const [away, setAway] = useState(false)
   const [viewing, setViewing] = useState<ChatFile>()
+  /** The message a long press is about, and the one the next message answers. */
+  const [pressed, setPressed] = useState<ChatItem>()
+  const [replyTo, setReplyTo] = useState<{ id: string; text: string; from: string }>()
+  const [voiceError, setVoiceError] = useState<string>()
   const rows = useMemo(() => rowsOf(chat.items, chat.pending, chat.busy).reverse(), [chat.items, chat.pending, chat.busy])
   const names = useMemo(() => new Map((chat.info?.members ?? []).map((m) => [m.id, m.name])), [chat.info])
 
@@ -64,9 +66,24 @@ export function Conversation({ thread, top, topHeight, composerExtra, onLongPres
 
   const send = (text: string) => {
     chat.send({ kind: 'text', text, ...(replyTo ? { replyTo } : {}), body: { text, ...(replyTo ? { replyTo: replyTo.id } : {}) } })
-    onSent?.()
+    setReplyTo(undefined)
     toNewest()
   }
+  // A voice note goes up first, then is sent naming what went up, with its shape and length for its bubble.
+  const sendVoice = async (note: VoiceNote) => {
+    setVoiceError(undefined)
+    const answering = replyTo
+    setReplyTo(undefined)
+    try {
+      const up = await upload(note.uri, 'audio/mp4', 'voice.m4a')
+      const audio = { url: up.url, mime: 'audio/mp4', waveform: note.waveform, seconds: note.seconds }
+      chat.send({ kind: 'voice', text: '', audio, ...(answering ? { replyTo: answering } : {}), body: { voice: { key: up.key, mime: 'audio/mp4', waveform: note.waveform, seconds: note.seconds }, ...(answering ? { replyTo: answering.id } : {}) } })
+      toNewest()
+    } catch (e) {
+      setVoiceError(`Your voice note was not sent. ${reason(e)}`)
+    }
+  }
+  const who = (from: string) => (from === 'me' ? 'You' : from === 'impulse' ? 'Impulse' : (names.get(from) ?? 'Someone'))
 
   const empty = chat.loaded && !rows.length
   return (
@@ -107,11 +124,12 @@ export function Conversation({ thread, top, topHeight, composerExtra, onLongPres
                     first={r.first}
                     label={r.label}
                     sender={r.item.from !== 'me' && r.item.from !== 'impulse' ? (names.get(r.item.from) ?? 'Someone') : chat.info?.isGroup && r.item.from === 'impulse' ? 'Impulse' : undefined}
+                    replyFrom={r.item.reply ? who(r.item.reply.from) : undefined}
                     failed={r.failed}
                     onLink={openLink}
                     onImage={onImage}
                     onRetry={() => r.item.cid && chat.retry(r.item.cid)}
-                    {...(onLongPress ? { onLongPress: (i: ChatItem) => onLongPress(i, chat) } : {})}
+                    onLongPress={setPressed}
                   />
                   {r.status ? <StatusLine status={r.status} /> : null}
                 </View>
@@ -126,10 +144,43 @@ export function Conversation({ thread, top, topHeight, composerExtra, onLongPres
           </Round>
         ) : null}
       </View>
-      {chat.loaded && chat.error ? <T v="fine" tone="faint" style={{ textAlign: 'center', paddingBottom: 6 }}>{chat.error}</T> : null}
+      {voiceError || (chat.loaded && chat.error) ? <T v="fine" tone={voiceError ? 'bad' : 'faint'} style={{ textAlign: 'center', paddingBottom: 6, paddingHorizontal: 24 }}>{voiceError ?? chat.error}</T> : null}
       <View style={{ paddingBottom: insets.bottom }}>
-        <Composer thread={thread} onSend={send} extra={composerExtra?.(chat)} above={composerAbove} />
+        <Composer
+          thread={thread}
+          onSend={send}
+          onVoice={(note) => void sendVoice(note)}
+          above={
+            replyTo ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 20, paddingRight: 10, paddingTop: 12 }}>
+                <View style={{ flex: 1, borderLeftWidth: 2, borderLeftColor: c.ink, paddingLeft: 10 }}>
+                  <T v="fine" style={{ fontFamily: F.medium }}>{who(replyTo.from)}</T>
+                  <T v="small" tone="soft" numberOfLines={1}>{replyTo.text}</T>
+                </View>
+                <Pressable accessibilityRole="button" accessibilityLabel="Do not reply" onPress={() => setReplyTo(undefined)} hitSlop={10} style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
+                  <X size={18} color={c.inkSoft} />
+                </Pressable>
+              </View>
+            ) : undefined
+          }
+        />
       </View>
+      <MessageMenu
+        item={pressed}
+        onClose={() => setPressed(undefined)}
+        onReact={(emoji) => {
+          if (pressed) void chat.react(pressed.id, emoji)
+          setPressed(undefined)
+        }}
+        onReply={() => {
+          if (pressed) setReplyTo({ id: pressed.id, text: labelOf(pressed) || 'Message', from: pressed.from })
+          setPressed(undefined)
+        }}
+        onCopy={() => {
+          if (pressed?.text) void Clipboard.setStringAsync(pressed.text)
+          setPressed(undefined)
+        }}
+      />
       <Modal visible={!!viewing} transparent animationType="fade" onRequestClose={() => setViewing(undefined)} statusBarTranslucent navigationBarTranslucent>
         <Pressable accessibilityLabel="Close picture" onPress={() => setViewing(undefined)} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.94)', justifyContent: 'center' }}>
           {viewing ? <Image source={{ uri: viewing.url }} style={{ width: '100%', height: '80%' }} contentFit="contain" /> : null}

@@ -19,6 +19,8 @@ export interface BubbleProps {
   first: boolean
   /** In a group, who wrote it (not shown for the person's own, nor in their chat with Impulse). */
   sender?: string | undefined
+  /** Who wrote the message this one answers, in words. */
+  replyFrom?: string | undefined
   /** Where it was said, when that is not the app: "WhatsApp". */
   label?: string | undefined
   /** Not sent: tapping it tries again. */
@@ -29,7 +31,7 @@ export interface BubbleProps {
   onLongPress?: (item: ChatItem) => void
 }
 
-export const Bubble = memo(function Bubble({ item, first, sender, label, failed, onLink, onImage, onRetry, onLongPress }: BubbleProps) {
+export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, label, failed, onLink, onImage, onRetry, onLongPress }: BubbleProps) {
   const { c, dark } = useTheme()
   const mine = item.from === 'me'
   if (item.kind === 'note') {
@@ -110,7 +112,7 @@ export const Bubble = memo(function Bubble({ item, first, sender, label, failed,
               <View style={{ paddingHorizontal: 16, paddingVertical: 11, gap: 8 }}>
                 {item.reply ? (
                   <View style={{ borderLeftWidth: 2, borderLeftColor: soft, paddingLeft: 8 }}>
-                    <T v="fine" style={{ color: soft, fontFamily: F.medium }}>{item.reply.from === 'me' ? 'You' : item.reply.from === 'impulse' ? 'Impulse' : item.reply.from}</T>
+                    <T v="fine" style={{ color: soft, fontFamily: F.medium }}>{replyFrom ?? 'Message'}</T>
                     <T v="small" style={{ color: soft }} numberOfLines={2}>{item.reply.text}</T>
                   </View>
                 ) : null}

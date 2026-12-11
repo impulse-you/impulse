@@ -8,6 +8,8 @@ import { stateOf } from '@/lib/notify-state'
 import { readEvents } from '@/lib/sse'
 import { tooOld } from '@/lib/version'
 import { bars } from '@/chat/bars'
+import { actionsFor, QUICK } from '@/chat/menu-rules'
+import { level, MAX_SECONDS, MIN_SECONDS, shape, worthKeeping } from '@/chat/voice-shape'
 import { rowsOf } from '@/chat/rows'
 import { pendingItem, statusOf } from '@/chat/status'
 
@@ -154,5 +156,53 @@ describe('whether notifications are on', () => {
 
   test('Expo Go cannot receive them at all', () => {
     expect(stateOf({ ...base, supported: false })).toBe('unavailable')
+  })
+})
+
+describe('a voice note being recorded', () => {
+
+  test('loudness in decibels becomes a bar from 0 to 100, with silence at nothing', () => {
+    expect(level(0)).toBe(100)
+    expect(level(-60)).toBe(0)
+    expect(level(-160)).toBe(0)
+    expect(level(-30)).toBe(50)
+    expect(level(12)).toBe(100)
+    expect(level(undefined)).toBe(0)
+  })
+
+  test('the whole note is cut to at most 64 bars, each the loudest of its part, and a short one keeps its own', () => {
+    expect(shape([10, 20, 30])).toEqual([10, 20, 30])
+    const long = Array.from({ length: 640 }, (_, i) => (i % 10 === 0 ? 90 : 5))
+    const cut = shape(long)
+    expect(cut).toHaveLength(64)
+    expect(new Set(cut)).toEqual(new Set([90]))
+    expect(shape([])).toEqual([])
+  })
+
+  test('a note shorter than a breath is not kept, and none runs past ten minutes', () => {
+    expect(worthKeeping(MIN_SECONDS - 0.1)).toBe(false)
+    expect(worthKeeping(MIN_SECONDS)).toBe(true)
+    expect(MAX_SECONDS).toBe(600)
+  })
+})
+
+describe('what a long press on a message offers', () => {
+
+  test('a stored message with words can be answered, reacted to and copied', () => {
+    expect(actionsFor(item({ id: 'm1', text: 'Dinner at 8' }))).toEqual({ react: true, reply: true, copy: true })
+  })
+
+  test('one still being sent has no id on the server yet, so it can only be copied', () => {
+    expect(actionsFor(item({ id: 'p:c1', cid: 'c1', from: 'me', text: 'On my way' }))).toEqual({ react: false, reply: false, copy: true })
+  })
+
+  test('a message with no words has nothing to copy, and a call or a note offers nothing', () => {
+    expect(actionsFor(item({ id: 'm2', kind: 'voice', text: '' }))).toEqual({ react: true, reply: true, copy: false })
+    expect(actionsFor(item({ id: 'call:1', kind: 'call', text: '' }))).toBeUndefined()
+    expect(actionsFor(item({ id: 'm3', kind: 'note', text: 'Asha joined' }))).toBeUndefined()
+  })
+
+  test('the quick reactions are the six a messenger offers', () => {
+    expect(QUICK).toEqual(['👍', '❤️', '😂', '😮', '😢', '🙏'])
   })
 })
