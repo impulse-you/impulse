@@ -474,9 +474,13 @@ test('a booking that charges nothing now reads no total, but its yes still runs 
   assert.equal(await page.title(), 'BOOKED', 'no total is read for a booking that charges nothing now')
 })
 
-test('told to pay with their saved card where the shop has none, the task takes the card in their vault to the approval and asks nothing about it first', () => {
+test('told to pay with their saved card where the shop has none, the task takes their one vault card to the approval, and asks which when they have several', () => {
   // One yes per decision. Live, the task twice stopped to ask "can I pay with the Visa you've stored with me?" and
   // then asked again with the approval, which already names the card: two questions for one purchase.
   assert.match(MAIN_SYSTEM, /One yes per decision/)
-  for (const must of [/the card in their vault is the one they mean/, /request_purchase_approval names that card/, /never a question of its own about which card/]) assert.match(TASK_SYSTEM, must)
+  for (const must of [/their vault holds exactly one card, that card is the one they mean/, /request_purchase_approval names that card/, /never a question of its own about whether you may use it/]) assert.match(TASK_SYSTEM, must)
+  // With two cards the rule must not choose for them: the approval names one card only, so all they could do with
+  // the wrong one is say no. Which card is a decision of its own, asked once.
+  for (const must of [/With more than one card in their vault and none named, which card is theirs to choose/, /ask it once \(ask_person, each card by its name and last four digits\)/, /Never pick between their cards yourself/]) assert.match(TASK_SYSTEM, must)
+  assert.doesNotMatch(TASK_SYSTEM, /never a question of its own about which card/)
 })
