@@ -291,3 +291,27 @@ test('the server says the oldest build of the app it still serves', opts, async 
   assert.deepEqual(r.data.app, { android: { min: 7 } })
   assert.ok('build' in r.data)
 })
+
+// ---- Coming back from connecting an account ------------------------------------------------------------------
+
+test('after connecting an account in the browser, a page says so and sends the person back to the app', opts, async () => {
+  const { base } = await import('./helpers/acct-standins.ts')
+  const page = async (q: string) => {
+    const r = await fetch(`${base}/app/done${q}`)
+    return { status: r.status, html: await r.text() }
+  }
+  const ok = await page('?connected=google')
+  assert.equal(ok.status, 200)
+  assert.ok(ok.html.includes('is connected'))
+  assert.ok(/go back to (the )?Impulse/i.test(ok.html))
+  // The service is named from the list of services, never from the address as written.
+  const odd = await page('?connected=%3Cscript%3Ealert(1)%3C/script%3E')
+  assert.ok(!odd.html.includes('<script>alert'))
+  assert.ok(odd.html.includes('Your account is connected'))
+  const failed = await page('?error=access_denied')
+  assert.equal(failed.status, 200)
+  assert.ok(failed.html.includes('did not connect'))
+  assert.ok(!failed.html.includes('access_denied'), 'the provider’s own code is not shown')
+  // Opened with nothing to say.
+  assert.ok((await page('')).html.includes('go back to'))
+})

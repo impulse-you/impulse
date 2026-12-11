@@ -22,6 +22,7 @@ import { samePath } from '../connect/oauth.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { users } from '../db/repo.ts'
 import { config } from '../config.ts'
+import { catalog } from '../connect/catalog.ts'
 
 /** How long a link for the phone's browser can be opened. The app opens it the moment it is made. */
 const LINK_TTL_MS = 60_000
@@ -72,6 +73,23 @@ function ready(){turnstile.render('#check',{sitekey:${JSON.stringify(key)},appea
     : `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Impulse</title></head><body><script>${tell};tell({token:''})</script></body></html>`
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
   res.end(doc)
+})
+
+// ---- Coming back from connecting an account ------------------------------------------------------------------
+
+/**
+ * Where connecting an account ends when it was started from the app (the app asks to come back here). The
+ * connecting itself happened in the phone's browser, so this page only says how it went and that the tab can be
+ * closed. The app looks again at what is connected when the tab closes. The service is named from the catalog:
+ * nothing written in the address is put on the page.
+ */
+route('GET', '/app/done', async (_req, res, ctx) => {
+  const id = ctx.url.searchParams.get('connected')
+  const failed = ctx.url.searchParams.has('error')
+  const name = id ? catalog().find((c) => c.id === id)?.name : undefined
+  const back = 'You can close this page and go back to Impulse.'
+  if (failed) return html(res, 200, page('That did not connect.', 'Nothing was changed. Close this page and go back to Impulse to try again.'))
+  html(res, 200, page(id ? `${name ?? 'Your account'} is connected.` : 'All done.', back))
 })
 
 // ---- A page opened from the app, signed in ------------------------------------------------------------------
