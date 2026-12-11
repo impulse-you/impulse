@@ -7,10 +7,6 @@ appId: you.impulse.app
 - tapOn:
     text: "Allow"
     optional: true
-# Someone who has just signed up is offered Google once.
-- tapOn:
-    text: "Not now"
-    optional: true
 - extendedWaitUntil:
     visible: "Message"
     timeout: 30000
