@@ -25,7 +25,7 @@ import { DataExport } from '@/components/data-export'
 import { InstinctImportRow } from '@/components/instinct-import'
 import { clearCaches } from '@/lib/chat-cache'
 import { AddToHomeScreen } from '@/components/install'
-import { usageNote } from '@/lib/usage'
+import { usageNote, usageRule } from '@/lib/usage'
 import { setThemeChoice, useTheme, type ThemeChoice } from '@/lib/theme'
 import { shownMoney } from '@/lib/money'
 
@@ -125,7 +125,7 @@ export function Edit({ label, initial, onSave, onCancel, before, ...field }: { l
 export function GeneralPage() {
   const me = useMe()
   const change = useChange()
-  const usage = useQuery({ queryKey: ['usage'], queryFn: () => api<{ percent: number; over: boolean; slowSeconds?: number }>('/usage') })
+  const usage = useQuery({ queryKey: ['usage'], queryFn: () => api<{ percent: number; over: boolean; stopped?: boolean; slowPercent?: number; slowSeconds?: number }>('/usage') })
   const { choice, theme } = useTheme()
   const [editing, setEditing] = useState(false)
   if (!me.data) return null
@@ -188,7 +188,7 @@ export function GeneralPage() {
         {notificationsOffered() ? <NotificationsRow /> : <Empty>Notifications come with the Impulse app on your Home Screen.</Empty>}
       </Section>
 
-      <Section title="Usage" description="Your allowance resets at midnight where you are. After that, replies slow down but never stop.">
+      <Section title="Usage" description={usageRule(usage.data)}>
         <div className="space-y-2 p-4">
           <div className="flex justify-between text-sm"><span>Today</span><span className="text-ink-soft">{usage.data ? `${usage.data.percent}% used` : usage.isError ? 'Not available' : '…'}</span></div>
           <Progress value={usage.data?.percent ?? 0} label="Today's allowance used" />

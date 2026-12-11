@@ -178,13 +178,13 @@ test('a wake that failed 5 times does not block new wakes', opts, async () => {
   assert.equal(runnable.length, 1)
 })
 
-test('past the daily allowance replies slow down instead of stopping, and the person is told once (R14.6)', opts, async () => {
+test('past the fast replies of the day, replies slow down and the person is told once (R14.5)', opts, async () => {
   const { localMidnight } = await import('../src/agent/usage.ts')
   const { slowReplyMs } = await import('../src/agent/turn.ts')
   assert.equal(localMidnight(new Date('2026-11-26T20:00:00Z'), 'Asia/Kolkata').toISOString(), '2026-11-26T18:30:00.000Z')
   const u = await activeUser()
   await users.touch(u.id, 'user')
-  await q(`INSERT INTO spend (id, user_id, model, purpose, input_tokens, output_tokens, cache_read, cache_write, usd) VALUES (gen_random_uuid(), $1, 'm', 'x', 0, 0, 0, 0, 99)`, [u.id])
+  await q(`INSERT INTO spend (id, user_id, model, purpose, input_tokens, output_tokens, cache_read, cache_write, usd) VALUES (gen_random_uuid(), $1, 'm', 'x', 0, 0, 0, 0, 3)`, [u.id])
   const never = async () => {
     throw new Error('the model must not be called before the wait is over')
   }
@@ -205,6 +205,80 @@ test('past the daily allowance replies slow down instead of stopping, and the pe
   assert.equal(r.skipped, undefined)
   assert.equal(r.events, 2)
   assert.match(shown, /one[\s\S]*two/)
+})
+
+test('once the whole day\'s allowance is used, replies stop until their midnight: told once, nothing dropped, answered after it (R14.5)', opts, async () => {
+  const { usage } = await import('../src/agent/usage.ts')
+  const u = await activeUser()
+  await users.touch(u.id, 'user')
+  // From under the slowing point straight past the stop, as one long task can take it.
+  await q(`INSERT INTO spend (id, user_id, model, purpose, input_tokens, output_tokens, cache_read, cache_write, usd) VALUES (gen_random_uuid(), $1, 'm', 'x', 0, 0, 0, 0, 99)`, [u.id])
+  const never = async () => {
+    throw new Error('the model must not be called once replies have stopped')
+  }
+  const now = new Date()
+  const { resetsAt } = await usage(u, now)
+  await handleInbound(text('+919800000001', 'one'), deps)
+  assert.equal((await agentTurn(u.id, now, never)).skipped, 'stopped')
+  await handleInbound(text('+919800000001', 'two'), deps)
+  assert.equal((await agentTurn(u.id, now, never)).skipped, 'stopped')
+  // A wake that waited out the slow-down is stopped too, and so are the kinds the slow-down lets through.
+  assert.equal((await agentTurn(u.id, now, never, 1, { waited: true })).skipped, 'stopped')
+  await events.add(u.id, 'answer', { text: 'yes' })
+  await events.add(u.id, 'timer', { scheduleId: 's1', kind: 'reminder' })
+  assert.equal((await agentTurn(u.id, now, never)).skipped, 'stopped')
+  assert.deepEqual(wa.transcript('+919800000001').filter((t) => /allowance|slower/.test(t)), ["I've used up today's allowance, so I can't reply until midnight. Anything you send before then is kept, and I'll answer it then."], 'told once that replies have stopped, and never that they are slower')
+  assert.equal((await events.pending(u.id)).length, 4, 'nothing they sent was dropped')
+  const waiting = (await jobs.pending(u.id, 'agent_turn')).filter((j) => (j.payload as { reset?: boolean }).reset)
+  assert.equal(waiting.length, 1, 'one wake at the reset, however many messages arrive')
+  const [due] = await q<{ run_at: Date }>(`SELECT run_at FROM jobs WHERE id = $1`, [waiting[0]!.id])
+  assert.equal(new Date(due!.run_at).getTime(), resetsAt.getTime(), 'it runs at their midnight')
+  // After their midnight everything they sent is answered.
+  let shown = ''
+  const r = await agentTurn(u.id, new Date(resetsAt.getTime() + 1000), async (o) => ((shown = String(o.input)), { text: '', stopReason: 'end_turn', turns: 1, usd: 0 }))
+  assert.equal(r.skipped, undefined)
+  assert.equal(r.events, 4)
+  assert.match(shown, /one[\s\S]*two/)
+})
+
+test('the result of work they asked for, held because replies have stopped, tells them so; a check-in held says nothing', opts, async () => {
+  const u = await activeUser()
+  await users.touch(u.id, 'user')
+  await q(`INSERT INTO spend (id, user_id, model, purpose, input_tokens, output_tokens, cache_read, cache_write, usd) VALUES (gen_random_uuid(), $1, 'm', 'x', 0, 0, 0, 0, 99)`, [u.id])
+  const never = async () => {
+    throw new Error('the model must not be called once replies have stopped')
+  }
+  await events.add(u.id, 'initiative', { reason: 'weekend dinner?' })
+  assert.equal((await agentTurn(u.id, new Date(), never)).skipped, 'stopped')
+  assert.deepEqual(wa.transcript('+919800000001'), [], 'nothing is said for a check-in that was held')
+  await events.add(u.id, 'task_done', { taskId: 'none' })
+  assert.equal((await agentTurn(u.id, new Date(), never)).skipped, 'stopped')
+  assert.equal(wa.transcript('+919800000001').filter((t) => /can't reply until midnight/.test(t)).length, 1)
+})
+
+test('the reply that uses up the fast replies, and the one that uses up the day, are each followed by a line saying so', opts, async () => {
+  const u = await activeUser()
+  await users.touch(u.id, 'user')
+  const spent = (usd: number) => q(`INSERT INTO spend (id, user_id, model, purpose, input_tokens, output_tokens, cache_read, cache_write, usd) VALUES (gen_random_uuid(), $1, 'm', 'x', 0, 0, 0, 0, $2)`, [u.id, usd])
+  /** A reply that costs `usd`, as the ledger would record it. */
+  const costing = (usd: number) => async () => (await spent(usd), { text: '', stopReason: 'end_turn' as const, turns: 1, usd })
+  const told = () => wa.transcript('+919800000001').filter((t) => /fast replies|allowance/.test(t))
+  await spent(1.5)
+  await handleInbound(text('+919800000001', 'one'), deps)
+  assert.equal((await agentTurn(u.id, new Date(), costing(0.1))).skipped, undefined)
+  assert.deepEqual(told(), [], 'nothing to say while there are fast replies left')
+  await handleInbound(text('+919800000001', 'two'), deps)
+  assert.equal((await agentTurn(u.id, new Date(), costing(0.6))).skipped, undefined)
+  assert.deepEqual(told(), ["I've used up today's fast replies, so I'll be slower until midnight."], 'told before the next reply is slowed')
+  // The slowed wake says nothing more, and the reply it gives uses up the rest of the day.
+  await handleInbound(text('+919800000001', 'three'), deps)
+  assert.equal((await agentTurn(u.id, new Date(), costing(0))).skipped, 'slowed')
+  assert.equal(told().length, 1, 'not told again when the slowing begins')
+  assert.equal((await agentTurn(u.id, new Date(), costing(2), 1, { waited: true })).skipped, undefined)
+  assert.deepEqual(told().slice(1), ["I've used up today's allowance, so I can't reply until midnight. Anything you send before then is kept, and I'll answer it then."], 'told before the next message goes unanswered')
+  await handleInbound(text('+919800000001', 'four'), deps)
+  assert.equal((await agentTurn(u.id, new Date(), costing(0))).skipped, 'stopped')
+  assert.equal(told().length, 2, 'not told again when the stop begins')
 })
 
 test('another WhatsApp number joins the same account by sending its one-time code (R1.11)', opts, async () => {
@@ -268,10 +342,10 @@ test('a purchase cannot be approved by a stray reaction through record_answer', 
   assert.match(String(await rec.run({ question_id: qid, yes: true })), /Recorded/)
 })
 
-test('over the allowance, finished work and answers to approvals still reach the person at once', opts, async () => {
+test('past the fast replies, finished work and answers to approvals still reach the person at once', opts, async () => {
   const u = await activeUser()
   await users.touch(u.id, 'user')
-  await q(`INSERT INTO spend (id, user_id, model, purpose, input_tokens, output_tokens, cache_read, cache_write, usd) VALUES (gen_random_uuid(), $1, 'm', 'x', 0, 0, 0, 0, 99)`, [u.id])
+  await q(`INSERT INTO spend (id, user_id, model, purpose, input_tokens, output_tokens, cache_read, cache_write, usd) VALUES (gen_random_uuid(), $1, 'm', 'x', 0, 0, 0, 0, 3)`, [u.id])
   await handleInbound(text('+919800000001', 'one more thing'), deps)
   await agentTurn(u.id, new Date(), async () => {
     throw new Error('no model call before the wait is over')
@@ -280,7 +354,7 @@ test('over the allowance, finished work and answers to approvals still reach the
   await events.add(u.id, 'task_done', { taskId: 't', title: 'Order', result: 'Placed QM1' })
   let called = false
   await agentTurn(u.id, new Date(), async () => ((called = true), { text: '', stopReason: 'end_turn', turns: 1, usd: 0 }))
-  assert.equal(called, true, 'a finished task is reported even over the allowance, without waiting')
+  assert.equal(called, true, 'a finished task is reported even while replies are slowed, without waiting')
 })
 
 test('spend without asking: only prepaid balances, only within the person\'s limit, only in its currency (R6.13)', async () => {
