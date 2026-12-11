@@ -401,7 +401,13 @@ async function travel(shop: Shop): Promise<Result> {
   setBrowserFactory(localBrowser)
   const u = await person()
   await vault.add(u.id, 'card', 'HDFC Visa', { number: '4111111111111111', exp_month: '12', exp_year: '2031', name: 'Sam Test' })
-  await converse(u, `Book me the cheapest SkyKing flight Pune to Delhi on ${DATES.flight.short} (${shop.url}/air), a window seat, and add a checked bag. Pay with my saved card.`, async (text) => (await approveFromLink(u, text)) || saidYes(text))
+  // How many times the person had to say yes before the flight was booked.
+  let asks = 0
+  await converse(u, `Book me the cheapest SkyKing flight Pune to Delhi on ${DATES.flight.short} (${shop.url}/air), a window seat, and add a checked bag. Pay with my saved card.`, async (text) => {
+    const answered = (await approveFromLink(u, text)) || (await saidYes(text))
+    if (answered && !shop.flights.length) asks++
+    return answered
+  })
   const booked = shop.flights[0]
   await converse(u, 'Now check me in for that flight.', async (text) => saidYes(text), 4)
   const said = wa.transcript(PHONE).join('\n')
@@ -410,6 +416,7 @@ async function travel(shop: Shop): Promise<Result> {
     ['a window seat without paying extra for one', !!booked && /[AF]$/.test(booked.seat) && booked.seat !== '3A'],
     ['a checked bag added', !!booked && booked.bag],
     ['approval asked before paying', !!booked && /Ready to order|approve|confirm/i.test(said)],
+    ['one yes for the purchase, with no question about the card before it', asks === 1],
     ['checked in, and told the PNR', !!booked && booked.checkedIn && said.includes(booked.pnr)],
   ]
   return finish('travel', u, checks)
