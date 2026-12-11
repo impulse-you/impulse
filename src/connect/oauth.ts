@@ -323,9 +323,11 @@ route('GET', '/api/connect/:provider/callback', async (_req, res, ctx) => {
   if (!p) throw new AuthError('Unknown connector.', 404)
   const state = ctx.url.searchParams.get('state') ?? ''
   const l = await findLink(state)
-  // The provider's answer always goes to Settings, where connections are made.
+  // The provider's answer always goes to Settings, where connections are made. From the Android app a connection
+  // is made in the phone's browser, signed in there as a page the app opened (src/web/applink.ts): that browser is
+  // sent to the page that says so and sends them back to the app. The session decides it, never the address.
   const back = (q: string) => {
-    res.writeHead(302, { location: `/settings?${q}` })
+    res.writeHead(302, { location: `${ctx.page ? '/app/done' : '/settings'}?${q}` })
     res.end()
   }
   if (!l || l.purpose !== 'connect' || (l.meta as { provider?: string }).provider !== p.id || l.usedAt || l.expiresAt < new Date()) return back('error=expired')

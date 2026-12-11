@@ -122,3 +122,20 @@ test('a link saved with a back path, while the step still existed, answers to Se
     assert.equal(await callback({ state: token, code: 'c0de' }, cookie), '/settings?connected=google')
   }
 })
+
+test("a connection made in a browser the app signed in ends on the page that sends them back to the app", opts, async () => {
+  // The Android app connects an account in the phone's browser, signed in there by the app's own link as a page of
+  // an hour (src/web/applink.ts). Where the answer goes is decided by that session, never by a value in the address.
+  const { startPageSession } = await import('../src/web/auth.ts')
+  const { u } = await person()
+  const app = 'tok-the-app-itself-0123456789'
+  await q(`INSERT INTO sessions (id, user_id, expires_at, method) VALUES ($1, $2, now() + interval '30 days', 'code')`, [hashToken(app), u.id])
+  const page = await startPageSession(u, hashToken(app))
+  assert.ok(page, 'the app opened a page')
+  const cookie = `imp_s=${page}`
+  const state = (await start(cookie)).searchParams.get('state')!
+  assert.equal(await callback({ state, error: 'access_denied' }, cookie), '/app/done?error=access_denied', 'a refusal says so there too')
+  const again = (await start(cookie, `?back=${encodeURIComponent('//evil.example')}`)).searchParams.get('state')!
+  assert.equal(await callback({ state: again, code: 'c0de' }, cookie), '/app/done?connected=google', 'and no path asked for is followed')
+  assert.equal((await q(`SELECT 1 FROM connectors WHERE user_id = $1`, [u.id])).length, 1)
+})

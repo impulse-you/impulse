@@ -10,7 +10,7 @@ import { api } from './api'
 const DONE = '/app/done'
 
 export async function connectAccount(provider: string): Promise<void> {
-  await openInBrowser(`/api/connect/${encodeURIComponent(provider)}?back=${encodeURIComponent(DONE)}`)
+  await openInBrowser(`/api/connect/${encodeURIComponent(provider)}`)
 }
 
 /** Opens one of Impulse's own pages in the phone's browser, signed in by a link that works once. */
