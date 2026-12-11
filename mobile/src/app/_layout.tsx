@@ -45,6 +45,12 @@ function Screens({ fonts }: { fonts: boolean }) {
           <Stack.Screen name="settings" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="people" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="web" options={{ animation: 'slide_from_bottom' }} />
+          <Stack.Screen name="join/[code]" options={{ animation: 'fade' }} />
+          <Stack.Screen name="help" />
+          <Stack.Screen name="account" />
+          <Stack.Screen name="privacy" />
+          <Stack.Screen name="connectors" />
+          <Stack.Screen name="vault" />
         </Stack.Protected>
       </Stack>
     </>

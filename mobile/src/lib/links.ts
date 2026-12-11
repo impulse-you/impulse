@@ -22,3 +22,25 @@ export function routeFor(path: string): { screen: 'chat' } | { screen: 'group'; 
   if (p.startsWith('/m/')) return { screen: 'browser' }
   return { screen: 'web', to: path }
 }
+
+/**
+ * Where an Impulse link that Android handed to the app opens: a group's chat, the screen that joins a group, a
+ * connection request (which is a page of the web, opened signed in), or the chat for anything else. An invite's
+ * code is given back too, to be sent when the person signs up. Only links to Impulse's own app host are read:
+ * anything else opens the chat and nothing more.
+ */
+export function appPath(url: string): { to: string; invite?: string } {
+  const path = ownPath(url)
+  if (path === undefined) return { to: '/' }
+  const p = path.split('?')[0]!.replace(/\/$/, '')
+  // Each part is passed on as it was written, still encoded: it names one thing and cannot become a path.
+  const join = /^\/chat\/join\/([^/]+)$/.exec(p)
+  if (join) return { to: `/join/${join[1]}` }
+  const group = /^\/chat\/([^/]+)$/.exec(p)
+  if (group) return { to: `/group/${group[1]}` }
+  const connect = /^\/c\/([^/]+)$/.exec(p)
+  if (connect) return { to: `/web?to=${encodeURIComponent(`/c/${connect[1]}`)}` }
+  const invite = /^\/invite\/([A-Za-z0-9_-]{4,64})$/.exec(p)
+  if (invite) return { to: '/', invite: invite[1]! }
+  return { to: '/' }
+}

@@ -13,6 +13,7 @@ import { api, reason } from '@/lib/api'
 import { COUNTRIES } from '@/lib/countries'
 import { loadConfig } from '@/lib/device'
 import { useSession } from '@/lib/session'
+import { kept } from '@/lib/store'
 import { CountryPicker } from '@/ui/CountryPicker'
 import { useHumanCheck } from '@/ui/HumanCheck'
 import { Button, ErrorLine, Field, Screen, T } from '@/ui/kit'
@@ -73,7 +74,10 @@ export default function SignIn() {
     setBusy(true)
     setError(undefined)
     try {
-      const r = await api<{ token: string }>('/auth/verify', { phone: e164, code: value, country, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })
+      // An invite link opened on this phone before signing up is sent with the code, and then forgotten.
+      const invite = await kept.get<string>('invite')
+      const r = await api<{ token: string }>('/auth/verify', { phone: e164, code: value, country, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...(invite ? { invite } : {}) })
+      if (invite) void kept.remove('invite')
       // The guarded screens change by themselves once the session is known: the profile form, the waitlist, or the app.
       await session.signIn(r.token)
     } catch (e) {

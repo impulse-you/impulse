@@ -3,7 +3,8 @@
 import type { ChatItem } from '@shared/chat'
 import { birthDate } from '@/lib/birth'
 import { findCountries, flag } from '@/lib/country-find'
-import { ownPath, routeFor } from '@/lib/links'
+import { fileDate, linesOf } from '@/lib/lines'
+import { appPath, ownPath, routeFor } from '@/lib/links'
 import { stateOf } from '@/lib/notify-state'
 import { readEvents } from '@/lib/sse'
 import { tooOld } from '@/lib/version'
@@ -204,5 +205,47 @@ describe('what a long press on a message offers', () => {
 
   test('the quick reactions are the six a messenger offers', () => {
     expect(QUICK).toEqual(['👍', '❤️', '😂', '😮', '😢', '🙏'])
+  })
+})
+
+describe("Impulse's lines in Settings", () => {
+
+  test('each line Impulse answers on is a row that opens its own app, and one it has no number for is left out', () => {
+    const rows = linesOf({ whatsapp: '+1 (650) 555-0100', imessage: '+16505550101', telegram: '@impulse_bot', call: '+16505550102' }, 'asha@mail.impulse.you')
+    expect(rows).toEqual([
+      { key: 'whatsapp', label: 'WhatsApp', value: '+1 (650) 555-0100', url: 'https://wa.me/16505550100' },
+      { key: 'imessage', label: 'Messages', value: '+16505550101', url: 'sms:+16505550101' },
+      { key: 'telegram', label: 'Telegram', value: '@impulse_bot', url: 'https://t.me/impulse_bot' },
+      { key: 'call', label: 'Call', value: '+16505550102', url: 'tel:+16505550102' },
+      { key: 'email', label: 'Email', value: 'asha@mail.impulse.you', url: 'mailto:asha@mail.impulse.you' },
+    ])
+    expect(linesOf({ whatsapp: '+16505550100' }, null).map((r) => r.key)).toEqual(['whatsapp'])
+    expect(linesOf({}, null)).toEqual([])
+  })
+})
+
+describe("a file's date", () => {
+  test('is its day, month and year, as a list of files shows them', () => {
+    expect(fileDate('2026-12-10T08:30:00.000Z', 'en-GB')).toBe('10 Dec 2026')
+  })
+})
+
+describe('an Impulse link that opens the app', () => {
+
+  test('each kind of link goes to its screen, and anything else to the chat', () => {
+    expect(appPath('https://app.impulse.you/chat')).toEqual({ to: '/' })
+    expect(appPath('https://app.impulse.you/chat/7f3a')).toEqual({ to: '/group/7f3a' })
+    expect(appPath('https://app.impulse.you/chat/join/g_abc123')).toEqual({ to: '/join/g_abc123' })
+    expect(appPath('https://app.impulse.you/c/tok_9')).toEqual({ to: '/web?to=%2Fc%2Ftok_9' })
+    expect(appPath('https://app.impulse.you/invite/abcdef123456')).toEqual({ to: '/', invite: 'abcdef123456' })
+    expect(appPath('https://app.impulse.you/settings')).toEqual({ to: '/' })
+    expect(appPath('impulse://anything')).toEqual({ to: '/' })
+  })
+
+  test('a link dressed as ours but from another site opens nothing of ours', () => {
+    expect(appPath('https://evil.example/chat/join/g_abc')).toEqual({ to: '/' })
+    expect(appPath('https://app.impulse.you.evil.example/c/tok')).toEqual({ to: '/' })
+    // An id cannot carry a path out of its screen.
+    expect(appPath('https://app.impulse.you/chat/..%2F..%2Fweb')).toEqual({ to: '/group/..%2F..%2Fweb' })
   })
 })
