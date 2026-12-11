@@ -17,7 +17,9 @@ const hasDb = !!url && !url.includes('REPLACE_ME')
 export const base = hasDb ? decodeURIComponent(new URL(url!).pathname.slice(1)) : ''
 const template = `${base}__run${process.pid}`
 // Only names this setup makes: `impulse_test_card`, another database a developer keeps, never matches.
-const ofSomeRun = new RegExp(`^${base.replace(/[^a-z0-9]/gi, '\\$&')}__run(\\d+)(?:_\\d+)?$`)
+// A test may make databases of its own beside its copy, named after it with _scn_ and a word
+// (tests/scenario-db.test.ts): they are the run's too, so a run that was killed does not leave them for good.
+const ofSomeRun = new RegExp(`^${base.replace(/[^a-z0-9]/gi, '\\$&')}__run(\\d+)(?:_\\d+(?:_scn_[\\w-]+)?)?$`)
 
 function onDatabase(name: string): string {
   const u = new URL(url!)
@@ -55,8 +57,8 @@ export const DROPS_AT_ONCE = 16
 
 /** A run's databases split into its copies, and the migrated databases they were made from. */
 export function dropOrder(names: string[]): { copies: string[]; templates: string[] } {
-  const ours = names.filter((n) => ofSomeRun.test(n) || /__run\d+(_\d+)?$/.test(n))
-  return { copies: ours.filter((n) => /__run\d+_\d+$/.test(n)), templates: ours.filter((n) => /__run\d+$/.test(n)) }
+  const ours = names.filter((n) => ofSomeRun.test(n) || /__run\d+(_\d+(_scn_[\w-]+)?)?$/.test(n))
+  return { copies: ours.filter((n) => /__run\d+_\d+(_scn_[\w-]+)?$/.test(n)), templates: ours.filter((n) => /__run\d+$/.test(n)) }
 }
 
 /**

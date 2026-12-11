@@ -10,14 +10,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import pg from 'pg'
 import { applyMigrations } from '../src/db/migrations.ts'
-import { readyDatabase } from './scenarios/ready.ts'
+import { readyDatabase, scenarioUrl } from './scenarios/ready.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
 const admin = process.env.TEST_DATABASE_URL ?? ''
 const folder = new URL('../drizzle', import.meta.url).pathname
 const all = (JSON.parse(readFileSync(join(folder, 'meta', '_journal.json'), 'utf8')) as { entries: unknown[] }).entries.length
-// Named after this process's own copy, so two runs side by side never share one.
-const name = (suffix: string) => `${decodeURIComponent(new URL(admin).pathname.slice(1))}_${suffix}`
+// Named after this process's own copy, so two runs side by side never share one, and ending in _scn_ and a word,
+// which is how the run's sweep knows them (tests/helpers/global-setup.ts): a run that is killed cannot drop them
+// itself, and the next run does.
+const name = (word: string) => `${decodeURIComponent(new URL(admin).pathname.slice(1))}_scn_${word}`
 const on = (database: string) => {
   const u = new URL(admin)
   u.pathname = `/${encodeURIComponent(database)}`
@@ -54,7 +56,7 @@ function firstMigrations(n: number): string {
 }
 
 test('a scenario database that is not there is made, with every migration applied', opts, async () => {
-  const database = name('scn_new')
+  const database = name('new')
   made.push(database)
   assert.equal(await readyDatabase(on(database), admin, { log: () => {} }), all)
   assert.equal(await applied(database), all)
@@ -64,7 +66,7 @@ test('a scenario database that is not there is made, with every migration applie
 })
 
 test('a scenario database left at an earlier schema gets the migrations it lacks, and keeps its rows', opts, async () => {
-  const database = name('scn_old')
+  const database = name('old')
   made.push(database)
   const before = all - 3
   await withClient(admin, (c) => c.query(`CREATE DATABASE "${database}" TEMPLATE template0`))
@@ -81,7 +83,7 @@ test('a scenario database left at an earlier schema gets the migrations it lacks
 
 test('the migrations are applied in full even when the run is marked as a preview', opts, async () => {
   // A preview shares the live database and may only add (NOT_ADDITIVE). The scenarios' database is their own.
-  const database = name('scn_preview')
+  const database = name('preview')
   made.push(database)
   const was = { inline: process.env.IMPULSE_RUN_INLINE, worker: process.env.IMPULSE_WORKER }
   process.env.IMPULSE_RUN_INLINE = '1'
@@ -97,13 +99,85 @@ test('the migrations are applied in full even when the run is marked as a previe
 })
 
 test('two runs starting at the same moment make one database and apply each migration once', opts, async () => {
-  const database = name('scn_two')
+  const database = name('two')
   made.push(database)
   const counts = await Promise.all([readyDatabase(on(database), admin, { log: () => {} }), readyDatabase(on(database), admin, { log: () => {} })])
   assert.deepEqual(counts.sort((x, y) => x - y), [0, all])
   assert.equal(await applied(database), all)
 })
 
-test('a name that could not be a database name is refused before anything is made', opts, async () => {
-  await assert.rejects(readyDatabase(on('scn"; DROP DATABASE x; --'), admin, { log: () => {} }), /not a database name/)
+test('any name Postgres allows is taken whole, and one too long for it is refused before anything is made', opts, async () => {
+  // A worktree's database is often named after its branch, hyphens and capitals included.
+  const database = name('Fix-It')
+  made.push(database)
+  assert.equal(await readyDatabase(on(database), admin, { log: () => {} }), all)
+  assert.equal(await applied(database), all)
+  // Postgres would cut this to 63 bytes without a word, and two such names could be one database.
+  const long = `${'x'.repeat(60)}_scn_long`
+  await assert.rejects(readyDatabase(on(long), admin, { log: () => {} }), /1 to 63 bytes/)
+  assert.equal(await withClient(admin, async (c) => (await c.query(`SELECT 1 FROM pg_database WHERE datname LIKE $1`, [`${'x'.repeat(60)}%`])).rowCount), 0)
+})
+
+/** The migrations folder with one more migration at its end: what another branch would have applied. */
+function withOneMore(sql: string): string {
+  const dir = firstMigrations(all)
+  const journal = JSON.parse(readFileSync(join(dir, 'meta', '_journal.json'), 'utf8')) as { entries: Array<{ idx: number; version: string; when: number; tag: string; breakpoints: boolean }> }
+  const last = journal.entries.at(-1)!
+  journal.entries.push({ ...last, idx: last.idx + 1, when: last.when + 1000, tag: '9999_of_a_branch' })
+  writeFileSync(join(dir, '9999_of_a_branch.sql'), sql)
+  writeFileSync(join(dir, 'meta', '_journal.json'), JSON.stringify(journal))
+  return dir
+}
+
+test('a database another branch has migrated is made again, since a migration is never taken back', opts, async () => {
+  const database = name('branch')
+  made.push(database)
+  // The branch dropped a table this checkout still reads, and left a row behind.
+  const branch = withOneMore('DROP TABLE "users" CASCADE;')
+  assert.equal(await readyDatabase(on(database), admin, { log: () => {}, folder: branch }), all + 1)
+  assert.equal(await withClient(on(database), async (c) => (await c.query(`SELECT to_regclass('public.users') AS t`)).rows[0].t), null)
+  const said: string[] = []
+  assert.equal(await readyDatabase(on(database), admin, { log: (line) => void said.push(line) }), all)
+  assert.equal(await applied(database), all)
+  assert.equal(await withClient(on(database), async (c) => (await c.query(`SELECT to_regclass('public.users') AS t`)).rows[0].t), 'users')
+  assert.match(said.join('\n'), /holds migrations this checkout does not have/)
+  // The same migration made again with other contents, under the same name, is another branch's too.
+  const other = withOneMore('CREATE TABLE "of_a_branch" ("n" integer);')
+  assert.equal(await readyDatabase(on(database), admin, { log: () => {}, folder: other }), 1)
+  const again = withOneMore('CREATE TABLE "of_a_branch" ("n" integer, "m" integer);')
+  assert.equal(await readyDatabase(on(database), admin, { log: () => {}, folder: again }), all + 1)
+  assert.equal(await withClient(on(database), async (c) => (await c.query(`SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'of_a_branch'`)).rows[0].n), 2)
+})
+
+test('a role that may not create databases can use one that was made for it', opts, async (t) => {
+  const can = await withClient(admin, async (c) => (await c.query<{ ok: boolean }>(`SELECT rolsuper OR rolcreaterole AS ok FROM pg_roles WHERE rolname = current_user`)).rows[0]!.ok)
+  if (!can) return void t.skip('the test role may not create roles')
+  const database = name('given')
+  const role = `scn_given_${process.pid}`
+  made.push(database)
+  await withClient(admin, async (c) => {
+    await c.query(`DROP ROLE IF EXISTS "${role}"`)
+    await c.query(`CREATE ROLE "${role}" LOGIN NOCREATEDB PASSWORD 'scenario'`)
+    await c.query(`CREATE DATABASE "${database}" OWNER "${role}" TEMPLATE template0`)
+  })
+  const as = (url: string) => {
+    const u = new URL(url)
+    u.username = role
+    u.password = 'scenario'
+    return u.toString()
+  }
+  try {
+    assert.equal(await readyDatabase(as(on(database)), as(admin), { log: () => {} }), all)
+    assert.equal(await applied(database), all)
+  } finally {
+    await withClient(admin, async (c) => {
+      await c.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`)
+      await c.query(`DROP ROLE IF EXISTS "${role}"`)
+    })
+  }
+})
+
+test('the scenarios\' database is named after the checkout\'s own test database, on the same server', () => {
+  assert.equal(scenarioUrl('postgres://u:p@localhost:5432/impulse_test_android?sslmode=disable'), 'postgres://u:p@localhost:5432/impulse_test_android_scenarios?sslmode=disable')
+  assert.equal(scenarioUrl(''), '')
 })
