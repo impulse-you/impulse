@@ -14,8 +14,7 @@ const { createHash } = await import('node:crypto')
 const { default: pg } = await import('pg')
 const { closeDb, q } = await import('../src/db/pool.ts')
 const { databaseUrls } = await import('../src/config.ts')
-const { MIGRATE_LOCK } = await import('../src/db/locks.ts')
-const { applyMigrations } = await import('../src/db/migrations.ts')
+const { migrateUnderLock } = await import('../src/db/migrations.ts')
 
 const folder = new URL('../drizzle', import.meta.url).pathname
 if (process.argv.includes('--baseline')) {
@@ -29,17 +28,16 @@ if (process.argv.includes('--baseline')) {
   console.log(`baseline ${first.tag} recorded`)
 }
 // Several copies of the app can start at the same moment (a deploy with more than one copy), and each runs
-// this first. A lock lets one apply what is pending while the others wait and then find nothing to do.
+// this first. A lock lets one apply what is pending while the others wait and then find nothing to do
+// (migrateUnderLock in db/migrations.ts).
 // On a connection of its own, without the pool's limits: waiting for that lock, or building a large index, takes
 // longer than an ordinary query may. Each migration's own lock waits are limited instead (db/migrations.ts). On the
 // database's own address: the lock, and the settings, belong to the session, which a pooler would share.
 const lock = new pg.Client({ connectionString: databaseUrls().direct, options: '-c timezone=UTC -c statement_timeout=0 -c lock_timeout=0' })
 await lock.connect()
 try {
-  await lock.query('SELECT pg_advisory_lock($1)', [MIGRATE_LOCK])
-  await applyMigrations(lock, folder)
+  await migrateUnderLock(lock, folder)
 } finally {
-  await lock.query('SELECT pg_advisory_unlock($1)', [MIGRATE_LOCK]).catch(() => {})
   await lock.end()
 }
 console.log('migrations applied')

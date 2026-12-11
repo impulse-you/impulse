@@ -30,17 +30,35 @@ export async function meData(u: User) {
 export const WORKSPACE = /^\/(chat(\/[^/]+|\/join\/[^/]+)?|chats|settings(\/[a-z]+(-[a-z]+)*)?|vault|connections|admin)\/?$/
 /** Settings and its own pages, which all carry what Settings shows: its rows say what each page holds. */
 export const SETTINGS = /^\/settings(\/[a-z]+(-[a-z]+)*)?\/?$/
-/** The step after the profile: the offer to connect Google (web/src/routes/connect-google.tsx). */
-export const STEP = /^\/connect-google\/?$/
+/**
+ * The step that offered Google after the profile, removed on 2026-12-12 (Google is connected from Settings). Its
+ * address is still answered, as a page loaded before then sends a just-saved profile to it, and a connection started
+ * from it comes back to it.
+ */
+const RETIRED_STEP = /^\/connect-google\/?$/
 /** Every address the app itself answers (the rest are not found). */
 /** Who may open a page Impulse made: its owner's own choice, so it needs them signed in. */
 export const PAGE_SHARE = /^\/p\/[^/]+\/share\/?$/
-const PAGES = [/^\/$/, /^\/(signin|start|profile|shortcut|get-started)\/?$/, STEP, /^\/connect\/whatsapp\/?$/, /^\/link-icloud\/?$/, /^\/(s|c)\/[^/]+\/?$/, /^\/invite\/[^/]+\/?$/, PAGE_SHARE, WORKSPACE]
+const PAGES = [/^\/$/, /^\/(signin|start|profile|shortcut|get-started)\/?$/, RETIRED_STEP, /^\/connect\/whatsapp\/?$/, /^\/link-icloud\/?$/, /^\/(s|c)\/[^/]+\/?$/, /^\/invite\/[^/]+\/?$/, PAGE_SHARE, WORKSPACE]
 export const isPage = (pathname: string) => PAGES.some((p) => p.test(pathname))
 
 const complete = (u: User) => !!u.name && !!u.email
-/** A same-site path asked for in ?next=, else Settings. The sign-in page applies the same rule. */
-export const safeNext = (next: string | null | undefined) => (next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/')
+const SITE = 'http://impulse.invalid'
+/**
+ * A same-site path asked for in ?next=, as a browser reads it, else the start of the app. It must start with one "/"
+ * (never "//" or "/\\", which a browser reads as another site), and it must still be this site once a browser has
+ * read it: a browser drops tabs and line breaks from an address, so "/\t/evil.example" would become
+ * "//evil.example". The pages apply the same rule (web/src/lib/same-site.ts).
+ */
+export function safeNext(next: string | null | undefined): string {
+  if (!next || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return '/'
+  try {
+    const u = new URL(next, SITE)
+    return u.origin === SITE ? u.pathname + u.search + u.hash : '/'
+  } catch {
+    return '/'
+  }
+}
 
 /** After sign-in: a chat address becomes the start of the app (web/src/lib/install.ts afterSignIn). */
 const landing = (next: string | null | undefined) => { const n = safeNext(next); return /^\/chats?(\/(?!join\/)|$|\?)/.test(n) ? '/' : n }
@@ -53,7 +71,10 @@ const landing = (next: string | null | undefined) => { const n = safeNext(next);
 export function pageRedirect(url: URL, user: User | undefined): string | undefined {
   const path = url.pathname
   // The profile step keeps where they were going (a connect or invite link), so they get there afterwards.
-  const profile = (next: string | null | undefined) => (next && next !== '/settings' && next !== '/' && safeNext(next) === next ? `/profile?next=${encodeURIComponent(next)}` : '/profile')
+  const profile = (next: string | null | undefined) => {
+    const to = safeNext(next)
+    return to !== '/settings' && to !== '/' ? `/profile?next=${encodeURIComponent(to)}` : '/profile'
+  }
   // The start of the app is served, not redirected: the page knows whether it was opened from its own icon
   // (then Chat) or in a browser (then Settings), which the server cannot tell. Whatever start address a phone
   // remembers for an app installed earlier, it lands here.
@@ -65,11 +86,18 @@ export function pageRedirect(url: URL, user: User | undefined): string | undefin
   if (/^\/settings\/reminders\/?$/.test(path)) return '/settings'
   // The old "Let's get started" step: new people now land on Settings, which has the same choice and more.
   if (/^\/get-started\/?$/.test(path)) return user ? '/settings' : '/signin'
+  // The old step after the profile goes where it went on to: the link they were following, else Say hi in Settings,
+  // never the in-app chat (web/src/lib/first-run.ts afterProfile applies the same rule).
+  if (RETIRED_STEP.test(path)) {
+    const to = landing(url.searchParams.get('next'))
+    const on = /^\/(\?|#|$)/.test(to) ? '/settings' : to
+    return user ? (complete(user) ? on : profile(on)) : `/signin?next=${encodeURIComponent(on)}`
+  }
   // A chat address goes to the start instead, which knows whether it is the installed app (then Chat) or a browser
   // (then Settings); a group's invite link is kept.
   if (path === '/signin' || path === '/start') return user ? (complete(user) ? landing(url.searchParams.get('next')) : profile(url.searchParams.get('next'))) : undefined
   if (PAGE_SHARE.test(path)) return user ? undefined : `/signin?next=${encodeURIComponent(path)}`
-  if (WORKSPACE.test(path) || STEP.test(path)) return user ? (complete(user) ? undefined : profile(path + url.search)) : `/signin?next=${encodeURIComponent(path + url.search)}`
+  if (WORKSPACE.test(path)) return user ? (complete(user) ? undefined : profile(path + url.search)) : `/signin?next=${encodeURIComponent(path + url.search)}`
   return undefined
 }
 
@@ -81,8 +109,6 @@ export async function bootFor(u: User, token: string | undefined, pathname: stri
   // The start of the app is Settings in a browser, so it carries what Settings shows.
   const workspace = WORKSPACE.test(pathname) || pathname === '/'
   const settings = SETTINGS.test(pathname) || pathname === '/'
-  // The step decides at once whether Google is connected already, so it never shows to someone it would skip.
-  const step = STEP.test(pathname)
   // The app on a phone opens on Chat with the list drawn first, and an iPhone's swipe back shows a picture of the list
   // as it was then. Drawn from last time's copy while the server's answer was still on the way, that picture was out
   // of date, and the list changed under the person's finger as the swipe ended (the owner, 2026-12-05).
@@ -92,7 +118,7 @@ export async function bootFor(u: User, token: string | undefined, pathname: stri
     workspace ? inviteFor(u.id) : undefined,
     settings ? passkeyState(u.id, token) : undefined,
     settings ? usage(u) : undefined,
-    settings || step ? connectorList(u.id) : undefined,
+    settings ? connectorList(u.id) : undefined,
     chatty ? chatList(u).catch(() => undefined) : undefined,
   ])
   return { me, ...(chats ? { chats } : {}), ...(invites ? { invites } : {}), ...(passkeys ? { passkeys } : {}), ...(used ? { usage: used } : {}), ...(connectors ? { connectors } : {}) }

@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { taskTools } from '../src/agent/task.ts'
+import { MAIN_SYSTEM, TASK_SYSTEM } from '../src/agent/prompts.ts'
 import { ON_ITS_OWN } from '../src/agent/policy.ts'
 import type { BrowserSession } from '../src/agent/browser.ts'
 import { identities, questions, tasks, users, type Task, type User } from '../src/db/repo.ts'
@@ -471,4 +472,11 @@ test('a booking that charges nothing now reads no total, but its yes still runs 
   await questions.answer(again, true)
   await tools.place_order!.run({ approval_id: again, target: '#book' })
   assert.equal(await page.title(), 'BOOKED', 'no total is read for a booking that charges nothing now')
+})
+
+test('told to pay with their saved card where the shop has none, the task takes the card in their vault to the approval and asks nothing about it first', () => {
+  // One yes per decision. Live, the task twice stopped to ask "can I pay with the Visa you've stored with me?" and
+  // then asked again with the approval, which already names the card: two questions for one purchase.
+  assert.match(MAIN_SYSTEM, /One yes per decision/)
+  for (const must of [/the card in their vault is the one they mean/, /request_purchase_approval names that card/, /never a question of its own about which card/]) assert.match(TASK_SYSTEM, must)
 })

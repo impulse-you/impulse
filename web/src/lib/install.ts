@@ -7,6 +7,7 @@
 // fires once, soon after the page loads; it is kept here so a button can use it later. iPhone and iPad have no
 // such dialog: the person adds it themselves from the Share menu, so they are shown how.
 import { useSyncExternalStore } from 'react'
+import { samePath } from './same-site.ts'
 
 interface InstallPrompt extends Event {
   prompt(): Promise<void>
@@ -37,9 +38,10 @@ export function watchInstall() {
  * (owner, 2026-12-03). A group's invite link is kept, since joining works in any browser.
  */
 export function afterSignIn(next: string | undefined, app = runningAsApp()): string {
-  if (!next || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return '/'
-  if (!app && /^\/chats?(\/(?!join\/)|$|\?)/.test(next)) return '/'
-  return next
+  const to = samePath(next)
+  if (!to) return '/'
+  if (!app && /^\/chats?(\/(?!join\/)|$|\?)/.test(to)) return '/'
+  return to
 }
 /** Already opened from the home screen. */
 export const runningAsApp = () => window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true

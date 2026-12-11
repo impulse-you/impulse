@@ -86,7 +86,7 @@ async function runHeld(job: Job, started: Date, last: (tries: number, err: unkno
   const typing = () => (job.kind === 'agent_turn' ? changed.typing({ userId: job.userId }) : job.kind === 'group_turn' ? changed.typing({ groupId: String((job.payload as { groupId?: unknown } | null)?.groupId ?? '') }) : undefined)
   typing()
   try {
-    if (job.kind === 'agent_turn' && job.userId) await agentTurn(job.userId, new Date(), undefined, job.attempts, { waited: !!(job.payload as { slow?: boolean } | null)?.slow })
+    if (job.kind === 'agent_turn' && job.userId) await agentTurn(job.userId, new Date(), undefined, job.attempts, { waited: !!(job.payload as { slow?: boolean } | null)?.slow, reset: !!(job.payload as { reset?: boolean } | null)?.reset })
     else if (job.kind === 'task_run') await runTask(job, beat)
     else if (job.kind === 'bank_code_late') await bankCodeLate(job)
     else if (job.kind === 'schedules') await fireDue((job.payload as { ids?: string[] }).ids ?? [])

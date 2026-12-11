@@ -12,7 +12,7 @@ import { hasDb, wipe } from './helpers/testdb.ts'
 import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
-import { identities, messages, users, type User } from '../src/db/repo.ts'
+import { events, identities, messages, users, type User } from '../src/db/repo.ts'
 import { FakeChannel } from '../src/gateway/fake.ts'
 import { setChannels } from '../src/gateway/channels.ts'
 import { heldBack, sendToUser } from '../src/agent/outbox.ts'
@@ -116,4 +116,12 @@ test('one ceiling far above an ordinary day stops a fault from flooding someone,
   assert.equal(await heldBack(u, NOON), undefined)
   await checkedIn(u, new Date(NOON.getTime() - 60_000), 1)
   assert.equal(await heldBack(u, NOON), 'daily_cap')
+})
+
+test('a check-in is still decided for someone whose own messages wait for midnight', opts, async () => {
+  const u = await person()
+  await q(`INSERT INTO spend (id, user_id, model, purpose, input_tokens, output_tokens, cache_read, cache_write, usd, created_at) VALUES (gen_random_uuid(), $1, 'm', 'x', 0, 0, 0, 0, 99, $2)`, [u.id, new Date(NOON.getTime() - 3600_000)])
+  assert.equal((await (await import('../src/agent/usage.ts')).usage(u, NOON)).stopped, true)
+  assert.equal(await considerInitiative(u.id, NOON, async () => ({ worth: true, kind: 'time_sensitive', reason: 'x' })), true)
+  assert.deepEqual((await events.pending(u.id)).map((e) => e.kind), ['initiative'])
 })

@@ -18,11 +18,27 @@ import { APP_PAGE_TTL_S, AuthError, signInFrom, startPageSession } from './auth.
 import { hashToken } from './tokens.ts'
 import { createLink, findLink, useLink, type LinkRow } from '../agent/links.ts'
 import { appLink } from '../agent/outbox.ts'
-import { samePath } from '../connect/oauth.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { users } from '../db/repo.ts'
 import { config } from '../config.ts'
 import { catalog } from '../connect/catalog.ts'
+
+/**
+ * A path on this site to open signed in, or nothing. The app names the page it wants, so what it names is held to
+ * this site: it must start with one "/" (never "//" or "/\\", which a browser reads as another site), and it must
+ * still be this site once a browser has read it. A browser drops tabs and line breaks from an address, so
+ * "/\t/evil.example" would become "//evil.example".
+ */
+export function samePath(v: unknown): string | undefined {
+  if (typeof v !== 'string' || v.length > 1024 || !v.startsWith('/') || v.startsWith('//') || v.startsWith('/\\')) return undefined
+  const site = 'http://impulse.invalid'
+  try {
+    const u = new URL(v, site)
+    return u.origin === site ? u.pathname + u.search : undefined
+  } catch {
+    return undefined
+  }
+}
 
 /** How long a link for the phone's browser can be opened. The app opens it the moment it is made. */
 const LINK_TTL_MS = 60_000

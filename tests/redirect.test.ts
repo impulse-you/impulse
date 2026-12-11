@@ -44,27 +44,52 @@ test('a browser lands on Settings after sign-in, only the installed app on Chat'
   assert.equal(afterSignIn('//evil.example', false), '/')
 })
 
-test('the step after the profile: answered, only for someone signed in with a profile, carrying where they were going', async () => {
-  const { isPage } = await import('../src/web/boot.ts')
-  assert.equal(isPage('/connect-google'), true)
-  assert.equal(go('/connect-google?next=%2Fvault'), '/signin?next=%2Fconnect-google%3Fnext%3D%252Fvault', 'signed out: sign in first')
-  assert.equal(go('/connect-google?next=%2Fvault', fresh), '/profile?next=%2Fconnect-google%3Fnext%3D%252Fvault', 'no profile yet: the profile first')
-  assert.equal(go('/connect-google', done), undefined)
-  const { afterProfile, afterStep, stepNext } = await import('../web/src/lib/first-run.ts')
-  assert.equal(afterProfile(undefined), '/connect-google', 'a new profile goes on to the step')
-  assert.equal(afterProfile('/c/abc?send=1'), '/connect-google?next=%2Fc%2Fabc%3Fsend%3D1', 'and keeps where they were going')
-  assert.equal(afterProfile('/connect-google?next=%2Fvault'), '/connect-google?next=%2Fvault', 'a step address is used as it is')
-  assert.equal(afterProfile('/api/connect/google?t=abc'), '/api/connect/google?t=abc', 'a connect link from chat goes straight on: Google is not offered twice')
-  assert.equal(afterProfile('//evil.example'), '/connect-google', 'only same-site paths are kept')
-  assert.equal(stepNext('/vault'), '/vault')
-  assert.equal(stepNext('/connect-google?next=%2Fvault'), undefined, 'never back to the step itself')
-  assert.equal(stepNext('https://evil.example'), undefined)
+test('a saved profile goes on to Say hi in Settings, never into the in-app chat, unless they were following a link', async () => {
+  const { afterProfile } = await import('../web/src/lib/first-run.ts')
+  for (const start of [undefined, '/', '/?x=1', '/settings', '/chat', '/chats', '/chat/g1', '/chats?x=1', '//evil.example', '/\\evil.example', 'https://evil.example', 42])
+    assert.equal(afterProfile(start), '/settings', `Say hi in Settings from ${start}`)
+  for (const link of ['/chat/join/abc', '/invite/xyz', '/c/abc?send=1', '/s/tok', '/p/p1/share', '/connect/whatsapp', '/vault', '/api/connect/google?t=abc'])
+    assert.equal(afterProfile(link), link, `the link they were following: ${link}`)
 })
 
-test('after the step a new person goes on to Say hi in Settings, never into the in-app chat, unless they were following a link', async () => {
-  const { afterStep } = await import('../web/src/lib/first-run.ts')
-  for (const start of [undefined, '/', '/?x=1', '/settings', '/chat', '/chats', '/chat/g1', '/chats?x=1', '/connect-google', '//evil.example', 'https://evil.example'])
-    assert.equal(afterStep(start), '/settings', `Say hi in Settings from ${start}`)
-  for (const link of ['/chat/join/abc', '/invite/xyz', '/c/abc?send=1', '/s/tok', '/p/p1/share', '/connect/whatsapp', '/vault'])
-    assert.equal(afterStep(link), link, `the link they were following: ${link}`)
+test('the old step that offered Google after the profile is gone: its address leads where the step went on to', async () => {
+  const boot = await import('../src/web/boot.ts')
+  assert.equal(boot.isPage('/connect-google'), true, 'still answered (and redirected), not a 404')
+  assert.equal('STEP' in boot, false, 'no page is served there any more')
+  // A page loaded before the step was removed still sends a just-saved profile here.
+  assert.equal(go('/connect-google', done), '/settings')
+  assert.equal(go('/connect-google/', done), '/settings')
+  assert.equal(go('/connect-google?next=%2Fc%2Fabc%3Fsend%3D1', done), '/c/abc?send=1', 'the link they were following')
+  assert.equal(go('/connect-google?next=%2Fchat%2Fjoin%2Fabc', done), '/chat/join/abc')
+  for (const chat of ['%2F', '%2F%3Fx%3D1', '%2Fchat', '%2Fchats', '%2Fchat%2Fg1']) assert.equal(go(`/connect-google?next=${chat}`, done), '/settings', `never into the in-app chat: ${chat}`)
+  // A connection started from the step comes back to it with Google's answer.
+  assert.equal(go('/connect-google?connected=google', done), '/settings')
+  assert.equal(go('/connect-google?next=%2Fvault&error=access_denied', done), '/vault')
+  assert.equal(go('/connect-google?next=https%3A%2F%2Fevil.example', done), '/settings', 'only same-site paths are kept')
+  assert.equal(go('/connect-google?next=%2F%2Fevil.example', done), '/settings')
+  assert.equal(go('/connect-google?next=%2Fconnect-google%3Fnext%3D%252Fvault', done), '/connect-google?next=%2Fvault', 'a step inside a step unwinds one at a time')
+  assert.equal(go('/connect-google?next=%2Fvault'), '/signin?next=%2Fvault', 'signed out: sign in first')
+  assert.equal(go('/connect-google'), '/signin?next=%2Fsettings')
+  assert.equal(go('/connect-google?next=%2Fvault', fresh), '/profile?next=%2Fvault', 'no profile yet: the profile first')
+  assert.equal(go('/connect-google', fresh), '/profile')
+})
+
+test('a next path must still be this site once a browser has read it', async () => {
+  // A browser drops tabs and line breaks from an address, so "/\t/evil.example" is read as "//evil.example".
+  const { afterSignIn } = await import('../web/src/lib/install.ts')
+  const { afterProfile } = await import('../web/src/lib/first-run.ts')
+  for (const bad of ['//evil.example', '/\\evil', '/\\/evil', 'https://evil.example', '/\t/evil.example', '/\n/evil.example', '/\r\n/evil.example', '/\t\\evil.example', 'javascript:alert(1)', 'evil.example']) {
+    const next = encodeURIComponent(bad)
+    assert.equal(go(`/signin?next=${next}`, done), '/', `after sign-in: ${JSON.stringify(bad)}`)
+    assert.equal(go(`/signin?next=${next}`, fresh), '/profile', `on to the profile: ${JSON.stringify(bad)}`)
+    assert.equal(go(`/connect-google?next=${next}`, done), '/settings', `from the old step: ${JSON.stringify(bad)}`)
+    assert.equal(afterSignIn(bad, false), '/', `the sign-in page: ${JSON.stringify(bad)}`)
+    assert.equal(afterSignIn(bad, true), '/', `the installed app: ${JSON.stringify(bad)}`)
+    assert.equal(afterProfile(bad), '/settings', `the profile: ${JSON.stringify(bad)}`)
+  }
+  // A path of this site is sent as a browser would read it, so nothing in it can break the answer's header.
+  assert.equal(go('/signin?next=%2Fva%09ult%3Fa%3D1', done), '/vault?a=1')
+  assert.equal(go('/signin?next=%2Fsettings%23connectors', done), '/settings#connectors')
+  assert.equal(afterSignIn('/va\tult?a=1', false), '/vault?a=1')
+  assert.equal(afterProfile('/va\nult?a=1#top'), '/vault?a=1#top')
 })

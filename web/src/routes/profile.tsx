@@ -40,8 +40,8 @@ export function Profile() {
           try {
             await api('/me/profile', f)
             await qc.invalidateQueries({ queryKey: ['me'] })
-            // On to the offer to connect Google, which then goes on to where they started (a connect or invite
-            // link), else Settings, where they say hi to Impulse. Same-site paths only.
+            // On to where they started (a connect or invite link), else Settings, where they say hi to Impulse.
+            // Same-site paths only.
             window.location.href = afterProfile(search.next)
           } catch (err) {
             setError(reason(err))

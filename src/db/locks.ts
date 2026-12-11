@@ -4,7 +4,7 @@
 // A one-number lock and a two-number lock never meet, whatever the numbers: Postgres keeps them apart. The
 // two-number locks here use the first number for what they are and the second for which one (a hashed name).
 
-/** One number: the copy applying migrations at start (scripts/migrate.ts). */
+/** One number: the copy applying migrations at start (migrateUnderLock in migrations.ts). */
 export const MIGRATE_LOCK = 7274001
 /** One number: the copy that leads, held on a connection kept for it (leader.ts). */
 export const LEADER_LOCK = 7274002

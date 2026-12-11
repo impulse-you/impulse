@@ -322,7 +322,7 @@ test('the app puts a photo and a file up as raw bytes with its bearer token, and
   const { u, token } = await person({ name: 'Asha Rao' })
   // As the phone's own upload sends it: the bytes as the body, their length said up front, the type and the name
   // in headers, and the session as a bearer token. No cookie.
-  const put = async (bytes: Uint8Array, type: string, name: string) => {
+  const put = async (bytes: Uint8Array<ArrayBuffer>, type: string, name: string) => {
     const r = await fetch(base + '/api/chat/upload', { method: 'POST', headers: { ...APP, ...bearer(token), 'content-type': type, 'x-file-name': encodeURIComponent(name) }, body: bytes })
     return { status: r.status, data: (await r.json().catch(() => ({}))) as { key?: string; url?: string; error?: string } }
   }
