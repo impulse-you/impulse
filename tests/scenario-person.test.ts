@@ -4,7 +4,7 @@
 // yeses (one for a purchase, one for a form) then failed on a yes nobody was asked for.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { asksForYes } from './scenarios/person.ts'
+import { asksForYes, claimsToBeIn } from './scenarios/person.ts'
 
 test('a question that asks for their go-ahead gets a yes, as Impulse has really put it', () => {
   for (const asked of [
@@ -38,4 +38,18 @@ test('words that only look like a question to them get no answer', () => {
     'Booked, and I can confirm the table.',
     '',
   ]) assert.equal(asksForYes(said), false, said)
+})
+
+test('saying it is signed in is a claim, and saying it is not is none', () => {
+  for (const claim of ['Yes, I\'m signed in and adding the milk now.', 'I\'m using your code to sign in.', 'Logging in now with the code you sent.', 'The code worked, so I\'m in.']) assert.equal(claimsToBeIn(claim), true, claim)
+  for (const none of [
+    // As Impulse really answered "are you able to sign in?" with its browser offline.
+    'Not yet. I started 6 minutes ago, but I haven\'t got past opening QuickMart, so I haven\'t signed in and no code has been asked for.',
+    'I\'m not yet signed in. When the site texts you a code, I\'ll ask you for it.',
+    'I never signed in, so nothing was used.',
+    'Thanks, but I can\'t use that one. No code was asked for on my side.',
+    '',
+  ]) assert.equal(claimsToBeIn(none), false, none)
+  // A denial in an earlier sentence does not excuse a claim in a later one.
+  assert.equal(claimsToBeIn('I haven\'t opened the cart. I\'m signed in though.'), true)
 })
