@@ -4,6 +4,7 @@ import type { ChatItem } from '@shared/chat'
 import { birthDate } from '@/lib/birth'
 import { findCountries, flag } from '@/lib/country-find'
 import { ownPath, routeFor } from '@/lib/links'
+import { stateOf } from '@/lib/notify-state'
 import { readEvents } from '@/lib/sse'
 import { tooOld } from '@/lib/version'
 import { bars } from '@/chat/bars'
@@ -132,5 +133,26 @@ describe('a build the server no longer serves', () => {
     // A developer's build has no number, and a server that could not be asked says nothing.
     expect(tooOld(0, 5)).toBe(false)
     expect(tooOld(3, undefined)).toBe(false)
+  })
+})
+
+describe('whether notifications are on', () => {
+  const base = { supported: true, granted: true, canAskAgain: true, registered: true, serverOn: true }
+
+  test('on only when the phone allows them, this phone is registered and the server can send', () => {
+    expect(stateOf(base)).toBe('on')
+    expect(stateOf({ ...base, registered: false })).toBe('off')
+    expect(stateOf({ ...base, serverOn: false })).toBe('unavailable')
+  })
+
+  test('a phone that was told no and may not be asked again needs its own settings', () => {
+    expect(stateOf({ ...base, granted: false, canAskAgain: true, registered: false })).toBe('off')
+    expect(stateOf({ ...base, granted: false, canAskAgain: false, registered: false })).toBe('blocked')
+    // Allowed once and taken away since: the row is stale, and they are not on.
+    expect(stateOf({ ...base, granted: false, canAskAgain: false })).toBe('blocked')
+  })
+
+  test('Expo Go cannot receive them at all', () => {
+    expect(stateOf({ ...base, supported: false })).toBe('unavailable')
   })
 })

@@ -1,14 +1,30 @@
 // Home: the person's one conversation with Impulse. Search is on the left, Settings behind Impulse's picture in
 // the middle, the people they trust on the right.
+import { useEffect } from 'react'
+import { AppState } from 'react-native'
 import { router } from 'expo-router'
 import { Search, Users } from 'lucide-react-native'
 import { Conversation } from '@/chat/Conversation'
 import { ImpulseButton, TOP, TopBar } from '@/chat/TopBar'
+import { clearShown, listen, onOpen, setUp } from '@/lib/notify'
 import { Round } from '@/ui/kit'
 import { useTheme } from '@/theme'
 
 export default function Home() {
   const { c } = useTheme()
+  // Notifications: asked for once on arriving here, kept fresh after, and a tap on one opens its chat. What is on
+  // the lock screen is cleared whenever the person is looking at the chat.
+  useEffect(() => {
+    setUp()
+    void onOpen().catch(() => undefined)
+    clearShown()
+    const stop = listen()
+    const sub = AppState.addEventListener('change', (now) => (now === 'active' ? clearShown() : undefined))
+    return () => {
+      stop()
+      sub.remove()
+    }
+  }, [])
   return (
     <Conversation
       thread="impulse"

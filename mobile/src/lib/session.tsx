@@ -6,6 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { useQueryClient } from '@tanstack/react-query'
 import type { Me } from '@shared/me'
 import { api, ApiError, setToken, whenSignedOut } from './api'
+import { forgetPhone } from './notify'
 import { kept, PERSON, secret } from './store'
 
 const KEY = 'impulse.session'
@@ -85,7 +86,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       return m
     },
     async signOut() {
-      // The server is told first, so the session is ended there even if this phone is then lost.
+      // The server is told first, so the session is ended there even if this phone is then lost. Its
+      // notifications end with the session (the phone's row goes with it), and are taken back here too.
+      await forgetPhone().catch(() => undefined)
       await api('/auth/signout', {}).catch(() => undefined)
       await forget()
     },
