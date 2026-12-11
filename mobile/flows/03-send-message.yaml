@@ -1,0 +1,17 @@
+# A message is shown at once, taken by the server, and the one line under it says where it stands. This does not
+# wait for an answer, so it passes on a server with no model key.
+appId: you.impulse.app
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Message"
+    timeout: 30000
+- tapOn: "Message"
+- inputText: "A line from the phone flow"
+- tapOn: "Send"
+- assertVisible: "A line from the phone flow"
+- extendedWaitUntil:
+    visible: "Delivered|Read.*"
+    timeout: 20000
+# The field is empty again and the mic is back.
+- assertVisible: "Hold to record a voice note"

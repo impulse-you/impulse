@@ -336,7 +336,7 @@ Modelled on Instinct's Android app (the owner's screen recording, 2026-12-11), i
 None of it has been run on a phone yet: the proofs below are the server's tests, the app's own unit tests,
 pictures of each screen taken in a phone-sized browser with made-up data (`mobile/scripts/look.mjs`), and the app
 built for a browser driven against a real server (`mobile/scripts/against-server.mjs`, all checks passed
-2026-12-11). How to run
+2026-12-11). The flows for a phone are written (`mobile/flows/`) and not yet run. How to run
 and release it is in `docs/android.md`.
 
 | ID | Requirement | Status | Proof |

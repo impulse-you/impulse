@@ -1,0 +1,25 @@
+# A voice note: the phone asks for the microphone once, a hold on the mic records, sliding up locks it, and Send
+# sends it. The bubble then plays it back.
+appId: you.impulse.app
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Message"
+    timeout: 30000
+# The first hold only asks for the microphone.
+- longPressOn: "Hold to record a voice note"
+- tapOn:
+    text: "While using the app"
+    optional: true
+# Hold and slide up, which locks the recording so the finger can lift.
+- swipe:
+    from: "Hold to record a voice note"
+    direction: UP
+    duration: 2500
+- assertVisible: "Recording"
+- assertVisible: "Throw this voice note away"
+- tapOn: "Send voice note"
+- extendedWaitUntil:
+    visible: "Play voice message"
+    timeout: 20000
+- assertNotVisible: "Recording"

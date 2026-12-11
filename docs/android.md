@@ -84,6 +84,17 @@ npx expo run:android --device
 The `android/` folder is generated each time. Never edit it by hand: native settings are in `app.json`,
 `app.config.js` and the plugins in `mobile/plugins/`.
 
+### Scripted flows on a phone
+
+`mobile/flows/` holds one Maestro flow per thing a person does: signing in, sending a message, Back from every
+screen, a voice note, and a reply arriving as a notification with the app closed, swiped away, and only just left.
+`mobile/scripts/phone-flows.sh` runs them in order on the app's own build, against a server on this machine, and
+its first lines say how to start that server. The three notification flows run only with `NOTIFICATIONS=1`, since
+they need Firebase and a model that answers.
+
+The flows are written from the labels the screens carry. They have not been run yet: that needs the app's own
+build, so the Android SDK.
+
 ## Notifications (Firebase)
 
 Android delivers an app's notifications through Firebase Cloud Messaging, which is free. It needs a Firebase

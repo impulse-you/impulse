@@ -1,0 +1,45 @@
+# Android's Back from every screen closes the newest thing first and ends on the chat, never out of the app.
+appId: you.impulse.app
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Message"
+    timeout: 30000
+
+# The search pane.
+- tapOn: "Search"
+- assertVisible: "Search conversations"
+- back
+- assertVisible: "Message"
+
+# Trusted Network.
+- tapOn: "Trusted people"
+- assertVisible: "Trusted Network"
+- back
+- assertVisible: "Message"
+
+# Settings, and each page behind it.
+- tapOn: "Settings.*"
+- assertVisible: "Your account"
+- tapOn: "Your account"
+- assertVisible: "Delete account"
+- back
+- tapOn: "Privacy"
+- assertVisible: "Improve Impulse for everyone"
+- back
+- tapOn: "Connectors"
+- assertVisible: "Connectors"
+- back
+- tapOn: "Vault"
+- assertVisible: "Logins"
+- back
+- scrollUntilVisible:
+    element: "Help"
+    direction: DOWN
+- tapOn: "Help"
+- assertVisible: "Go to your chat"
+- back
+- assertVisible: "Sign out"
+- back
+- assertVisible: "Message"
+- assertNotVisible: "Sign out"

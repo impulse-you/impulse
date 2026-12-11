@@ -1,0 +1,24 @@
+# A reply arrives as a notification with the app closed, and a tap opens the chat. This needs the app's own build
+# with google-services.json, a server with the Firebase key, and a model that answers.
+appId: you.impulse.app
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Message"
+    timeout: 30000
+- tapOn: "Message"
+- inputText: "Reply with the one word marigold"
+- tapOn: "Send"
+- stopApp
+# The shade is pulled down, and the reply is there under Impulse's name.
+- swipe:
+    start: "50%, 0%"
+    end: "50%, 70%"
+- extendedWaitUntil:
+    visible: ".*marigold.*"
+    timeout: 90000
+- tapOn: ".*marigold.*"
+- extendedWaitUntil:
+    visible: "Message"
+    timeout: 30000
+- assertVisible: ".*marigold.*"
