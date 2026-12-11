@@ -37,6 +37,8 @@ export interface ChatItem {
   /** The id the person's device gave a message it sent, so the copy shown at once is replaced by the stored one. */
   cid?: string
   at: string
+  /** When Impulse took up a message the person wrote in the app: "Read 3:18 am" under it. Not set until it has. */
+  readAt?: string
   /** 'me', 'impulse', or in a group the id of the member who wrote it. */
   from: string
   /** Where it was said: app, whatsapp, messages, telegram, email, or call. */

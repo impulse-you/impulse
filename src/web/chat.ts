@@ -98,7 +98,9 @@ export function itemOf(m: Row, viewer?: string): ChatItem {
   // In a group, who wrote it: the viewer is "me", anyone else is named by their id.
   const from = m.direction === 'out' ? 'impulse' : !viewer ? 'me' : String(meta.from ?? meta.userId ?? '') === viewer ? 'me' : String(meta.from ?? meta.userId ?? 'someone')
   const cid = m.channel === 'app' && m.direction === 'in' && m.providerId?.includes(':') ? m.providerId.split(':')[1] : undefined
-  const base = { id: m.id, at: m.createdAt.toISOString(), from, channel: channelLabel(m.channel), ...(cid ? { cid } : {}) }
+  // When Impulse took up what the person wrote in the app (repo.ts messages.taken): their own chat only.
+  const readAt = from === 'me' && !viewer && typeof meta.readAt === 'string' ? meta.readAt : undefined
+  const base = { id: m.id, at: m.createdAt.toISOString(), from, channel: channelLabel(m.channel), ...(cid ? { cid } : {}), ...(readAt ? { readAt } : {}) }
   const body = m.body ?? ''
   if (m.kind === 'voice_note') {
     const kept = (meta.audio ?? {}) as { waveform?: unknown; seconds?: unknown }

@@ -283,6 +283,8 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
     return { events: evs.length, sent: 0, usd: 0, skipped: user.status }
   }
 
+  // The app shows when Impulse took a message up ("Read 3:18 am"): kept on the message as the turn starts on it.
+  await messages.taken(userId, evs.flatMap((e) => (e.kind === 'message' && (e.payload as { channel?: string }).channel === 'app' && typeof (e.payload as { providerId?: unknown }).providerId === 'string' ? [(e.payload as { providerId: string }).providerId] : [])), now)
   const { origin, userScheduled, urgent } = originOf(evs)
   // Past today's allowance replies are not stopped, they are slowed: this wake runs again after a wait,
   // and whatever arrives meanwhile joins it. The person is told once. Results of work already under way
