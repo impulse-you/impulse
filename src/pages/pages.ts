@@ -4,7 +4,7 @@
 // link, new version. The look is put on when the page is opened, so every
 // page, old or new, gets the current design.
 import { createHash, randomBytes } from 'node:crypto'
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, lt, sql } from 'drizzle-orm'
 import jpeg from 'jpeg-js'
 import { PNG } from 'pngjs'
 import { config } from '../config.ts'
@@ -487,6 +487,14 @@ export const pages = {
   /** Every one of a person's page ids (to erase what is kept under each with the account). */
   ids: async (userId: string): Promise<string[]> => (await orm().select({ id: table.id }).from(table).where(eq(table.userId, userId))).map((r) => r.id),
   list: (userId: string) => orm().select().from(table).where(eq(table.userId, userId)).orderBy(desc(table.updatedAt)).limit(30),
+  /**
+   * A person's files, newest first, a page at a time: `limit` of them changed before `before`. One more than asked
+   * is read, to say whether there are more. Their rows are found by pages_user_id; one person has tens of them.
+   */
+  async page(userId: string, o: { before?: Date; limit: number }): Promise<{ rows: PageRow[]; more: boolean }> {
+    const rows = await orm().select().from(table).where(and(eq(table.userId, userId), o.before ? lt(table.updatedAt, o.before) : undefined)).orderBy(desc(table.updatedAt), desc(table.id)).limit(o.limit + 1)
+    return { rows: rows.slice(0, o.limit), more: rows.length > o.limit }
+  },
   /** Storage keys of a person's pages and their pictures (to erase them with the account). */
   keys: async (userId: string) => (await orm().select({ k: table.r2Key, i: table.imageKey }).from(table).where(eq(table.userId, userId))).flatMap((r) => (r.i ? [r.k, r.i] : [r.k])),
   /** What is stored for a page: the agent's HTML (see `bodyOf`), to be shown with `render`. */
