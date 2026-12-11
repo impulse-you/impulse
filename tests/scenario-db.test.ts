@@ -36,6 +36,15 @@ async function withClient<T>(url: string, fn: (c: pg.Client) => Promise<T>): Pro
 }
 const applied = (database: string) => withClient(on(database), async (c) => (await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`)).rows[0]!.n)
 const made: string[] = []
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (err) {
+    // Another user's process: alive, only not ours to signal.
+    return (err as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
 const tmp: string[] = []
 after(async () => {
   for (const dir of tmp) rmSync(dir, { recursive: true, force: true })
@@ -156,6 +165,10 @@ test('a role that may not create databases can use one that was made for it', op
   const role = `scn_given_${process.pid}`
   made.push(database)
   await withClient(admin, async (c) => {
+    // A run that was killed could not drop its role. Its database went with the run's sweep, so the role of a
+    // process that is gone owns nothing now and is dropped here. One that still owns something is left alone.
+    const { rows } = await c.query<{ rolname: string }>(`SELECT rolname FROM pg_roles WHERE rolname ~ '^scn_given_[0-9]+$'`)
+    for (const { rolname } of rows) if (!alive(Number(rolname.slice('scn_given_'.length)))) await c.query(`DROP ROLE IF EXISTS "${rolname}"`).catch(() => {})
     await c.query(`DROP ROLE IF EXISTS "${role}"`)
     await c.query(`CREATE ROLE "${role}" LOGIN NOCREATEDB PASSWORD 'scenario'`)
     await c.query(`CREATE DATABASE "${database}" OWNER "${role}" TEMPLATE template0`)
