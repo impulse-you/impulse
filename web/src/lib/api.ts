@@ -21,29 +21,5 @@ export async function api<T = Record<string, unknown>>(path: string, body?: unkn
   return data as T
 }
 
-export interface Me {
-  /** Present for the owner: shows the dashboard link. */
-  admin?: boolean
-  user: {
-    id: string
-    phone: string
-    name: string | null
-    email: string | null
-    status: 'waitlist' | 'active' | 'deleted'
-    agentEmail: string | null
-    timeZone: string
-    country: string | null
-    homeChannel: string | null
-    /** Has written to Impulse at least once. */
-    chatted?: boolean
-    /** Has installed Impulse on a phone (recorded once, for the admin dashboard). */
-    appInstalled?: boolean
-    trainingOptIn: boolean
-    connectionsOn: boolean
-    autopayLimit: number
-    /** The currency the no-ask limit is in, with its symbol, its name in words and the highest limit; null where it is not offered. */
-    currency: { code: string; symbol: string; name: string; max: number } | null
-  }
-  channels: Array<{ channel: string; address: string }>
-  numbers: { whatsapp?: string; telegram?: string; imessage?: string; call?: string }
-}
+// The signed-in person as GET /api/me answers: kept in shared/me.ts, which the Android app reads too.
+export type { Me } from '../../../shared/me.ts'
