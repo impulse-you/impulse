@@ -295,22 +295,6 @@ export async function connected(userId: string, provider: string): Promise<boole
   return (await orm().select({ id: connectors.id }).from(connectors).where(theirs(userId, provider))).length > 0
 }
 
-/**
- * A path on this site to send someone back to, or nothing. It must start with one "/" (never "//" or "/\\",
- * which a browser reads as another site), and it must still be this site once a browser has read it: a browser
- * drops tabs and line breaks from an address, so "/\t/evil.example" would become "//evil.example".
- */
-export function samePath(v: unknown): string | undefined {
-  if (typeof v !== 'string' || v.length > 1024 || !v.startsWith('/') || v.startsWith('//') || v.startsWith('/\\')) return undefined
-  const site = 'http://impulse.invalid'
-  try {
-    const u = new URL(v, site)
-    return u.origin === site ? u.pathname + u.search : undefined
-  } catch {
-    return undefined
-  }
-}
-
 // ---- Routes ---------------------------------------------------------------
 
 /** Start: from Settings (signed in) or from a chat link (?t=token, which also needs the owner signed in). */
@@ -328,9 +312,7 @@ route('GET', '/api/connect/:provider', async (_req, res, ctx) => {
     if (!l || l.userId !== ctx.user.id || l.usedAt || l.expiresAt < new Date()) throw new AuthError('This link has expired. Ask Impulse for a new one.', 410)
     state = t
   } else {
-    // A page that started the connection (the first-run step) asks to come back to itself; Settings asks nothing.
-    const back = samePath(ctx.url.searchParams.get('back'))
-    state = (await createLink(ctx.user.id, 'connect', { provider: p.id, ...(back ? { back } : {}) }, { ttlMs: 30 * 60_000 })).url.split('/s/')[1]!
+    state = (await createLink(ctx.user.id, 'connect', { provider: p.id }, { ttlMs: 30 * 60_000 })).url.split('/s/')[1]!
   }
   res.writeHead(302, { location: authorizeUrl(p, state) })
   res.end()
@@ -341,10 +323,9 @@ route('GET', '/api/connect/:provider/callback', async (_req, res, ctx) => {
   if (!p) throw new AuthError('Unknown connector.', 404)
   const state = ctx.url.searchParams.get('state') ?? ''
   const l = await findLink(state)
-  // Back where the connection was started (checked again here, as it was when saved), else Settings.
-  const to = (l?.purpose === 'connect' ? samePath((l.meta as { back?: unknown }).back) : undefined) ?? '/settings'
+  // The provider's answer always goes to Settings, where connections are made.
   const back = (q: string) => {
-    res.writeHead(302, { location: `${to}${to.includes('?') ? '&' : '?'}${q}` })
+    res.writeHead(302, { location: `/settings?${q}` })
     res.end()
   }
   if (!l || l.purpose !== 'connect' || (l.meta as { provider?: string }).provider !== p.id || l.usedAt || l.expiresAt < new Date()) return back('error=expired')
@@ -354,9 +335,9 @@ route('GET', '/api/connect/:provider/callback', async (_req, res, ctx) => {
   if (ctx.url.searchParams.get('error')) return back(`error=${encodeURIComponent(ctx.url.searchParams.get('error')!)}`)
   // A state is used once: of two callbacks racing on it, only the first goes on.
   if (!(await useLink(state))) return back('error=expired')
-  // A provider that will not give tokens (a stale code, an outage) sends them back to try again, to Settings or to
-  // the page that asked. The tokens are saved in one write, so nothing is half saved, and no read is started for an
-  // account that was not connected.
+  // A provider that will not give tokens (a stale code, an outage) sends them back to Settings to try again. The
+  // tokens are saved in one write, so nothing is half saved, and no read is started for an account that was not
+  // connected.
   let tokens: Tokens
   let account: string | undefined
   try {
