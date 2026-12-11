@@ -18,7 +18,7 @@ import { mainTools } from '../src/agent/tools.ts'
 import { buildContext } from '../src/agent/context.ts'
 import { learnPatterns } from '../src/memory/patterns.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
-import { usageNote } from '../web/src/lib/usage.ts'
+import { usageNote, usageRule } from '../web/src/lib/usage.ts'
 import { usage, usageLine } from '../src/agent/usage.ts'
 import { learnFrom } from '../src/memory/learn.ts'
 import type { AgentEvent } from '../src/db/repo.ts'
@@ -263,8 +263,9 @@ test('a preference the pass learns is kept as a preference and never retired; on
 // The download of all of it is the data export: tests/export.test.ts.
 
 test("today's usage reaches the agent as a share of the allowance, with when it resets and what happens past it", opts, async () => {
-  const saved = { allowance: process.env.IMPULSE_DAILY_ALLOWANCE_USD, slow: process.env.IMPULSE_SLOW_REPLY_SECONDS, admins: process.env.IMPULSE_ADMIN_PHONES }
-  process.env.IMPULSE_DAILY_ALLOWANCE_USD = '5'
+  const saved = { allowance: process.env.IMPULSE_DAILY_ALLOWANCE_USD, stop: process.env.IMPULSE_DAILY_STOP_USD, slow: process.env.IMPULSE_SLOW_REPLY_SECONDS, admins: process.env.IMPULSE_ADMIN_PHONES }
+  process.env.IMPULSE_DAILY_ALLOWANCE_USD = '3'
+  process.env.IMPULSE_DAILY_STOP_USD = '5'
   delete process.env.IMPULSE_SLOW_REPLY_SECONDS
   delete process.env.IMPULSE_ADMIN_PHONES
   try {
@@ -276,30 +277,45 @@ test("today's usage reaches the agent as a share of the allowance, with when it 
     await spent(1.5, '2026-12-05T04:00:00Z')
     await spent(0.5, '2026-12-05T11:00:00Z')
     const ctx = await buildContext(sam.u, [], now)
-    assert.match(ctx, /Today's usage: 40% of their daily allowance used\. It resets at midnight their time \(in 6 h 30 min\)\. Past it nothing stops: each reply waits about 2 minutes before it starts/)
+    assert.match(ctx, /Today's usage: 40% of their daily allowance used\. It resets at midnight their time \(in 6 h 30 min\)\. Past 60% each reply waits about 2 minutes before it starts, though answers to approvals, their own reminders and results of work already under way still go at once\. At 100% what they write is not answered until the reset \(it is kept and answered then\), though reminders, check-ins and results of work under way still reach them\./)
     assert.doesNotMatch(ctx, /being slowed/, 'not past it yet')
     assert.doesNotMatch(ctx.split('\n').find((l) => l.startsWith("Today's usage"))!, /\$|USD|dollar|\d\.\d/i, 'a share, never money')
-    // Past it: the agent knows its replies are being slowed.
-    await spent(4, '2026-12-05T11:30:00Z')
+    // Past the slowing point: the agent knows its replies are being slowed.
+    await spent(2.99, '2026-12-05T11:30:00Z')
     const over = await usage(sam.u, now)
-    assert.deepEqual([over.percent, over.over, over.slowSeconds], [100, true, 120])
-    assert.match(usageLine(over, sam.u.timeZone, now), /100% of their daily allowance used\..* They are past it now, so your replies are being slowed\./)
+    assert.deepEqual([over.percent, over.slowPercent, over.over, over.stopped, over.slowSeconds], [99, 60, true, false, 120], 'a cent short of the stop is not shown as all used')
+    assert.match(usageLine(over, sam.u.timeZone, now), /99% of their daily allowance used\..* They are past 60% now, so your replies are being slowed\./)
+    // Past the stop: all used, and nothing more is answered today.
+    await spent(0.02, '2026-12-05T11:45:00Z')
+    const stopped = await usage(sam.u, now)
+    assert.deepEqual([stopped.percent, stopped.over, stopped.stopped], [100, true, true])
+    assert.doesNotMatch(usageLine(stopped, sam.u.timeZone, now), /being slowed/)
+    assert.match(usageLine(stopped, sam.u.timeZone, now), /They are at 100% now\. This wake is only for what you are sending them yourself, so do not answer anything they have written since/)
     assert.match(usageLine(over, sam.u.timeZone, now, { used: 3.4, allowance: 10 }), /Calls: 3 of 10 minutes used today/)
     // The people who run Impulse have no allowance.
     process.env.IMPULSE_ADMIN_PHONES = sam.u.phone
-    assert.equal(usageLine(await usage(sam.u, now), sam.u.timeZone, now), "Today's usage: no daily allowance (they help run Impulse), so their replies are never slowed.")
+    const runs = await usage(sam.u, now)
+    assert.deepEqual([runs.over, runs.stopped, runs.percent], [false, false, 0])
+    assert.equal(usageLine(runs, sam.u.timeZone, now), "Today's usage: no daily allowance (they help run Impulse), so their replies are never slowed or stopped.")
     delete process.env.IMPULSE_ADMIN_PHONES
     // Settings is told the wait too, to say it as it is.
     const api = (await call('GET', '/api/usage', sam.cookie)).data
     assert.equal(api.slowSeconds, 120)
+    assert.deepEqual([api.slowPercent, api.stopped], [60, false], 'and where replies slow and whether they have stopped (not today: that spend was on the 5th)')
   } finally {
-    for (const [k, v] of [['IMPULSE_DAILY_ALLOWANCE_USD', saved.allowance], ['IMPULSE_SLOW_REPLY_SECONDS', saved.slow], ['IMPULSE_ADMIN_PHONES', saved.admins]] as const) v === undefined ? delete process.env[k] : (process.env[k] = v)
+    for (const [k, v] of [['IMPULSE_DAILY_ALLOWANCE_USD', saved.allowance], ['IMPULSE_DAILY_STOP_USD', saved.stop], ['IMPULSE_SLOW_REPLY_SECONDS', saved.slow], ['IMPULSE_ADMIN_PHONES', saved.admins]] as const) v === undefined ? delete process.env[k] : (process.env[k] = v)
   }
 })
 
-test("Settings says what happens past today's allowance: slower replies, not a pause", () => {
+test("Settings says what happens as today's allowance is used: slower replies, then none until midnight", () => {
   assert.equal(usageNote({ over: false, slowSeconds: 120 }), undefined)
-  assert.equal(usageNote({ over: true, slowSeconds: 120 }), "You've used today's allowance, so each reply waits about 2 minutes before it starts, until midnight. Approvals, your reminders and work already under way still go straight through.")
+  assert.equal(usageNote({ over: true, slowSeconds: 120 }), "You've used today's fast replies, so each reply waits about 2 minutes before it starts, until midnight. Approvals, your reminders and work already under way still go straight through.")
+  assert.equal(usageNote({ over: true, stopped: true, slowSeconds: 120 }), "You've used all of today's allowance, so new messages are not answered until midnight. What you send before then is kept and answered then. Reminders, check-ins and updates on work under way still reach you.")
+  assert.equal(usageRule({ slowPercent: 50 }), 'Your allowance resets at midnight where you are. Replies slow down once half of it is used. When it is all used, new messages wait until midnight.')
+  assert.equal(usageRule({ slowPercent: 60 }), 'Your allowance resets at midnight where you are. Replies slow down once 60% of it is used. When it is all used, new messages wait until midnight.')
+  assert.equal(usageRule({ slowPercent: 100 }), 'Your allowance resets at midnight where you are. When it is all used, new messages wait until midnight.')
+  assert.equal(usageRule(), 'Your allowance resets at midnight where you are. Replies slow down as it runs low. When it is all used, new messages wait until midnight.')
+  for (const words of [usageRule(), usageRule({ slowPercent: 50 }), usageNote({ over: true, stopped: true })!]) assert.doesNotMatch(words, /[:;—]|[Pp]aused/, 'no colons, semicolons or em dashes, and never "paused"')
   assert.match(usageNote({ over: true, slowSeconds: 60 })!, /about a minute before/)
   assert.match(usageNote({ over: true, slowSeconds: 30 })!, /about 30 seconds before/)
   assert.doesNotMatch(usageNote({ over: true, slowSeconds: 120 })!, /[:;—]|[Pp]aused/, 'no colons, semicolons or em dashes, and never "paused"')

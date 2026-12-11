@@ -80,7 +80,7 @@ test('active means wrote a message; adoption, churn, the funnel and retention fo
 })
 
 test('the people who run Impulse have no daily allowance; everyone else still does', opts, async () => {
-  const { usage, dailyAllowanceUsd } = await import('../src/agent/usage.ts')
+  const { usage, dailyAllowanceUsd, dailyStopUsd } = await import('../src/agent/usage.ts')
   const before = process.env.IMPULSE_ADMIN_PHONES
   process.env.IMPULSE_ADMIN_PHONES = '+91 98000 00999'
   try {
@@ -89,7 +89,12 @@ test('the people who run Impulse have no daily allowance; everyone else still do
     for (const u of [owner, other]) await q(`INSERT INTO spend (id, user_id, model, purpose, input_tokens, output_tokens, cache_read, cache_write, usd, created_at) VALUES (gen_random_uuid(), $1, 'm', 'main:reply', 1, 1, 0, 0, $2, now())`, [u.id, dailyAllowanceUsd() + 1])
     const [a, b] = [await usage(owner), await usage(other)]
     assert.deepEqual([a.over, a.percent], [false, 0])
-    assert.deepEqual([b.over, b.percent], [true, 100])
+    assert.deepEqual([b.over, b.stopped, b.percent], [true, false, Math.floor(((dailyAllowanceUsd() + 1) / dailyStopUsd()) * 100)])
+    // Past the stop too: the people who run Impulse are never stopped, everyone else is.
+    for (const u of [owner, other]) await q(`INSERT INTO spend (id, user_id, model, purpose, input_tokens, output_tokens, cache_read, cache_write, usd, created_at) VALUES (gen_random_uuid(), $1, 'm', 'main:reply', 1, 1, 0, 0, $2, now())`, [u.id, dailyStopUsd()])
+    const [c, d] = [await usage(owner), await usage(other)]
+    assert.deepEqual([c.over, c.stopped, c.percent], [false, false, 0])
+    assert.deepEqual([d.over, d.stopped, d.percent], [true, true, 100])
     assert.equal(isAdmin('+919800000999'), true)
   } finally {
     if (before === undefined) delete process.env.IMPULSE_ADMIN_PHONES
