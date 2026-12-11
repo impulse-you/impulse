@@ -120,6 +120,14 @@ for (const dark of [false, true]) {
   await look('12-people-first', { dark, signedIn: true, act: toPeople })
   await look('13-people', { dark, signedIn: true, state: { book: true, asking: true }, act: toPeople })
   await look('14-contacts', { dark, signedIn: true, state: { book: true }, act: async (page) => { await toPeople(page); await page.getByText('See all 214 contacts').click(); await page.waitForTimeout(900) } })
+  const withCards = [
+    impulse('k1', 6, 'The app can find the people you know who are already on Impulse, so your Impulse and theirs can work together directly.'),
+    impulse('k2', 6, 'Find the people you know on Impulse.', { card: { kind: 'contacts' } }),
+    impulse('k3', 5, 'Turn on notifications for the Impulse app.', { card: { kind: 'notifications' } }),
+    impulse('k4', 4, 'Connect Google in the Impulse app.', { card: { kind: 'connect', provider: 'google', name: 'Google Workspace' } }),
+    impulse('k5', 3, 'A weekend in the hills', { card: { kind: 'file', page: 'p1', title: 'A weekend in the hills, two hotels compared', link: 'https://app.impulse.you/p/p1' } }),
+  ]
+  await look('15-cards', { dark, signedIn: true, state: { chat: { items: withCards } } })
   await look('6-profile', { dark, signedIn: true, state: { me: { ...ME, user: { ...ME.user, name: null, email: null } } } })
   await look('7-waitlist', { dark, signedIn: true, state: { me: { ...ME, user: { ...ME.user, status: 'waitlist' } } } })
 }

@@ -10,6 +10,7 @@ import { batches, dueForSync, initials, prepare } from '@/lib/phonebook-rules'
 import { readEvents } from '@/lib/sse'
 import { tooOld } from '@/lib/version'
 import { bars } from '@/chat/bars'
+import { faceOf } from '@/chat/card-rules'
 import { actionsFor, QUICK } from '@/chat/menu-rules'
 import { level, MAX_SECONDS, MIN_SECONDS, shape, worthKeeping } from '@/chat/voice-shape'
 import { rowsOf } from '@/chat/rows'
@@ -296,5 +297,34 @@ describe("the phone's contacts, made ready to send", () => {
     expect(dueForSync(undefined, now)).toBe(true)
     expect(dueForSync(now - 6 * 86_400_000, now)).toBe(false)
     expect(dueForSync(now - 8 * 86_400_000, now)).toBe(true)
+  })
+})
+
+describe('a card in the chat', () => {
+
+  test('the contacts card offers to connect, and once connected to see who is here', () => {
+    expect(faceOf({ kind: 'contacts' }, {})).toEqual({ title: 'Contacts', line: 'On this phone', button: 'Connect', action: 'people' })
+    expect(faceOf({ kind: 'contacts' }, { contacts: true }).button).toBe('See who is on Impulse')
+  })
+
+  test('the notifications card says where they stand, and does only what can be done', () => {
+    expect(faceOf({ kind: 'notifications' }, { notifications: 'off' })).toMatchObject({ button: 'Turn on', action: 'notify-on' })
+    expect(faceOf({ kind: 'notifications' }, { notifications: 'on' })).toEqual({ title: 'Notifications', line: 'On this phone', button: 'Notifications are on' })
+    expect(faceOf({ kind: 'notifications' }, { notifications: 'blocked' })).toMatchObject({ button: 'Open phone settings', action: 'phone-settings' })
+    expect(faceOf({ kind: 'notifications' }, { notifications: 'unavailable' })).toEqual({ title: 'Notifications', line: 'On this phone', button: 'Not available on this phone' })
+    // Not known yet: it can still be asked for.
+    expect(faceOf({ kind: 'notifications' }, {})).toMatchObject({ button: 'Turn on' })
+  })
+
+  test('a card to connect an account shows the account once it is connected', () => {
+    const card = { kind: 'connect', provider: 'google', name: 'Google Workspace' } as const
+    expect(faceOf(card, {})).toEqual({ title: 'Google Workspace', line: 'Your account', button: 'Connect', action: 'connect' })
+    expect(faceOf(card, { connected: { google: [] } })).toMatchObject({ button: 'Connect' })
+    expect(faceOf(card, { connected: { google: ['asha@example.com'] } })).toEqual({ title: 'Google Workspace', line: 'asha@example.com', button: 'Connected' })
+    expect(faceOf(card, { connected: { notion: ['x'] } })).toMatchObject({ button: 'Connect' })
+  })
+
+  test('a file opens', () => {
+    expect(faceOf({ kind: 'file', page: 'p1', title: 'A weekend in the hills', link: 'https://app.impulse.you/p/p1' }, {})).toEqual({ title: 'A weekend in the hills', line: 'A file from Impulse', button: 'Open', action: 'open' })
   })
 })

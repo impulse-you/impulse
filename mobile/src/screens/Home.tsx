@@ -7,10 +7,21 @@ import { Search, Users } from 'lucide-react-native'
 import { Conversation } from '@/chat/Conversation'
 import { ImpulseButton, TOP, TopBar } from '@/chat/TopBar'
 import { syncIfDue } from '@/lib/contacts'
-import { clearShown, listen, onOpen, setUp } from '@/lib/notify'
+import { clearShown, listen, notifyState, onOpen, setUp } from '@/lib/notify'
+import { api } from '@/lib/api'
+import { kept, PERSON } from '@/lib/store'
 import { useSession } from '@/lib/session'
 import { Round } from '@/ui/kit'
 import { useTheme } from '@/theme'
+
+/** Tells Impulse the app is open, until it has heard. The server welcomes a person once (src/web/appopened.ts). */
+async function sayOpened() {
+  const key = `${PERSON}app-opened`
+  if (await kept.get<boolean>(key)) return
+  const state = await notifyState()
+  await api('/me/app-opened', { notifications: state === 'on' ? 'on' : state === 'unavailable' ? 'unavailable' : 'off' })
+  await kept.set(key, true)
+}
 
 export default function Home() {
   const { c } = useTheme()
@@ -19,7 +30,9 @@ export default function Home() {
   // the lock screen is cleared whenever the person is looking at the chat.
   useEffect(() => {
     setUp()
-    void onOpen().catch(() => undefined)
+    // Once notifications are settled either way, Impulse is told the app is open, and the first time it welcomes
+    // them here, saying whether it can reach them with the app closed.
+    void onOpen().catch(() => undefined).then(() => sayOpened()).catch(() => undefined)
     clearShown()
     // The phone's contacts, for someone who connected them: sent again once a week, so the list stays the phone's own.
     void syncIfDue(country).catch(() => undefined)

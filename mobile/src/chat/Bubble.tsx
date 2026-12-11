@@ -10,6 +10,7 @@ import { bigEmoji, callLabel, fileType, hostOf, isImage, isVideo, mapLink, size 
 import { labelOf } from '@shared/label'
 import { F, ring, useTheme } from '../theme'
 import { T } from '../ui/kit'
+import { CardView } from './CardView'
 import { Rich } from './Rich'
 import { VoiceRow } from './VoiceRow'
 
@@ -41,6 +42,8 @@ export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, lab
       </T>
     )
   }
+  // A card Impulse placed is drawn in place of its words.
+  if (item.card) return <CardView card={item.card} />
   const bg = mine ? c.ink : c.mist
   const fg = mine ? c.paper : c.ink
   const soft = mine ? (dark ? 'rgba(17,18,20,0.65)' : 'rgba(251,251,250,0.72)') : c.inkSoft
