@@ -12,7 +12,7 @@ import type { User } from '../db/repo.ts'
 import { isAdmin } from '../admins.ts'
 import { personSince } from './spent.ts'
 
-export const dailyAllowanceUsd = () => Number(process.env.IMPULSE_DAILY_ALLOWANCE_USD ?? 5)
+export const dailyAllowanceUsd = () => Number(process.env.IMPULSE_DAILY_ALLOWANCE_USD ?? 2)
 
 /** How long a reply waits once the person is past today's allowance. */
 export const slowReplyMs = () => Number(process.env.IMPULSE_SLOW_REPLY_SECONDS ?? 120) * 1000
