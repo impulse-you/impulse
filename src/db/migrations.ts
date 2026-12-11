@@ -28,6 +28,7 @@ import { join } from 'node:path'
 import { readMigrationFiles } from 'drizzle-orm/migrator'
 import type pg from 'pg'
 import { runsInline } from '../preview.ts'
+import { MIGRATE_LOCK } from './locks.ts'
 
 export interface MigrateOptions {
   /** How long a migration's statement may wait for a lock before it gives way (ms). */
@@ -36,6 +37,8 @@ export interface MigrateOptions {
   tries?: number
   /** The pause between those tries (ms). */
   pauseMs?: number
+  /** How often a copy waiting for the one that is migrating asks whether it is done (ms). */
+  lockPollMs?: number
   log?: (line: string) => void
   /** Apply only migrations that add (NOT_ADDITIVE): true on a preview, which shares the live database. Default: runsInline(). */
   preview?: boolean
@@ -194,6 +197,23 @@ export async function applyMigrations(c: pg.Client, folder: string, o: MigrateOp
     i = j
   }
   return pending.length
+}
+
+/**
+ * Applies what is pending under the lock that lets one copy migrate at a time: several copies start at the same
+ * moment in a deploy, and each runs this first. The others wait, then find nothing to do. `c` is a connection of its
+ * own on the database's own address, since the lock belongs to the session, which a pooler would share.
+ */
+export async function migrateUnderLock(c: pg.Client, folder: string, o: MigrateOptions = {}): Promise<number> {
+  // Asked for again and again, never waited on inside one statement. A statement waiting for the lock is an open
+  // transaction, and a concurrent index build of the copy that holds the lock waits for every open transaction to
+  // end: each then waits on the other, Postgres ends one as a deadlock, and that copy fails to start.
+  while (!(await c.query<{ got: boolean }>('SELECT pg_try_advisory_lock($1) AS got', [MIGRATE_LOCK])).rows[0]!.got) await new Promise((r) => setTimeout(r, o.lockPollMs ?? 500))
+  try {
+    return await applyMigrations(c, folder, o)
+  } finally {
+    await c.query('SELECT pg_advisory_unlock($1)', [MIGRATE_LOCK]).catch(() => {})
+  }
 }
 
 /** Builds each index of `m` without blocking writes: after dropping one an interrupted build left invalid. */

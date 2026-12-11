@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import pg from 'pg'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { migrate } from 'drizzle-orm/node-postgres/migrator'
-import { applyMigrations } from '../src/db/migrations.ts'
+import { applyMigrations, migrateUnderLock } from '../src/db/migrations.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
 const name = `mig_${process.pid}`
@@ -60,7 +60,7 @@ function journal(entries: Array<{ tag: string; when: number; sql: string[] }>): 
 }
 /** The hash drizzle records for a migration of these statements. */
 const hashOf = (stmts: string[]) => createHash('sha256').update(stmts.join('\n--> statement-breakpoint\n')).digest('hex')
-const quiet = { log: () => {}, pauseMs: 10 }
+const quiet = { log: () => {}, pauseMs: 10, lockPollMs: 10 }
 const valid = async (c: pg.Client, index: string) =>
   (await c.query<{ valid: boolean }>(`SELECT i.indisvalid AS valid FROM pg_index i JOIN pg_class x ON x.oid = i.indexrelid WHERE x.relname = $1`, [index])).rows[0]?.valid
 
@@ -99,6 +99,26 @@ test('a concurrent index build runs outside a transaction, in order with the mig
     await migrate(drizzle(c), { migrationsFolder: dir })
   } finally {
     await c.end()
+  }
+})
+
+test('two copies starting together apply each migration once, a concurrent index build among them', opts, async () => {
+  // A copy that waited inside one statement for the migrating copy's lock was an open transaction, which that copy's
+  // concurrent build waits on in turn: Postgres ended the two as a deadlock, and the copy it stopped failed to start.
+  const first = await fresh()
+  const second = new pg.Client({ connectionString: on(name) })
+  await second.connect()
+  try {
+    const dir = folder(MIGRATIONS)
+    const applied = await Promise.all([migrateUnderLock(first, dir, quiet), migrateUnderLock(second, dir, quiet)])
+    assert.deepEqual(applied.sort((a, b) => a - b), [0, 3])
+    assert.equal(await valid(first, 'things_owner'), true)
+    assert.equal((await first.query(`SELECT 1 FROM drizzle.__drizzle_migrations`)).rows.length, 3)
+    // The lock is given back, so a copy starting later is not kept waiting.
+    assert.equal(await migrateUnderLock(second, dir, quiet), 0)
+  } finally {
+    await first.end()
+    await second.end()
   }
 })
 
