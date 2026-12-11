@@ -73,3 +73,23 @@ test('the old step that offered Google after the profile is gone: its address le
   assert.equal(go('/connect-google?next=%2Fvault', fresh), '/profile?next=%2Fvault', 'no profile yet: the profile first')
   assert.equal(go('/connect-google', fresh), '/profile')
 })
+
+test('a next path must still be this site once a browser has read it', async () => {
+  // A browser drops tabs and line breaks from an address, so "/\t/evil.example" is read as "//evil.example".
+  const { afterSignIn } = await import('../web/src/lib/install.ts')
+  const { afterProfile } = await import('../web/src/lib/first-run.ts')
+  for (const bad of ['//evil.example', '/\\evil', '/\\/evil', 'https://evil.example', '/\t/evil.example', '/\n/evil.example', '/\r\n/evil.example', '/\t\\evil.example', 'javascript:alert(1)', 'evil.example']) {
+    const next = encodeURIComponent(bad)
+    assert.equal(go(`/signin?next=${next}`, done), '/', `after sign-in: ${JSON.stringify(bad)}`)
+    assert.equal(go(`/signin?next=${next}`, fresh), '/profile', `on to the profile: ${JSON.stringify(bad)}`)
+    assert.equal(go(`/connect-google?next=${next}`, done), '/settings', `from the old step: ${JSON.stringify(bad)}`)
+    assert.equal(afterSignIn(bad, false), '/', `the sign-in page: ${JSON.stringify(bad)}`)
+    assert.equal(afterSignIn(bad, true), '/', `the installed app: ${JSON.stringify(bad)}`)
+    assert.equal(afterProfile(bad), '/settings', `the profile: ${JSON.stringify(bad)}`)
+  }
+  // A path of this site is sent as a browser would read it, so nothing in it can break the answer's header.
+  assert.equal(go('/signin?next=%2Fva%09ult%3Fa%3D1', done), '/vault?a=1')
+  assert.equal(go('/signin?next=%2Fsettings%23connectors', done), '/settings#connectors')
+  assert.equal(afterSignIn('/va\tult?a=1', false), '/vault?a=1')
+  assert.equal(afterProfile('/va\nult?a=1#top'), '/vault?a=1#top')
+})

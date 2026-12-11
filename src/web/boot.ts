@@ -43,8 +43,22 @@ const PAGES = [/^\/$/, /^\/(signin|start|profile|shortcut|get-started)\/?$/, RET
 export const isPage = (pathname: string) => PAGES.some((p) => p.test(pathname))
 
 const complete = (u: User) => !!u.name && !!u.email
-/** A same-site path asked for in ?next=, else Settings. The sign-in page applies the same rule. */
-export const safeNext = (next: string | null | undefined) => (next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/')
+const SITE = 'http://impulse.invalid'
+/**
+ * A same-site path asked for in ?next=, as a browser reads it, else the start of the app. It must start with one "/"
+ * (never "//" or "/\\", which a browser reads as another site), and it must still be this site once a browser has
+ * read it: a browser drops tabs and line breaks from an address, so "/\t/evil.example" would become
+ * "//evil.example". The pages apply the same rule (web/src/lib/same-site.ts).
+ */
+export function safeNext(next: string | null | undefined): string {
+  if (!next || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return '/'
+  try {
+    const u = new URL(next, SITE)
+    return u.origin === SITE ? u.pathname + u.search + u.hash : '/'
+  } catch {
+    return '/'
+  }
+}
 
 /** After sign-in: a chat address becomes the start of the app (web/src/lib/install.ts afterSignIn). */
 const landing = (next: string | null | undefined) => { const n = safeNext(next); return /^\/chats?(\/(?!join\/)|$|\?)/.test(n) ? '/' : n }
@@ -57,7 +71,10 @@ const landing = (next: string | null | undefined) => { const n = safeNext(next);
 export function pageRedirect(url: URL, user: User | undefined): string | undefined {
   const path = url.pathname
   // The profile step keeps where they were going (a connect or invite link), so they get there afterwards.
-  const profile = (next: string | null | undefined) => (next && next !== '/settings' && next !== '/' && safeNext(next) === next ? `/profile?next=${encodeURIComponent(next)}` : '/profile')
+  const profile = (next: string | null | undefined) => {
+    const to = safeNext(next)
+    return to !== '/settings' && to !== '/' ? `/profile?next=${encodeURIComponent(to)}` : '/profile'
+  }
   // The start of the app is served, not redirected: the page knows whether it was opened from its own icon
   // (then Chat) or in a browser (then Settings), which the server cannot tell. Whatever start address a phone
   // remembers for an app installed earlier, it lands here.

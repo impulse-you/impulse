@@ -1,4 +1,5 @@
 // Where a new account goes once its profile is saved. Only a new account passes through the profile.
+import { samePath } from './same-site.ts'
 
 /**
  * Say hi to Impulse, at the top of Settings, so they start on the app they message (owner, 2026-12-05: WhatsApp,
@@ -8,7 +9,7 @@
  * from Settings, under Connectors, when they want it (owner, 2026-12-12).
  */
 export function afterProfile(next: unknown): string {
-  if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return '/settings'
-  if (/^\/(\?|#|$)/.test(next) || /^\/chats?(\/(?!join\/)|$|\?|#)/.test(next)) return '/settings'
-  return next
+  const to = samePath(next)
+  if (!to || /^\/(\?|#|$)/.test(to) || /^\/chats?(\/(?!join\/)|$|\?|#)/.test(to)) return '/settings'
+  return to
 }
