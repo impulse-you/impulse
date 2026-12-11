@@ -93,6 +93,16 @@ export const config = {
     siteKey: opt('TURNSTILE_SITE_KEY'),
     secret: opt('TURNSTILE_SECRET_KEY'),
   },
+  /**
+   * The Android app (issue #348). Its package and the fingerprints of the keys it is signed with tell Android that
+   * the app and this site are one (/.well-known/assetlinks.json), so Impulse links open in the app. `minBuild` is
+   * the oldest build still served: an older one is told to update.
+   */
+  android: {
+    appId: opt('ANDROID_APP_ID') ?? 'you.impulse.app',
+    certs: (opt('ANDROID_CERT_SHA256') ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+    minBuild: Number(opt('ANDROID_MIN_BUILD') ?? 1) || 1,
+  },
   kms: {
     key: opt('GCP_KMS_KEY'),
     serviceAccountKey: opt('GCP_SERVICE_ACCOUNT_KEY'),

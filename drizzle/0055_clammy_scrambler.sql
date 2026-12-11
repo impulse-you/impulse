@@ -1,0 +1,1 @@
+CREATE INDEX CONCURRENTLY "sessions_parent_id" ON "sessions" USING btree ("parent_id") WHERE parent_id IS NOT NULL;

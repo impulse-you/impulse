@@ -1,0 +1,2 @@
+ALTER TABLE "sessions" ADD COLUMN "parent_id" text;--> statement-breakpoint
+ALTER TABLE "sessions" ADD CONSTRAINT "sessions_parent_id_fkey" FOREIGN KEY ("parent_id") REFERENCES "public"."sessions"("id") ON DELETE cascade ON UPDATE cascade;

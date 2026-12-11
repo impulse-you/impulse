@@ -8,7 +8,7 @@ import { isIP } from 'node:net'
 import { allow, ceilings, clientAddress, codeEntered, fromEdge, uncount, windows } from '../safety/limits.ts'
 import { admit, countAdmission, letsInNow } from './admit.ts'
 import { and, eq, gt, lt, sql, or } from 'drizzle-orm'
-import { orm } from '../db/pool.ts'
+import { orm, q } from '../db/pool.ts'
 import { changed } from '../db/changes.ts'
 import { confirmCodes, invites, sessions, signInCodes, users as usersTable } from '../db/schema.ts'
 import { events, identities, users, type User } from '../db/repo.ts'
@@ -248,6 +248,28 @@ export async function startSession(user: User, method: 'code' | 'passkey', from:
   return token
 }
 
+/** How long a page opened from the Android app stays signed in. */
+export const APP_PAGE_TTL_S = 3600
+
+/**
+ * A session for a page the Android app opened (web/applink.ts): an hour, never renewed, and deleted with the app's
+ * own session (`parent`, by its stored id), so signing out of the app signs its pages out too. Not noted as a
+ * sign-in: the person signed in once, in the app, and that is the sign-in their history shows. Nothing when the
+ * app's session is gone (it was signed out between asking and opening).
+ */
+export async function startPageSession(user: User, parent: string, from: SignInFrom = {}): Promise<string | undefined> {
+  const token = newToken(32)
+  const seen = { method: 'app', network: from.network ?? null, agent: from.agent?.slice(0, AGENT_MAX) ?? null, country: from.country ?? null, city: from.city ?? null }
+  // One statement: the row is made only while its parent exists, so a signed-out app leaves nothing behind.
+  const made = await q<{ id: string }>(
+    `INSERT INTO sessions (id, user_id, expires_at, method, network, agent, country, city, parent_id)
+     SELECT $1, $2, $3, $4, $5, $6, $7, $8, p.id FROM sessions p
+     WHERE p.id = $9 AND p.user_id = $2 AND p.parent_id IS NULL AND p.expires_at > now() RETURNING id`,
+    [hashToken(token), user.id, new Date(Date.now() + APP_PAGE_TTL_S * 1000), seen.method, seen.network, seen.agent, seen.country, seen.city, parent],
+  )
+  return made.length ? token : undefined
+}
+
 /** Checks the code; signs in (creating the account on first sign-in). */
 export async function verifyCode(phone: string, code: string, o: { country?: string; timeZone?: string; invite?: string; from?: SignInFrom } = {}): Promise<{ token: string; user: User; isNew: boolean }> {
   // A try is counted before its code is compared, in one statement: guesses sent all at once are each counted,
@@ -316,15 +338,16 @@ export async function sessionUser(token: string | undefined): Promise<User | und
  * Who is signed in with this token, and whether the sign-in was just renewed (then the browser's cookie is
  * renewed too, by the caller). Renewal pushes the end back to SESSION_TTL_MS from now, at most once a day.
  */
-export async function session(token: string | undefined, now = new Date()): Promise<{ user: User; renewed: boolean } | undefined> {
+export async function session(token: string | undefined, now = new Date()): Promise<{ user: User; renewed: boolean; page: boolean } | undefined> {
   if (!token) return undefined
   const id = hashToken(token)
   // One query, not two: this runs before every signed-in request.
-  const [s] = await orm().select({ user: usersTable, expiresAt: sessions.expiresAt }).from(sessions).innerJoin(usersTable, eq(usersTable.id, sessions.userId)).where(and(eq(sessions.id, id), gt(sessions.expiresAt, now)))
+  const [s] = await orm().select({ user: usersTable, expiresAt: sessions.expiresAt, parentId: sessions.parentId }).from(sessions).innerJoin(usersTable, eq(usersTable.id, sessions.userId)).where(and(eq(sessions.id, id), gt(sessions.expiresAt, now)))
   if (!s) return undefined
-  const renewed = s.expiresAt.getTime() < now.getTime() + SESSION_TTL_MS - RENEW_EVERY_MS
+  // A page the app opened keeps its hour: it is never pushed back.
+  const renewed = !s.parentId && s.expiresAt.getTime() < now.getTime() + SESSION_TTL_MS - RENEW_EVERY_MS
   if (renewed) await orm().update(sessions).set({ expiresAt: new Date(now.getTime() + SESSION_TTL_MS) }).where(eq(sessions.id, id))
-  return { user: s.user as User, renewed }
+  return { user: s.user as User, renewed, page: !!s.parentId }
 }
 
 export async function signOut(token: string) {

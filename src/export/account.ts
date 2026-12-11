@@ -31,6 +31,8 @@ const said = (s: string) => `- ${inline(s)}`
 /** Channels by the names people know them by: iMessage and SMS are one line of texts. */
 export const LINKED_WORDS: Record<string, string> = { imessage: 'iMessage and text messages', sms: 'iMessage and text messages', whatsapp: 'WhatsApp', telegram: 'Telegram', email: 'Email', app: 'Impulse app' }
 const METHOD_WORDS: Record<string, string> = { code: 'Signed in with a phone code', passkey: 'Signed in with a passkey' }
+/** How a sign-in that is still live was made, after "Still signed in". A page the Android app opened is its own kind. */
+const LIVE_WORDS: Record<string, string> = { code: ', with a phone code', passkey: ', with a passkey', app: ', on a page opened from the Impulse app' }
 /** What a vault item is, after its name ("Blinkit, a login"). */
 const VAULT_ITEM: Record<string, string> = { login: 'a login', card: 'a card', personal: 'personal details', insurance: 'insurance details' }
 const SETTING_WORDS: Record<string, string> = { trainingOptIn: 'Help improve Impulse', connectionsOn: 'Trusted people can reach your Impulse' }
@@ -150,7 +152,7 @@ export async function accountFiles(u: User, c: Clock, use: Map<string, ChannelUs
     if (page.length < PAGE) break
     after = { at: page.at(-1)!.createdAt, id: page.at(-1)!.id }
   }
-  for (const s of live) rows.push([c.cell(s.createdAt), `Still signed in${s.method ? `, ${s.method === 'passkey' ? 'with a passkey' : 'with a phone code'}` : ''}`, s.network ?? '', cityAndCountry(s), s.agent ?? '', c.cell(s.expiresAt)])
+  for (const s of live) rows.push([c.cell(s.createdAt), `Still signed in${LIVE_WORDS[s.method ?? ''] ?? ''}`, s.network ?? '', cityAndCountry(s), s.agent ?? '', c.cell(s.expiresAt)])
   const signins = csv(['When', 'What happened', 'Connected from', 'Place', 'Browser', 'Signed in until'], rows)
 
   // Every choice they made: where each privacy setting stands now and each change to it, each group chat they let

@@ -60,7 +60,7 @@ export const sessions = pgTable("sessions", {
 	expiresAt: timestamp("expires_at", { precision: 3, mode: 'date' }).notNull(),
 	// How the person signed in and from where, for the sign-ins and devices of their data export. Kept as long as
 	// the session is (signing out removes it). Null for sessions from before these were kept.
-	/** "code" (a code sent to their phone) or "passkey". */
+	/** "code" (a code sent to their phone), "passkey", or "app" (a page the Android app opened, see parentId). */
 	method: text(),
 	/** The address the sign-in came from (http.ts clientAddress). */
 	network: text(),
@@ -69,9 +69,22 @@ export const sessions = pgTable("sessions", {
 	/** Country and city from the edge's headers, only when the request came through the edge (fromEdge). */
 	country: text(),
 	city: text(),
+	/**
+	 * The app's own session, for a page the Android app opened signed in (web/applink.ts). Such a session lasts an
+	 * hour, is never renewed, and ends when the app's does: signing out of the app deletes this row with it.
+	 */
+	parentId: text("parent_id"),
 }, (table) => [
 	// A person's sessions: their sign-ins and devices in the export, and every session ended when the account goes.
 	index("sessions_user_id").on(table.userId).concurrently(),
+	// The pages an app's session opened, found when that session is deleted (the cascade below asks on every
+	// deleted session, so without this each sign-out would read the whole table).
+	index("sessions_parent_id").on(table.parentId).where(sql`parent_id IS NOT NULL`).concurrently(),
+	foreignKey({
+			columns: [table.parentId],
+			foreignColumns: [table.id],
+			name: "sessions_parent_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
 	// For the retention pass, which removes a sign-in a day after it lapsed.
 	index("sessions_expires_at").on(table.expiresAt).concurrently(),
 	foreignKey({
