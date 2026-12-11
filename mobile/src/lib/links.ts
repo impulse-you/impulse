@@ -13,11 +13,33 @@ export function ownPath(url: string): string | undefined {
 }
 
 /** Where one of Impulse's own paths opens inside the app: a screen of the app, or the signed-in web view. */
-export function routeFor(path: string): { screen: 'chat' } | { screen: 'group'; id: string } | { screen: 'web'; to: string } | { screen: 'browser' } {
+/** The web's pages that have a screen of their own in the app, and that screen. */
+const SCREENS: Record<string, '/settings' | '/privacy' | '/export' | '/account' | '/people' | '/vault' | '/connectors'> = {
+  '/settings': '/settings',
+  '/settings/privacy': '/privacy',
+  '/settings/export': '/export',
+  '/settings/account-management': '/account',
+  '/connections': '/people',
+  '/vault': '/vault',
+}
+
+export type Route =
+  | { screen: 'chat' }
+  | { screen: 'group'; id: string }
+  | { screen: 'app'; to: (typeof SCREENS)[string] }
+  | { screen: 'connect'; to: string }
+  | { screen: 'web'; to: string }
+  | { screen: 'browser' }
+
+export function routeFor(path: string): Route {
   const p = path.split('?')[0]!.replace(/\/$/, '') || '/'
   if (p === '/' || p === '/chat' || p === '/chats') return { screen: 'chat' }
   const g = /^\/chat\/([^/]+)$/.exec(p)
   if (g && g[1] !== 'join') return { screen: 'group', id: decodeURIComponent(g[1]!) }
+  // Connecting an account ends at the service's own sign-in, which refuses to run inside an app: it goes to the
+  // phone's browser, through a link that works once (lib/connect.ts).
+  if (p.startsWith('/api/connect/')) return { screen: 'connect', to: path }
+  if (SCREENS[p]) return { screen: 'app', to: SCREENS[p] }
   // Media is signed and needs no sign-in: the phone's own viewer or browser shows it best.
   if (p.startsWith('/m/')) return { screen: 'browser' }
   return { screen: 'web', to: path }

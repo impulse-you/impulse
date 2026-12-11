@@ -99,7 +99,7 @@ describe('what a link opens', () => {
     expect(routeFor('/m/inbound/u1/a.jpg?s=sig')).toEqual({ screen: 'browser' })
     expect(routeFor('/s/tok123')).toEqual({ screen: 'web', to: '/s/tok123' })
     expect(routeFor('/p/page1')).toEqual({ screen: 'web', to: '/p/page1' })
-    expect(routeFor('/settings/privacy?x=1')).toEqual({ screen: 'web', to: '/settings/privacy?x=1' })
+    expect(routeFor('/settings/general?x=1')).toEqual({ screen: 'web', to: '/settings/general?x=1' })
   })
 })
 
@@ -378,5 +378,23 @@ describe('signing the release build', () => {
     const once = sign(template)
     expect(sign(once)).toBe(once)
     expect(() => sign('android { }')).toThrow(/not shaped as this plugin expects/)
+  })
+})
+
+describe('a link to one of Impulse’s web pages, tapped in the chat', () => {
+  test('connecting an account goes to the phone’s browser, since a service’s sign-in refuses to run inside an app', () => {
+    expect(routeFor('/api/connect/google')).toEqual({ screen: 'connect', to: '/api/connect/google' })
+    expect(routeFor('/api/connect/google?t=tok_1')).toEqual({ screen: 'connect', to: '/api/connect/google?t=tok_1' })
+  })
+
+  test('a page that has a screen in the app opens that screen', () => {
+    expect(routeFor('/settings')).toEqual({ screen: 'app', to: '/settings' })
+    expect(routeFor('/settings/privacy')).toEqual({ screen: 'app', to: '/privacy' })
+    expect(routeFor('/settings/export')).toEqual({ screen: 'app', to: '/export' })
+    expect(routeFor('/settings/account-management')).toEqual({ screen: 'app', to: '/account' })
+    expect(routeFor('/connections')).toEqual({ screen: 'app', to: '/people' })
+    expect(routeFor('/vault')).toEqual({ screen: 'app', to: '/vault' })
+    // One that has none still opens signed in.
+    expect(routeFor('/settings/general')).toEqual({ screen: 'web', to: '/settings/general' })
   })
 })

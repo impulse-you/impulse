@@ -4,6 +4,7 @@
 // its own here (the chat, a group) goes to that screen.
 import { Linking } from 'react-native'
 import { router } from 'expo-router'
+import { openInBrowser } from './connect'
 import { ownPath, routeFor } from './links'
 
 export function openLink(url: string) {
@@ -13,5 +14,8 @@ export function openLink(url: string) {
   if (r.screen === 'chat') return void router.navigate('/')
   if (r.screen === 'group') return void router.push({ pathname: '/group/[id]', params: { id: r.id } })
   if (r.screen === 'browser') return void Linking.openURL(url).catch(() => undefined)
+  if (r.screen === 'app') return void router.push(r.to)
+  // A connect link Impulse sent in the chat: the same way as Connect in Settings.
+  if (r.screen === 'connect') return void openInBrowser(r.to).catch(() => undefined)
   router.push({ pathname: '/web', params: { to: r.to } })
 }

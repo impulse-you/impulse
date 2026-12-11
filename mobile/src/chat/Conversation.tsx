@@ -110,7 +110,9 @@ export function Conversation({ thread, top, topHeight }: ConversationProps) {
             keyboardDismissMode="interactive"
             onEndReached={() => void chat.loadOlder()}
             onEndReachedThreshold={0.6}
-            contentContainerStyle={{ paddingTop: 12, paddingBottom: topHeight + insets.top + 8, flexGrow: 1, justifyContent: 'flex-end' }}
+            // The list is drawn upside down, so its start is the bottom: a short conversation sits just above the
+            // composer, as it does in a messenger, with nothing pushing it up.
+            contentContainerStyle={{ paddingTop: 12, paddingBottom: topHeight + insets.top + 8, flexGrow: 1 }}
             ListHeaderComponent={chat.busy ? <Dots /> : undefined}
             ListFooterComponent={chat.more ? <ActivityIndicator color={c.inkFaint} style={{ marginVertical: 16 }} /> : undefined}
             ListEmptyComponent={empty ? <T tone="faint" style={{ textAlign: 'center', padding: 32, transform: [{ scaleY: -1 }] }}>Say hello to get started.</T> : undefined}
