@@ -253,7 +253,7 @@ export async function gaveUp(userId: string, began: Date, o: { again?: boolean; 
 
 /**
  * Tells the person where today's allowance stands, once a day for each point: that replies are now slower, and
- * that they have stopped. Each is said before the first reply it changes: after the reply that passed the point,
+ * that their new messages now wait for midnight. Each is said before the first reply it changes: after the reply that passed the point,
  * or, when something else passed it (a long task), as the first wake is slowed or held. `pending`: something of
  * theirs is waiting on a slowed reply.
  */
@@ -263,7 +263,7 @@ async function tellLimit(user: User, u: Usage, pending: boolean): Promise<void> 
   if (await messages.hasNoticeToday(user.id, notice, u.resetsAt)) return
   const at = resetWords(u.resetsAt, user.timeZone)
   const text = u.stopped
-    ? `I've used up today's allowance, so I can't reply until ${at}. Anything you send before then is kept, and I'll answer it then.`
+    ? `I've used up today's allowance, so I can't answer new messages until ${at}. What you send before then is kept, and I'll answer it then. Reminders and updates still reach you.`
     : `I've used up today's fast replies, so I'll be slower until ${at}.${pending ? ' Still on it.' : ''}`
   await sendToUser(user, { kind: 'text', text }, { origin: 'reply', notice })
 }
@@ -290,7 +290,7 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   await events.consume(stale.map((e) => e.id))
   const wroteAfter = (e: AgentEvent) => all.some((m) => m.kind === 'message' && m.createdAt >= e.createdAt)
   const held = all.filter((e) => !stale.includes(e) && ((news(e) && !user.lastUserMsgAt) || (kept(e) && !wroteAfter(e))))
-  const evs = all.filter((e) => !stale.includes(e) && !held.includes(e))
+  let evs = all.filter((e) => !stale.includes(e) && !held.includes(e))
   if (!evs.length) return { events: 0, sent: 0, usd: 0, skipped: held.length ? 'held' : 'no events' }
   const consume = () => events.consume(evs.map((e) => e.id))
   if (user.status === 'waitlist') {
@@ -303,20 +303,24 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
     return { events: evs.length, sent: 0, usd: 0, skipped: user.status }
   }
 
-  const { origin, userScheduled, urgent } = originOf(evs)
   const u = await usage(user, now)
-  // Past the whole of today's allowance nothing is answered until their midnight, whatever the wake is for and
-  // however long it has waited: it is left unread and one wake is set for the reset, so nothing they sent is
-  // dropped. They are told once, when they are waiting on something (a message of theirs, the result of a task).
-  if (u.stopped) {
+  // Past the whole of today's allowance, what the person writes is not answered until their midnight: it is left
+  // unread and out of this wake, and one wake is set for the reset, so nothing they sent is dropped. They are told
+  // once. What Impulse sends of itself still goes (a reminder, a check-in, the result of work, the answer to an
+  // approval), so a wake that holds any of those runs without their messages.
+  const wrote = (e: AgentEvent) => e.kind === 'message' || e.kind === 'reset'
+  if (u.stopped && evs.some(wrote)) {
     // The wake is set before anything is said, so a notice that fails to send never costs them their answer. The
     // reset's own wake is still among those waiting while it runs: finding them stopped (this copy's clock is
     // behind), it looks again in a minute.
     const waiting = (await jobs.pending(user.id, 'agent_turn')).filter((j) => (j.payload as { reset?: boolean }).reset).length
     if (waiting <= (opts.reset ? 1 : 0)) await jobs.add('agent_turn', user.id, { reset: true }, new Date((opts.reset ? now : u.resetsAt).getTime() + RESET_MARGIN_MS))
-    if (origin === 'reply' || evs.some((e) => e.kind === 'task_done' || e.kind === 'task_failed' || e.kind === 'task_waiting')) await tellLimit(user, u, false)
-    return { events: evs.length, sent: 0, usd: 0, skipped: 'stopped' }
+    await tellLimit(user, u, false)
+    const waits = evs.filter(wrote).length
+    evs = evs.filter((e) => !wrote(e))
+    if (!evs.length) return { events: waits, sent: 0, usd: 0, skipped: 'stopped' }
   }
+  const { origin, userScheduled, urgent } = originOf(evs)
   // Past today's fast replies they are slowed: this wake runs again after a wait, and whatever arrives meanwhile
   // joins it. The person is told once. Results of work already under way and answers to approvals still go
   // through at once, so nothing started is left hanging.
@@ -390,7 +394,8 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
     input: (await withAttachments(input, evs, userId)) as Parameters<typeof runAgent>[0]['input'],
     effort: origin === 'reply' ? REPLY_EFFORT : 'low',
     maxTurns: 20,
-    interject: (tool) => steer(userId, user.timeZone, evs, tool),
+    // Past the stop their messages wait for midnight, so one that arrives while this wake works does not join it.
+    interject: async (tool) => (u.stopped ? undefined : steer(userId, user.timeZone, evs, tool)),
     shouldStop: () => state.ended,
   })
   let r = await once(context)

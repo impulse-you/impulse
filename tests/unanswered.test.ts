@@ -118,14 +118,10 @@ test('one ceiling far above an ordinary day stops a fault from flooding someone,
   assert.equal(await heldBack(u, NOON), 'daily_cap')
 })
 
-test('no check-in is decided for someone whose replies have stopped for the day', opts, async () => {
+test('a check-in is still decided for someone whose own messages wait for midnight', opts, async () => {
   const u = await person()
   await q(`INSERT INTO spend (id, user_id, model, purpose, input_tokens, output_tokens, cache_read, cache_write, usd, created_at) VALUES (gen_random_uuid(), $1, 'm', 'x', 0, 0, 0, 0, 99, $2)`, [u.id, new Date(NOON.getTime() - 3600_000)])
-  let asked = 0
-  assert.equal(await considerInitiative(u.id, NOON, async () => (asked++, { worth: true, kind: 'time_sensitive', reason: 'x' })), false)
-  assert.equal(await considerEvening(u, EVENING, async () => (asked++, { worth: true, kind: 'night_before', reason: 'x' })), false)
-  assert.equal(asked, 0, 'the model is not asked')
-  assert.equal((await events.pending(u.id)).length, 0, 'and nothing is raised')
-  // The next day it is decided as ever.
-  assert.equal(await considerInitiative(u.id, new Date(NOON.getTime() + 86400_000), async () => (asked++, { worth: true, kind: 'time_sensitive', reason: 'x' })), true)
+  assert.equal((await (await import('../src/agent/usage.ts')).usage(u, NOON)).stopped, true)
+  assert.equal(await considerInitiative(u.id, NOON, async () => ({ worth: true, kind: 'time_sensitive', reason: 'x' })), true)
+  assert.deepEqual((await events.pending(u.id)).map((e) => e.kind), ['initiative'])
 })

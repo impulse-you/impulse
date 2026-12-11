@@ -277,7 +277,7 @@ test("today's usage reaches the agent as a share of the allowance, with when it 
     await spent(1.5, '2026-12-05T04:00:00Z')
     await spent(0.5, '2026-12-05T11:00:00Z')
     const ctx = await buildContext(sam.u, [], now)
-    assert.match(ctx, /Today's usage: 40% of their daily allowance used\. It resets at midnight their time \(in 6 h 30 min\)\. Past 60% each reply waits about 2 minutes before it starts, though answers to approvals, their own reminders and results of work already under way still go at once\. At 100% replies stop until the reset, and what they send meanwhile is kept and answered then\./)
+    assert.match(ctx, /Today's usage: 40% of their daily allowance used\. It resets at midnight their time \(in 6 h 30 min\)\. Past 60% each reply waits about 2 minutes before it starts, though answers to approvals, their own reminders and results of work already under way still go at once\. At 100% what they write is not answered until the reset \(it is kept and answered then\), though reminders, check-ins and results of work under way still reach them\./)
     assert.doesNotMatch(ctx, /being slowed/, 'not past it yet')
     assert.doesNotMatch(ctx.split('\n').find((l) => l.startsWith("Today's usage"))!, /\$|USD|dollar|\d\.\d/i, 'a share, never money')
     // Past the slowing point: the agent knows its replies are being slowed.
@@ -290,6 +290,7 @@ test("today's usage reaches the agent as a share of the allowance, with when it 
     const stopped = await usage(sam.u, now)
     assert.deepEqual([stopped.percent, stopped.over, stopped.stopped], [100, true, true])
     assert.doesNotMatch(usageLine(stopped, sam.u.timeZone, now), /being slowed/)
+    assert.match(usageLine(stopped, sam.u.timeZone, now), /They are at 100% now\. This wake is only for what you are sending them yourself, so do not answer anything they have written since/)
     assert.match(usageLine(over, sam.u.timeZone, now, { used: 3.4, allowance: 10 }), /Calls: 3 of 10 minutes used today/)
     // The people who run Impulse have no allowance.
     process.env.IMPULSE_ADMIN_PHONES = sam.u.phone
@@ -309,11 +310,11 @@ test("today's usage reaches the agent as a share of the allowance, with when it 
 test("Settings says what happens as today's allowance is used: slower replies, then none until midnight", () => {
   assert.equal(usageNote({ over: false, slowSeconds: 120 }), undefined)
   assert.equal(usageNote({ over: true, slowSeconds: 120 }), "You've used today's fast replies, so each reply waits about 2 minutes before it starts, until midnight. Approvals, your reminders and work already under way still go straight through.")
-  assert.equal(usageNote({ over: true, stopped: true, slowSeconds: 120 }), "You've used all of today's allowance, so replies have stopped until midnight. What you send before then is kept and answered then.")
-  assert.equal(usageRule({ slowPercent: 50 }), 'Your allowance resets at midnight where you are. Replies slow down once half of it is used, and stop when it is all used.')
-  assert.equal(usageRule({ slowPercent: 60 }), 'Your allowance resets at midnight where you are. Replies slow down once 60% of it is used, and stop when it is all used.')
-  assert.equal(usageRule({ slowPercent: 100 }), 'Your allowance resets at midnight where you are. Replies stop when it is all used.')
-  assert.equal(usageRule(), 'Your allowance resets at midnight where you are. Replies slow down as it runs low, and stop when it is all used.')
+  assert.equal(usageNote({ over: true, stopped: true, slowSeconds: 120 }), "You've used all of today's allowance, so new messages are not answered until midnight. What you send before then is kept and answered then. Reminders, check-ins and updates on work under way still reach you.")
+  assert.equal(usageRule({ slowPercent: 50 }), 'Your allowance resets at midnight where you are. Replies slow down once half of it is used. When it is all used, new messages wait until midnight.')
+  assert.equal(usageRule({ slowPercent: 60 }), 'Your allowance resets at midnight where you are. Replies slow down once 60% of it is used. When it is all used, new messages wait until midnight.')
+  assert.equal(usageRule({ slowPercent: 100 }), 'Your allowance resets at midnight where you are. When it is all used, new messages wait until midnight.')
+  assert.equal(usageRule(), 'Your allowance resets at midnight where you are. Replies slow down as it runs low. When it is all used, new messages wait until midnight.')
   for (const words of [usageRule(), usageRule({ slowPercent: 50 }), usageNote({ over: true, stopped: true })!]) assert.doesNotMatch(words, /[:;—]|[Pp]aused/, 'no colons, semicolons or em dashes, and never "paused"')
   assert.match(usageNote({ over: true, slowSeconds: 60 })!, /about a minute before/)
   assert.match(usageNote({ over: true, slowSeconds: 30 })!, /about 30 seconds before/)

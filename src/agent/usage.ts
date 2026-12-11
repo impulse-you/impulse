@@ -1,9 +1,10 @@
 // The daily usage allowance (R14.5): each person's model spend per local
 // day, reset at their midnight. It has two points. Past the first, replies
 // are slowed (each waits two minutes), though replies to an approval already
-// in flight still go through at once. Past the second, replies stop until
-// the reset, and what the person sends meanwhile is kept and answered then.
-// The person is told once at each point. Calls have their own allowance, in
+// in flight still go through at once. Past the second, what the person
+// writes is not answered until the reset: it is kept and answered then.
+// What Impulse sends of itself (a reminder, a check-in, the result of work)
+// still goes. The person is told once at each point. Calls have their own allowance, in
 // minutes, with the same reset (see voice/calls.ts).
 //
 // The people who run Impulse (IMPULSE_ADMIN_PHONES) have no allowance: they test and demo it all day.
@@ -55,7 +56,7 @@ export interface Usage {
   slowPercent: number
   /** Past the slowing point. */
   over: boolean
-  /** Past the stop: nothing more is answered until the reset. */
+  /** Past the stop: what they write is not answered until the reset. */
   stopped: boolean
   resetsAt: Date
   /** Has no allowance at all (runs Impulse). */
@@ -93,5 +94,5 @@ export function usageLine(u: Usage, timeZone: string, now: Date, calls?: { used:
   if (u.unlimited) return `Today's usage: no daily allowance (they help run Impulse), so their replies are never slowed or stopped.${callsLine}`
   const wait = u.slowSeconds >= 90 ? `${Math.round(u.slowSeconds / 60)} minutes` : u.slowSeconds >= 60 ? 'a minute' : `${u.slowSeconds} seconds`
   const slow = u.slowPercent < 100 ? ` Past ${u.slowPercent}% each reply waits about ${wait} before it starts, though answers to approvals, their own reminders and results of work already under way still go at once.` : ''
-  return `Today's usage: ${u.percent}% of their daily allowance used. It resets at ${resetWords(u.resetsAt, timeZone)} their time (in ${span(u.resetsAt.getTime() - now.getTime())}).${slow} At 100% replies stop until the reset, and what they send meanwhile is kept and answered then.${u.over && !u.stopped ? ` They are past ${u.slowPercent}% now, so your replies are being slowed.` : ''}${callsLine} If they ask how much they have used, give the percent and when it resets.`
+  return `Today's usage: ${u.percent}% of their daily allowance used. It resets at ${resetWords(u.resetsAt, timeZone)} their time (in ${span(u.resetsAt.getTime() - now.getTime())}).${slow} At 100% what they write is not answered until the reset (it is kept and answered then), though reminders, check-ins and results of work under way still reach them.${u.stopped ? ' They are at 100% now. This wake is only for what you are sending them yourself, so do not answer anything they have written since their messages stopped being answered. It is answered after the reset.' : u.over ? ` They are past ${u.slowPercent}% now, so your replies are being slowed.` : ''}${callsLine} If they ask how much they have used, give the percent and when it resets.`
 }

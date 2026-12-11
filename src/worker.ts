@@ -340,12 +340,6 @@ export const EVENING_BATCH = 5_000
  * is the main agent woken (and the send policy still caps how often it may speak first). True when it woke them.
  */
 export async function considerInitiative(userId: string, now: Date, check: Check = initiativeCheck): Promise<boolean> {
-  // Someone whose replies have stopped for the day is not decided on: the check costs, and what it raised would
-  // reach them at midnight, stale.
-  if (await stoppedNow(userId, now)) {
-    await events.note(userId, 'initiative_check', { reason: 'held back (replies have stopped for today)' }, now)
-    return false
-  }
   // A message the send would hold back (the day's ceiling is reached) is not worth deciding on, nor a reply turn to
   // write it. Check-ins that went unanswered hold nothing back: most need no answer (agent/policy.ts).
   const held = await heldBackNow(userId, now)
@@ -388,12 +382,6 @@ async function ceilingReached() {
 async function heldBackNow(userId: string, now: Date) {
   const u = await users.byId(userId)
   return u ? (await import('./agent/outbox.ts')).heldBack(u, now) : undefined
-}
-
-/** Whether this person's replies have stopped for the day (agent/usage.ts): a wake made now would only wait for their midnight. */
-async function stoppedNow(userId: string, now: Date) {
-  const u = await users.byId(userId)
-  return !!u && (await (await import('./agent/usage.ts')).usage(u, now)).stopped
 }
 
 /** Queues a check-in job for each person due one (see INITIATIVE_EVERY_MS). Returns how many it queued. */
@@ -450,10 +438,6 @@ export async function considerEvening(u: { id: string; timeZone: string }, now: 
   if (!mayRaise('night_before', prefs) && !mayRaise('weekend', prefs)) return false
   // As the check-in pass: at the day's ceiling nothing is decided. Noted, so that an evening that said nothing
   // about tomorrow leaves a trace of why (one once left none).
-  if (await stoppedNow(u.id, now)) {
-    await events.note(u.id, 'initiative_check', { reason: 'held back (replies have stopped for today)', evening: true }, now)
-    return false
-  }
   const held = await heldBackNow(u.id, now)
   if (held) {
     await events.note(u.id, 'initiative_check', { reason: `held back (${held})`, evening: true }, now)
