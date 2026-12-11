@@ -150,8 +150,8 @@ export function Composer({ thread, onSend, onVoice, above }: { thread: string; o
       live.current = true
       starting.current = false
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined)
-      // Stop, Send or the cross was pressed while the recorder was starting.
-      const late = wanted.current
+      // Stop, Send or the cross was pressed while the recorder was starting, or the app was left meanwhile.
+      const late = wanted.current ?? (AppState.currentState === 'active' ? undefined : 'end')
       wanted.current = undefined
       if (late) await act(late)
     } catch {
@@ -170,10 +170,11 @@ export function Composer({ thread, onSend, onVoice, above }: { thread: string; o
   useEffect(() => {
     if (atRef.current === 'recording' && live.current && seen.current && !state.isRecording) onRef.current('cut')
   }, [state.isRecording])
-  // Leaving the app stops a recording and keeps it.
+  // Leaving the app stops a recording and keeps it. The phone's own question about the microphone also takes the
+  // screen for a moment, while the recorder is still starting: that is not leaving.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (now) => {
-      if (now !== 'active') onRef.current('away')
+      if (now !== 'active' && !starting.current) onRef.current('away')
     })
     return () => sub.remove()
   }, [])
@@ -290,7 +291,7 @@ export function Composer({ thread, onSend, onVoice, above }: { thread: string; o
             </View>
           )}
           {recording ? (
-            <View style={{ flex: 1, height: 56, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <View style={{ flex: 1, height: 56, flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 10 }}>
               <Pressable accessibilityRole="button" accessibilityLabel="Throw this voice note away" onPress={() => on('discard')} hitSlop={6} style={round}>
                 <X size={20} color={c.inkSoft} />
               </Pressable>

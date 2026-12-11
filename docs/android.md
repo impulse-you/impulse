@@ -97,13 +97,24 @@ The `android/` folder is generated each time. Never edit it by hand: native sett
 ### Scripted flows on a phone
 
 `mobile/flows/` holds one Maestro flow per thing a person does: signing in, sending a message, Back from every
-screen, a voice note, and a reply arriving as a notification with the app closed, swiped away, and only just left.
+screen, a voice note, the plus menu, and a reply arriving as a notification with the app closed, swiped away, and
+only just left.
 `mobile/scripts/phone-flows.sh` runs them in order on the app's own build, against a server on this machine, and
 its first lines say how to start that server. The three notification flows run only with `NOTIFICATIONS=1`, since
 they need Firebase and a model that answers.
 
 The five that need no Firebase pass on an emulator (Android 16, 2026-12-12). The three notification flows have
 not been run.
+
+### Attaching, by hand
+
+The system's camera and its two pickers are not Impulse's screens and are brittle to script, so these are checked
+by hand on an emulator or a phone, with files put there first (`adb push photo.jpg /sdcard/Pictures/`, then
+`adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/photo.jpg`):
+a photo from the library, several at once, a file from Files, a shot from the camera, a video with its first frame,
+an item over 64 MB refused, and a send that fails and goes up again. Maestro allows every permission when it starts
+the app, so to see the camera's question take it back first (`adb shell pm revoke you.impulse.app
+android.permission.CAMERA`).
 
 ## Notifications (Firebase)
 
@@ -205,7 +216,8 @@ account and data in the app (Settings, Your account) and on the web.
 | Messages | What the person writes to Impulse and what it answers | The service itself | No |
 | Audio | Voice notes the person records | The service itself | Yes |
 | Contacts | Names and phone numbers from the phone's contacts | Finding people they know on Impulse, inviting others, and looking someone up by name when they ask | Yes |
-| Files | Files Impulse makes for the person | The service itself | No |
+| Photos and videos | Photos and videos the person attaches, and a photo they take with the camera for a message | The service itself | Yes |
+| Files | Files the person attaches, and files Impulse makes for them | The service itself | Yes |
 | Device or other IDs | The token Firebase gives the phone for notifications | Notifications | Yes |
 
 Nothing is sold, and contacts are shared with nobody.
@@ -230,6 +242,5 @@ people already on Impulse.
 
 ## Not in the app yet
 
-Outside issue #348: the button for attaching photos, camera shots and documents, location, calls, passkeys,
-starred and forwarded messages, and the iPhone app. Importing from Instinct opens the web page signed in, since it
-needs a file to be chosen.
+Outside issue #348: location, calls, passkeys, starred and forwarded messages, and the iPhone app. Importing from
+Instinct opens the web page signed in.

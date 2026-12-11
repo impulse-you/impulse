@@ -117,7 +117,8 @@ export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, lab
           <View style={[{ backgroundColor: bg, borderRadius: 22, overflow: 'hidden' }, voice ? ring(c, dark) : null]}>
             {pictures.length ? (
               <View>
-                <Pictures files={pictures} onImage={onImage} />
+                {/* A picture that was not sent is not opened: a tap anywhere on the message tries again. */}
+                <Pictures files={pictures} onImage={failed && onRetry ? onRetry : onImage} />
                 {typeof progress === 'number' ? <GoingUp done={progress} /> : null}
               </View>
             ) : null}

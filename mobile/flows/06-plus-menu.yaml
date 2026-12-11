@@ -1,0 +1,31 @@
+# The plus button's menu, as in Instinct's app: four lines on a small card above the button. Back closes it, a tap
+# outside closes it, and Voice note starts a recording. Choosing a photo or a file leaves Impulse's own screens for
+# the phone's, so those are checked by hand (docs/android.md).
+appId: you.impulse.app
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Message"
+    timeout: 30000
+
+- tapOn: "Attach"
+- assertVisible: "Camera"
+- assertVisible: "Photo library"
+- assertVisible: "Files"
+- assertVisible: "Voice note"
+- back
+- assertNotVisible: "Photo library"
+- assertVisible: "Message"
+
+- tapOn: "Attach"
+- assertVisible: "Photo library"
+- tapOn:
+    point: "50%, 25%"
+- assertNotVisible: "Photo library"
+
+- tapOn: "Attach"
+- tapOn: "Voice note"
+- assertVisible: "Recording"
+- tapOn: "Throw this voice note away"
+- assertVisible: "Message"
+- assertNotVisible: "Recording"
