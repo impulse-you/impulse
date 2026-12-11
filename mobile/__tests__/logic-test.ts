@@ -5,6 +5,7 @@ import { birthDate } from '@/lib/birth'
 import { findCountries, flag } from '@/lib/country-find'
 import { ownPath, routeFor } from '@/lib/links'
 import { readEvents } from '@/lib/sse'
+import { tooOld } from '@/lib/version'
 import { bars } from '@/chat/bars'
 import { rowsOf } from '@/chat/rows'
 import { pendingItem, statusOf } from '@/chat/status'
@@ -120,5 +121,16 @@ describe('the sign-in screens', () => {
     expect(bars([0, 100, 50, 50], 2)).toEqual([0.5, 0.5])
     expect(bars([0, 0], 2)).toEqual([0.12, 0.12])
     expect(bars([100, 100, 100], 6)).toHaveLength(6)
+  })
+})
+
+describe('a build the server no longer serves', () => {
+  test('only a numbered build older than the oldest served is too old', () => {
+    expect(tooOld(3, 5)).toBe(true)
+    expect(tooOld(5, 5)).toBe(false)
+    expect(tooOld(9, 5)).toBe(false)
+    // A developer's build has no number, and a server that could not be asked says nothing.
+    expect(tooOld(0, 5)).toBe(false)
+    expect(tooOld(3, undefined)).toBe(false)
   })
 })
