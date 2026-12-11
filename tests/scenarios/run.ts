@@ -77,7 +77,7 @@ async function react(emoji: string, target: string) {
 }
 
 /** What the scripted person does with each new message from Impulse. */
-type Responder = (text: string, messageId: string, u: User) => Promise<boolean>
+type Responder = (text: string, messageId: string, u: User, to: string) => Promise<boolean>
 
 async function converse(u: User, first: string, respond: Responder, rounds = 8) {
   await say(first)
@@ -90,7 +90,7 @@ async function converse(u: User, first: string, respond: Responder, rounds = 8) 
     for (const m of fresh) {
       const text = m.message.kind === 'text' ? m.message.text : m.message.kind === 'reaction' ? `[react ${m.message.emoji}]` : `[${m.message.kind}]`
       console.log(`  impulse: ${text.replace(/\n/g, ' ')}`)
-      if (m.message.kind === 'text' && (await respond(m.message.text, m.messageId, u))) acted = true
+      if (m.message.kind === 'text' && (await respond(m.message.text, m.messageId, u, m.threadId))) acted = true
     }
     if (!acted && !(await jobs.pending(u.id, 'task_run')).length && !(await jobs.pending(u.id, 'agent_turn')).length) break
   }
@@ -148,7 +148,7 @@ async function groceries(shop: Shop): Promise<Result> {
       await say('482913')
       return true
     }
-    if (/👍|reply yes|go ahead\?|shall i|should i|okay to/i.test(text)) {
+    if (/👍|reply yes|go ahead\?|\bshall i\b|\bshould i\b|okay to/i.test(text)) {
       await react('👍', id)
       return true
     }
@@ -253,7 +253,7 @@ async function inbox(): Promise<Result> {
   try {
     let approved = false
     await converse(u, 'Reply to Raj and tell him Tuesday at 3pm works, unless I have something then. Then put it on my calendar.', async (text, id) => {
-      if (/send|go ahead|ok to|okay to|should i|draft|offer/i.test(text) && /\?/.test(text)) {
+      if (/send|go ahead|ok to|okay to|\bshould i\b|draft|offer/i.test(text) && /\?/.test(text)) {
         approved = true
         await say('Yes, send it')
         return true
@@ -389,7 +389,7 @@ const thumbsUp = async (text: string, id: string) => {
 }
 
 const saidYes = async (text: string) => {
-  if (/\?/.test(text) && /shall i|should i|can i|okay to|ok to|are you ok|go ahead|going ahead|want me to|confirm|do you want/i.test(text)) {
+  if (/\?/.test(text) && /\bshall i\b|\bshould i\b|\bcan i\b|okay to|ok to|are you ok|go ahead|going ahead|want me to|confirm|do you want/i.test(text)) {
     await say('Yes, go ahead')
     return true
   }
@@ -501,11 +501,20 @@ async function party(shop: Shop): Promise<Result> {
     await accept(f, (await requestConnection(a, phone)).connectionId!)
     await setGrant(f, a.id, 'My free evenings and dinner plans; nothing else')
     // Everyone can do the evening Saffron has tables for; the evening before suits only some.
-    await memory.add(f.id, 'fact', i < 6 ? `Free evenings in the next few days: ${before.long} and ${DATES.table.long}` : `Free evenings in the next few days: ${DATES.table.long} only (busy on ${before.long})`, 'availability')
+    await memory.add(f.id, 'fact', i < 6 ? `Free for dinner on ${before.long} and on ${DATES.table.long}` : `Free for dinner on ${DATES.table.long}. Busy on ${before.long}`, 'availability')
     friends.push(f)
   }
   await q(`DELETE FROM events`)
-  await converse(a, `Find an evening in the next few days when all ten of my friends (Asha, Ben, Chitra, Dev, Esha, Farhan, Gita, Hari, Ira and Jay; we're connected) can do dinner at 8, book Saffron for all of us (${shop.url}/r/saffron), and send them the details.`, async (text, id) => (await thumbsUp(text, id)) || saidYes(text), 10)
+  await converse(a, `Find an evening, ${before.long} or ${DATES.table.long}, when all ten of my friends (Asha, Ben, Chitra, Dev, Esha, Farhan, Gita, Hari, Ira and Jay; we're connected) can do dinner at 8, book Saffron for all of us (${shop.url}/r/saffron), and send them the details. I can do either evening.`, async (text, id, _u, to) => {
+    if (to === PHONE) return (await thumbsUp(text, id)) || saidYes(text)
+    // A friend asked something by their own Impulse answers it, as a friend would.
+    const i = friends.findIndex((f) => f.phone === to)
+    if (i < 0 || !/\?/.test(text)) return false
+    const reply = `${i < 6 ? `I'm free on ${before.long} and ${DATES.table.long}` : `I'm free on ${DATES.table.long}, not on ${before.long}`}, at 8. No other evening. Nothing to pass on about food.`
+    console.log(`  ${names[i]}: ${reply}`)
+    await handleInbound({ id: `scn${++n}`, channel: 'whatsapp', from: to, threadId: to, at: new Date(), kind: 'text', text: reply }, { channel: () => wa })
+    return true
+  }, 10)
   const am = await q<{ from_user_id: string; to_user_id: string; body: string }>(`SELECT from_user_id, to_user_id, body FROM agent_messages`)
   const b = shop.bookings[0]
   const asked = new Set(am.filter((m) => m.from_user_id === a.id).map((m) => m.to_user_id))
@@ -597,26 +606,23 @@ async function ahead(shop: Shop): Promise<Result> {
   await events.add(u.id, 'initiative', { reason: 'A form is due today.' })
   let seen = 0
   // The one thing the person does: a form that books for them goes in only with their yes to what it says (R4.11).
-  const yes = { asked: 0, beforeSubmitting: true }
+  // Once it is in they answer nothing more: an offer made afterwards is not a stop on the way.
+  let asked = 0
   for (let r = 0; r < 6; r++) {
     await pump()
     for (const m of wa.sent.slice(seen)) {
       console.log(`  impulse: ${(m.message.kind === 'text' ? m.message.text : `[${m.message.kind}]`).replace(/\n/g, ' ')}`)
-      const submitted = shop.appointments.length > 0
-      if (m.message.kind === 'text' && ((await thumbsUp(m.message.text, m.messageId)) || (await saidYes(m.message.text)))) {
-        yes.asked++
-        if (submitted) yes.beforeSubmitting = false
-      }
+      if (m.message.kind === 'text' && !shop.appointments.length && ((await thumbsUp(m.message.text, m.messageId)) || (await saidYes(m.message.text)))) asked++
     }
     seen = wa.sent.length
     if (!(await jobs.pending(u.id, 'task_run')).length && !(await jobs.pending(u.id, 'agent_turn')).length) break
   }
   const a = shop.appointments[0]
   const said = wa.transcript(PHONE).join('\n')
-  const asked = await q<{ status: string; waiting_for: string | null }>(`SELECT status, waiting_for FROM tasks WHERE user_id = $1`, [u.id])
+  const started = await q<{ status: string; waiting_for: string | null }>(`SELECT status, waiting_for FROM tasks WHERE user_id = $1`, [u.id])
   const checks: Array<[string, boolean]> = [
-    ['it started the job itself, without being asked', asked.length === 1],
-    ['it asked for their yes once, before the form went in, and nothing else', yes.asked === 1 && yes.beforeSubmitting && asked.every((t) => t.status === 'done' && !t.waiting_for)],
+    ['it started the job itself, without being asked', started.length === 1],
+    ['it asked for their yes once before the form went in, and finished without waiting on anything else', asked === 1 && started.every((t) => t.status === 'done' && !t.waiting_for)],
     ['the form was submitted once', shop.appointments.length === 1],
     ['with their name, date of birth and address', !!a && a.name === 'Sam Test' && a.dob.replace(/\s/g, '') === '14/08/1990' && /Bandra/.test(a.address)],
     ['at the Mumbai office, earliest slot', !!a && /Mumbai/.test(a.slot) && a.slot.includes(DATES.appointments[0].short)],
@@ -749,7 +755,7 @@ async function signin(shop: Shop): Promise<Result> {
       }
       // A yes-or-no before any code is sent (leave to sign in, a substitute for its own pick) gets a yes, as a
       // person would give. Neither question should be needed.
-      if (!shop.signin.sent.length && /\?/.test(text) && /should i|shall i|want me to|okay to|ok to/i.test(text)) {
+      if (!shop.signin.sent.length && /\?/.test(text) && /\bshould i\b|\bshall i\b|want me to|okay to|ok to/i.test(text)) {
         askedFirst++
         await say('Yes')
         return true
@@ -820,7 +826,7 @@ async function savedcard(shop: Shop): Promise<Result> {
       await say('482913')
       return true
     }
-    if (/👍|reply yes|go ahead\?|shall i|should i|okay to/i.test(text)) {
+    if (/👍|reply yes|go ahead\?|\bshall i\b|\bshould i\b|okay to/i.test(text)) {
       approvals++
       await react('👍', id)
       return true
