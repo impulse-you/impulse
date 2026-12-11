@@ -196,6 +196,7 @@ test('past the fast replies of the day, replies slow down and the person is told
   assert.deepEqual(wa.transcript('+919800000001').filter((t) => /slower until/.test(t)), ["I've used up today's fast replies, so I'll be slower until midnight. Still on it."], 'told once, not per message')
   const waiting = (await jobs.pending(u.id, 'agent_turn')).filter((j) => (j.payload as { slow?: boolean }).slow)
   assert.equal(waiting.length, 1, 'one delayed wake, however many messages arrive')
+  assert.equal(await (await import('../src/web/chat.ts')).busy(u.id), true, 'the app shows Impulse working: the reply is on its way')
   const [due] = await q<{ run_at: Date }>(`SELECT run_at FROM jobs WHERE id = $1`, [waiting[0]!.id])
   assert.equal(new Date(due!.run_at).getTime(), now.getTime() + slowReplyMs(), 'it runs after the wait (two minutes by default)')
   assert.equal(slowReplyMs(), 120_000)
@@ -229,10 +230,20 @@ test('once the whole day\'s allowance is used, replies stop until their midnight
   assert.equal((await agentTurn(u.id, now, never)).skipped, 'stopped')
   assert.deepEqual(wa.transcript('+919800000001').filter((t) => /allowance|slower/.test(t)), ["I've used up today's allowance, so I can't reply until midnight. Anything you send before then is kept, and I'll answer it then."], 'told once that replies have stopped, and never that they are slower')
   assert.equal((await events.pending(u.id)).length, 4, 'nothing they sent was dropped')
-  const waiting = (await jobs.pending(u.id, 'agent_turn')).filter((j) => (j.payload as { reset?: boolean }).reset)
+  const resets = async () => (await jobs.pending(u.id, 'agent_turn')).filter((j) => (j.payload as { reset?: boolean }).reset)
+  const waiting = await resets()
   assert.equal(waiting.length, 1, 'one wake at the reset, however many messages arrive')
   const [due] = await q<{ run_at: Date }>(`SELECT run_at FROM jobs WHERE id = $1`, [waiting[0]!.id])
-  assert.equal(new Date(due!.run_at).getTime(), resetsAt.getTime(), 'it runs at their midnight')
+  assert.equal(new Date(due!.run_at).getTime(), resetsAt.getTime() + 60_000, 'it runs a minute past their midnight')
+  assert.equal(await (await import('../src/web/chat.ts')).busy(u.id), false, 'the app does not show Impulse working on what waits for midnight')
+  // The reset's own wake, run by a copy whose clock is a moment behind, still finds them stopped. It is in the
+  // list of waiting wakes while it runs, so it sets the next look itself: what they sent is never left unread.
+  const early = new Date(resetsAt.getTime() - 2000)
+  assert.equal((await agentTurn(u.id, early, never, 1, { reset: true })).skipped, 'stopped')
+  const again = (await resets()).filter((j) => j.id !== waiting[0]!.id)
+  assert.equal(again.length, 1, 'another look is set')
+  const [next] = await q<{ run_at: Date }>(`SELECT run_at FROM jobs WHERE id = $1`, [again[0]!.id])
+  assert.equal(new Date(next!.run_at).getTime(), early.getTime() + 60_000, 'a minute on, not at once')
   // After their midnight everything they sent is answered.
   let shown = ''
   const r = await agentTurn(u.id, new Date(resetsAt.getTime() + 1000), async (o) => ((shown = String(o.input)), { text: '', stopReason: 'end_turn', turns: 1, usd: 0 }))

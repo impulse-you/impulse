@@ -8,7 +8,8 @@ import { Readable } from 'node:stream'
 import { AuthError } from './auth.ts'
 import { orm, q, tx } from '../db/pool.ts'
 import * as t from '../db/schema.ts'
-import { identities, messages, type User } from '../db/repo.ts'
+import { identities, messages, users, type User } from '../db/repo.ts'
+import { usage } from '../agent/usage.ts'
 import { changed } from '../db/changes.ts'
 import { handleInbound } from '../gateway/inbound.ts'
 import { eventItem, intake, nextInChat } from '../gateway/intake.ts'
@@ -267,7 +268,11 @@ export async function history(userId: string, o: { before?: Date; now?: Date; gr
 export async function busy(userId: string, now = new Date()): Promise<boolean> {
   const [r] = await q<{ busy: boolean }>(`SELECT EXISTS (SELECT 1 FROM events WHERE user_id = $1 AND consumed_at IS NULL AND kind IN ('message', 'answer', 'reset'))
     OR EXISTS (SELECT 1 FROM jobs WHERE user_id = $1 AND kind = 'agent_turn' AND done_at IS NULL AND locked_at > $2) AS busy`, [userId, new Date(now.getTime() - 10 * 60_000)])
-  return !!r?.busy
+  if (!r?.busy) return false
+  // Once replies have stopped for the day (agent/usage.ts), what they sent waits for their midnight: nobody is
+  // working on it, and the chat must not show Impulse typing for hours.
+  const u = await users.byId(userId)
+  return !(u && (await usage(u, now)).stopped)
 }
 
 /** Whether the group's Impulse is working on a reply. */

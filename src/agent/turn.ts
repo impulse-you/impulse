@@ -268,8 +268,11 @@ async function tellLimit(user: User, u: Usage, pending: boolean): Promise<void> 
   await sendToUser(user, { kind: 'text', text }, { origin: 'reply', notice })
 }
 
-/** `opts.waited`: this wake already waited out the slow-down, so it runs now. */
-export async function agentTurn(userId: string, now = new Date(), run: typeof runAgent = runAgent, attempt = 1, opts: { waited?: boolean } = {}): Promise<TurnResult> {
+/** How long past their midnight the wake for the reset runs, so a copy whose clock is a moment behind still sees the new day. */
+const RESET_MARGIN_MS = 60_000
+
+/** `opts.waited`: this wake already waited out the slow-down, so it runs now. `opts.reset`: this wake is the one set for the day's reset. */
+export async function agentTurn(userId: string, now = new Date(), run: typeof runAgent = runAgent, attempt = 1, opts: { waited?: boolean; reset?: boolean } = {}): Promise<TurnResult> {
   const user = await users.byId(userId)
   if (!user) return { events: 0, sent: 0, usd: 0, skipped: 'no user' }
   // Events are marked handled only after the turn succeeds: if it throws, the
@@ -306,8 +309,12 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   // however long it has waited: it is left unread and one wake is set for the reset, so nothing they sent is
   // dropped. They are told once, when they are waiting on something (a message of theirs, the result of a task).
   if (u.stopped) {
+    // The wake is set before anything is said, so a notice that fails to send never costs them their answer. The
+    // reset's own wake is still among those waiting while it runs: finding them stopped (this copy's clock is
+    // behind), it looks again in a minute.
+    const waiting = (await jobs.pending(user.id, 'agent_turn')).filter((j) => (j.payload as { reset?: boolean }).reset).length
+    if (waiting <= (opts.reset ? 1 : 0)) await jobs.add('agent_turn', user.id, { reset: true }, new Date((opts.reset ? now : u.resetsAt).getTime() + RESET_MARGIN_MS))
     if (origin === 'reply' || evs.some((e) => e.kind === 'task_done' || e.kind === 'task_failed' || e.kind === 'task_waiting')) await tellLimit(user, u, false)
-    if (!(await jobs.pending(user.id, 'agent_turn')).some((j) => (j.payload as { reset?: boolean }).reset)) await jobs.add('agent_turn', user.id, { reset: true }, u.resetsAt)
     return { events: evs.length, sent: 0, usd: 0, skipped: 'stopped' }
   }
   // Past today's fast replies they are slowed: this wake runs again after a wait, and whatever arrives meanwhile
