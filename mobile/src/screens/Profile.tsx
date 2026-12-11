@@ -5,6 +5,7 @@ import { KeyboardAvoidingView, Pressable, ScrollView, View, type TextInputInstan
 import { AGE_HINT, GENDERS } from '@shared/signin'
 import { api, reason } from '@/lib/api'
 import { birthDate } from '@/lib/birth'
+import { startFirstRun } from '@/lib/first-run'
 import { useSession } from '@/lib/session'
 import { Button, ErrorLine, Field, Screen, T } from '@/ui/kit'
 import { F, useTheme } from '@/theme'
@@ -34,6 +35,8 @@ export default function Profile() {
     setError(undefined)
     try {
       await api('/me/profile', { name: name.trim(), email: email.trim(), birthDate: born, gender })
+      // Someone who has just signed up is offered Google next, once (screens/ConnectGoogle.tsx).
+      await startFirstRun()
       // The guarded screens move on once the server says the profile is there.
       await session.refresh()
     } catch (e) {

@@ -22,3 +22,12 @@ export const GENDERS = [
   { value: 'unspecified', label: 'Prefer not to say' },
 ] as const
 export const AGE_HINT = 'You must be 18 or over to use Impulse.'
+
+/** What Impulse does with each part of Google, on the step that offers to connect it. */
+export const GOOGLE_PARTS = [
+  { key: 'mail', name: 'Gmail', does: 'Points out the emails that need you' },
+  { key: 'calendar', name: 'Calendar', does: "Gets you ready for what's coming up" },
+  { key: 'contacts', name: 'Contacts', does: "Knows who you're talking about" },
+  { key: 'drive', name: 'Drive', does: 'Finds, writes and shares your docs' },
+] as const
+export const GOOGLE_STEP = { title: 'Make Impulse yours', done: 'Google is connected', doneLine: 'Impulse is getting to know your day.', go: 'Continue with Google', skip: 'Not now' } as const

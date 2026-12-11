@@ -52,6 +52,8 @@ function Screens({ fonts }: { fonts: boolean }) {
           <Stack.Screen name="privacy" />
           <Stack.Screen name="connectors" />
           <Stack.Screen name="vault" />
+          <Stack.Screen name="vault-item" />
+          <Stack.Screen name="export" />
         </Stack.Protected>
       </Stack>
     </>

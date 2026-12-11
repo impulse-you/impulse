@@ -3,6 +3,7 @@
 // answer comes back here (the connect link carries this page as its `back`): connected, a moment to say so and
 // on to Say hi; refused or failed, a kind word and both choices again. Anyone with Google connected already goes
 // straight on. Impulse is used from the app the person messages, so the step never leads into the in-app chat.
+import { GOOGLE_PARTS } from '../../../shared/signin.ts'
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
@@ -18,12 +19,9 @@ import { contentShown } from '@/lib/rum'
 import { afterStep, stepNext, stepPath } from '@/lib/first-run'
 
 /** What Impulse does with each part, said as what it does for them. The icons are the ones Settings shows. */
-const PARTS = [
-  { key: 'mail', name: 'Gmail', icon: Mail, does: 'Points out the emails that need you' },
-  { key: 'calendar', name: 'Calendar', icon: Calendar, does: "Gets you ready for what's coming up" },
-  { key: 'contacts', name: 'Contacts', icon: Contact, does: "Knows who you're talking about" },
-  { key: 'drive', name: 'Drive', icon: HardDrive, does: 'Finds, writes and shares your docs' },
-] as const
+// The words are in shared/signin.ts, which the Android app reads too. Each part's picture is the web's own.
+const PART_ICONS = { mail: Mail, calendar: Calendar, contacts: Contact, drive: HardDrive } as const
+const PARTS = GOOGLE_PARTS.map((p) => ({ ...p, icon: PART_ICONS[p.key] }))
 
 /** Google's answer, said kindly. The address's own words are never shown. */
 function whatHappened(error: string): string {

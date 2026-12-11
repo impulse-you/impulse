@@ -3,6 +3,7 @@
 import type { ChatItem } from '@shared/chat'
 import { birthDate } from '@/lib/birth'
 import { findCountries, flag } from '@/lib/country-find'
+import { exportState } from '@/lib/export-rules'
 import { fileDate, linesOf } from '@/lib/lines'
 import { appPath, ownPath, routeFor } from '@/lib/links'
 import { stateOf } from '@/lib/notify-state'
@@ -326,5 +327,19 @@ describe('a card in the chat', () => {
 
   test('a file opens', () => {
     expect(faceOf({ kind: 'file', page: 'p1', title: 'A weekend in the hills', link: 'https://app.impulse.you/p/p1' }, {})).toEqual({ title: 'A weekend in the hills', line: 'A file from Impulse', button: 'Open', action: 'open' })
+  })
+})
+
+describe('a copy of their data', () => {
+  const one = (status: 'preparing' | 'ready' | 'failed' | 'expired') => ({ id: 'e1', status, createdAt: '2026-12-11T10:00:00Z', readyAt: null, expiresAt: null, size: null, downloadedAt: null })
+  test('one that was never asked for, or has expired, can be asked for', () => {
+    expect(exportState(null)).toBe('none')
+    expect(exportState(undefined)).toBe('none')
+    expect(exportState(one('expired'))).toBe('none')
+  })
+  test('the newest one says where it stands', () => {
+    expect(exportState(one('preparing'))).toBe('preparing')
+    expect(exportState(one('ready'))).toBe('ready')
+    expect(exportState(one('failed'))).toBe('failed')
   })
 })

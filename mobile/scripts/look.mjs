@@ -64,7 +64,10 @@ function standIn(page, state) {
     if (path === '/api/connections') return json({ link: 'https://invite.impulse.you/j/tok_made_up', connectionsOn: true, contacts: [{ userId: 'u2', name: 'Meera Shah', phone: '+12025550111', status: 'active', connectionId: 'c1' }, ...(state.asking ? [{ userId: 'u3', name: 'Dev Mehta', phone: '+12025550112', status: 'pending_mine', connectionId: 'c2' }] : [])] })
     if (path === '/api/contacts') return json(state.book ? { connected: true, total: 214, people: [{ name: 'Kiran Bose', phone: '+12025550113', state: 'add' }, { name: 'Farah Khan', phone: '+12025550114', state: 'asked' }] } : { connected: false, total: 0, people: [] })
     if (path === '/api/contacts/list') return json({ more: true, next: 'x', items: [{ name: 'Bala', phone: '+12025550120' }, { name: 'Chitra Nair', phone: '+12025550121' }, { name: '+12025550122', phone: '+12025550122' }, { name: 'Dinesh', phone: '+12025550123' }, { name: 'Esha Roy', phone: '+12025550124' }] })
-    if (path === '/api/connectors') return json({ connectors: [{ id: 'google', name: 'Google', connected: true, accounts: ['asha@example.com'] }, { id: 'notion', name: 'Notion', connected: false, accounts: [] }] })
+    if (path === '/api/connectors') return json({ connectors: [{ id: 'google', name: 'Google Workspace', connected: true, accounts: ['asha@example.com'], broken: [] }, { id: 'notion', name: 'Notion', connected: false, accounts: [], broken: [] }] })
+    if (path === '/api/vault') return json({ items: [{ id: 'v1', section: 'login', label: 'Amazon', hint: null, sites: ['amazon.com'], fields: ['username', 'password'] }, { id: 'v2', section: 'card', label: 'Visa', hint: 'ending 4242', sites: [], fields: ['number'] }] })
+    if (path === '/api/vault/v1') return json({ section: 'login', label: 'Amazon', sites: ['amazon.com'], fields: { username: 'asha' }, kept: ['password'] })
+    if (path === '/api/me/exports') return json({ current: { id: 'e1', status: 'ready', createdAt: minutesAgo(90), readyAt: minutesAgo(60), expiresAt: minutesAgo(-60 * 24 * 6), size: 18400000, downloadedAt: null }, history: [] })
     if (path === '/api/pages') return json({ more: false, items: [{ id: 'p1', title: 'A weekend in the hills, two hotels compared', at: minutesAgo(60 * 24), kind: 'page', public: false, link: 'https://app.impulse.you/p/p1' }, { id: 'p2', title: 'A 7-day vegetarian meal plan', at: minutesAgo(60 * 24 * 10), kind: 'page', public: true, link: 'https://files.impulse.you/p2-meal-plan' }] })
     if (path === '/api/chats') return json({ chats: [{ id: 'impulse', name: 'Impulse', isGroup: false, unread: 0 }, ...(state.groups ?? [])] })
     if (path === '/api/chat/search') return json({ items: [{ id: 's1', at: minutesAgo(60 * 30), from: 'impulse', text: 'Dinner is booked for 8 at the place by the lake.', thread: 'impulse', chat: 'Impulse' }, { id: 's2', at: minutesAgo(60 * 80), from: 'me', text: 'Can you move dinner to Saturday?', thread: 'g1', chat: 'Weekend trip' }] })
@@ -128,6 +131,14 @@ for (const dark of [false, true]) {
     impulse('k5', 3, 'A weekend in the hills', { card: { kind: 'file', page: 'p1', title: 'A weekend in the hills, two hotels compared', link: 'https://app.impulse.you/p/p1' } }),
   ]
   await look('15-cards', { dark, signedIn: true, state: { chat: { items: withCards } } })
+  const toSettings = async (page) => { await page.getByLabel('Settings').click(); await page.waitForTimeout(900) }
+  const row = (name) => async (page) => { await toSettings(page); await page.getByText(name, { exact: true }).click(); await page.waitForTimeout(1000) }
+  await look('16-account', { dark, signedIn: true, act: row('Your account') })
+  await look('17-privacy', { dark, signedIn: true, state: { book: true }, act: row('Privacy') })
+  await look('18-connectors', { dark, signedIn: true, act: row('Connectors') })
+  await look('19-vault', { dark, signedIn: true, act: row('Vault') })
+  await look('20-vault-item', { dark, signedIn: true, act: async (page) => { await row('Vault')(page); await page.getByText('Amazon', { exact: true }).last().click({ force: true }); await page.waitForTimeout(1000) } })
+  await look('21-export', { dark, signedIn: true, act: async (page) => { await row('Privacy')(page); await page.getByText('Download my data', { exact: true }).last().click({ force: true }); await page.waitForTimeout(1000) } })
   await look('6-profile', { dark, signedIn: true, state: { me: { ...ME, user: { ...ME.user, name: null, email: null } } } })
   await look('7-waitlist', { dark, signedIn: true, state: { me: { ...ME, user: { ...ME.user, status: 'waitlist' } } } })
 }
