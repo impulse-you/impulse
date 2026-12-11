@@ -1,0 +1,114 @@
+// Looks at the app's screens without a phone: the app built for a browser, opened at a phone's size, with the
+// server stood in for by made-up answers. It takes a picture of each screen, in light and in dark, so a screen can
+// be compared with its reference while it is being built. It is not how the app is tested on a phone (that is Expo
+// Go and the app's own build): a browser is not Android, and this shows layout, colours and words only.
+//
+//   cd mobile && npx expo export --platform web --output-dir dist-web && node scripts/look.mjs /tmp/impulse-look
+//
+// Every name, number and message below is made up.
+import { createServer } from 'node:http'
+import { readFile } from 'node:fs/promises'
+import { existsSync, mkdirSync } from 'node:fs'
+import { extname, join } from 'node:path'
+import { createRequire } from 'node:module'
+
+const require = createRequire(new URL('../../package.json', import.meta.url))
+const { chromium } = require('playwright-core')
+const OUT = process.argv[2] ?? '/tmp/impulse-look'
+const ONLY = process.argv[3]
+const DIST = new URL('../dist-web/', import.meta.url).pathname
+mkdirSync(OUT, { recursive: true })
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.ttf': 'font/ttf', '.json': 'application/json', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' }
+const server = createServer(async (req, res) => {
+  const path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
+  const file = join(DIST, path)
+  const real = existsSync(file) && extname(file) ? file : join(DIST, 'index.html')
+  res.writeHead(200, { 'content-type': TYPES[extname(real)] ?? 'application/octet-stream' })
+  res.end(await readFile(real))
+})
+await new Promise((r) => server.listen(0, r))
+const base = `http://127.0.0.1:${server.address().port}`
+
+const minutesAgo = (n) => new Date(Date.now() - n * 60_000).toISOString()
+const ME = { user: { id: 'u1', phone: '+12025550142', name: 'Asha Rao', email: 'asha@example.com', status: 'active', agentEmail: 'asha@mail.impulse.you', timeZone: 'America/New_York', country: 'US', homeChannel: 'whatsapp', trainingOptIn: false, connectionsOn: true, autopayLimit: 0, currency: null, chatted: true, appInstalled: true }, channels: [{ channel: 'whatsapp', address: '+12025550142' }], numbers: { whatsapp: '+12025550100' } }
+const impulse = (id, min, text, more = {}) => ({ id, at: minutesAgo(min), from: 'impulse', channel: 'app', kind: 'text', text, ...more })
+const CHAT = {
+  more: false,
+  busy: false,
+  items: [
+    impulse('m1', 9, 'Welcome to the app, Asha.'),
+    impulse('m2', 9, 'It is the same Impulse you have been texting. From here on you can text me here too.'),
+    impulse('m3', 8, 'I still remember everything, so pick up anything or ask whatever you need. We can keep going on the weekend plans whenever you are ready.'),
+    impulse('m4', 8, 'Notifications are on now, so I can reach you even when the app is closed.'),
+    { id: 'm5', cid: 'c5', at: minutesAgo(6), readAt: minutesAgo(6), from: 'me', channel: 'app', kind: 'text', text: 'Ok' },
+    impulse('m6', 5, 'Here is the plan for *Saturday*:\n1. Brunch at 11\n2. The gallery at 2\n3. Dinner at 8'),
+    { id: 'm7', cid: 'c7', at: minutesAgo(2), readAt: minutesAgo(2), from: 'me', channel: 'app', kind: 'text', text: 'What else can you do in the app?' },
+    impulse('m8', 1, 'Same me, just in the app. Everything we did before still works, and I can reach you here when the app is closed.'),
+  ],
+}
+
+/** The made-up server. `state` lets a screen change what it answers. */
+function standIn(page, state) {
+  return page.route('https://app.impulse.you/**', async (route) => {
+    const req = route.request()
+    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': 'etag' }
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
+    const path = new URL(req.url()).pathname
+    const json = (body, status = 200) => route.fulfill({ status, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    if (path === '/api/config') return json({ turnstileSiteKey: null, country: 'US', siteUrl: 'https://impulse.you', numbers: {} })
+    if (path === '/api/auth/code') return json({ via: 'whatsapp' })
+    if (path === '/api/auth/verify') return json({ token: 'tok-look', isNew: false, needsProfile: false, status: 'active' })
+    if (path === '/api/me') return state.signedIn ? json(state.me ?? ME) : json({ error: 'Please sign in.' }, 401)
+    if (path === '/api/chat') return json({ ...CHAT, ...(state.chat ?? {}) })
+    if (path === '/api/chat/stream') return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'text/event-stream' }, body: 'data: {"t":"ready"}\n\n' })
+    return json({ ok: true })
+  })
+}
+
+const browser = await chromium.launch()
+const shots = []
+async function look(name, { dark = false, signedIn = false, state = {}, act } = {}) {
+  if (ONLY && !name.startsWith(ONLY)) return
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, colorScheme: dark ? 'dark' : 'light', hasTouch: true, isMobile: true })
+  if (signedIn) await ctx.addInitScript(() => localStorage.setItem('secret:impulse.session', 'tok-look'))
+  const page = await ctx.newPage()
+  page.on('pageerror', (e) => console.log(`[${name}] page error: ${e.message}`))
+  await standIn(page, { signedIn, ...state })
+  await page.goto(base)
+  await page.waitForTimeout(1200)
+  if (act) await act(page)
+  await page.waitForTimeout(500)
+  const file = join(OUT, `${name}${dark ? '-dark' : ''}.png`)
+  await page.screenshot({ path: file })
+  shots.push(file)
+  await ctx.close()
+}
+
+const toSignIn = async (page) => {
+  await page.getByText('Tap anywhere to get started').click()
+  await page.waitForTimeout(600)
+}
+const typeNumber = async (page) => {
+  await toSignIn(page)
+  await page.getByLabel('Phone number').fill('202 555 0142')
+}
+const toCode = async (page) => {
+  await typeNumber(page)
+  await page.getByText('Send code').click()
+  await page.waitForTimeout(600)
+}
+
+for (const dark of [false, true]) {
+  await look('1-welcome', { dark })
+  await look('2-signin', { dark, act: typeNumber })
+  await look('3-code', { dark, act: toCode })
+  await look('4-home', { dark, signedIn: true })
+  await look('5-home-working', { dark, signedIn: true, state: { chat: { busy: true, items: CHAT.items.slice(0, 7) } } })
+  await look('6-profile', { dark, signedIn: true, state: { me: { ...ME, user: { ...ME.user, name: null, email: null } } } })
+  await look('7-waitlist', { dark, signedIn: true, state: { me: { ...ME, user: { ...ME.user, status: 'waitlist' } } } })
+}
+
+await browser.close()
+server.close()
+console.log(shots.join('\n'))

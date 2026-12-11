@@ -1,0 +1,45 @@
+{
+  "expo": {
+    "name": "Impulse",
+    "slug": "impulse",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/brand/icon.png",
+    "scheme": "impulse",
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "package": "you.impulse.app",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#fbfbfa",
+        "foregroundImage": "./assets/brand/adaptive-foreground.png",
+        "monochromeImage": "./assets/brand/adaptive-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": true
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#fbfbfa",
+          "image": "./assets/brand/splash.png",
+          "imageWidth": 96,
+          "dark": {
+            "backgroundColor": "#111214",
+            "image": "./assets/brand/splash-dark.png"
+          }
+        }
+      ],
+      "expo-secure-store",
+      "expo-sqlite",
+      "expo-audio",
+      "expo-localization",
+      "expo-asset"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
+  }
+}
