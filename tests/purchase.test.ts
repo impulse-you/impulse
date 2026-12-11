@@ -481,6 +481,6 @@ test('told to pay with their saved card where the shop has none, the task takes 
   for (const must of [/their vault holds exactly one card, that card is the one they mean/, /request_purchase_approval names that card/, /never a question of its own about whether you may use it/]) assert.match(TASK_SYSTEM, must)
   // With two cards the rule must not choose for them: the approval names one card only, so all they could do with
   // the wrong one is say no. Which card is a decision of its own, asked once.
-  for (const must of [/With more than one card in their vault and none named, which card is theirs to choose/, /ask it once \(ask_person, each card by its name and last four digits\)/, /Never pick between their cards yourself/]) assert.match(TASK_SYSTEM, must)
+  for (const must of [/With more than one card in their vault, the one that what they said plainly points to/, /When nothing they said picks one out, which card is theirs to choose/, /ask it once \(ask_person, each card by its name and last four digits\)/, /Never pick between their cards yourself/]) assert.match(TASK_SYSTEM, must)
   assert.doesNotMatch(TASK_SYSTEM, /never a question of its own about which card/)
 })
