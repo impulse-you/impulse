@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "native_app_at" timestamp (3);

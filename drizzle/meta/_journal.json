@@ -407,6 +407,13 @@
       "when": 1797009062865,
       "tag": "0057_late_enchantress",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1797010531312,
+      "tag": "0058_absurd_shinko_yamashiro",
+      "breakpoints": true
     }
   ]
 }

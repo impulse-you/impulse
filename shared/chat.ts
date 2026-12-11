@@ -30,6 +30,18 @@ export interface Preview {
   /** The site's icon, from our storage. */
   icon?: string
 }
+/**
+ * A card in the chat (the Android app, issue #348): a message that says only what kind of card it is. The app draws
+ * its title, its line and its button from what is true at the moment (are contacts connected, are notifications
+ * on), so a card never shows a state that has passed. Anywhere a card cannot be drawn, the message's own words
+ * stand for it.
+ */
+export type ChatCard =
+  | { kind: 'contacts' }
+  | { kind: 'notifications' }
+  | { kind: 'connect'; provider: string; name: string }
+  | { kind: 'file'; page: string; title: string; link: string }
+
 /** One thing in the conversation, as the screen draws it. The server picks fields one by one: `meta` is never sent whole. */
 export interface ChatItem {
   /** The message's own id, or `call:<id>` for a call. */
@@ -61,6 +73,8 @@ export interface ChatItem {
   preview?: Preview | null
   /** A link in it whose card can be asked for. */
   link?: string
+  /** A card to draw in its place, where the client draws cards. */
+  card?: ChatCard
 }
 
 /** A new id for a message written on this device. */

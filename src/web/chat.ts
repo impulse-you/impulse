@@ -22,6 +22,7 @@ import { hide, IMPULSE, markRead, messageStates, setStar, setState, statesOf, un
 import { config } from '../config.ts'
 import { alertEach, alertLabelOf, labelOf, SEEN_EVERY_MS, type Labelled } from '../gateway/adapters/app.ts'
 import type { ChatFile, ChatItem, Preview } from '../../shared/chat.ts'
+import { cardOf } from './cardof.ts'
 
 export function me(ctx: Ctx): User {
   if (!ctx.user) throw new AuthError('Please sign in.', 401)
@@ -128,7 +129,9 @@ export function itemOf(m: Row, viewer?: string): ChatItem {
   const files = Array.isArray(meta.attachments) ? (meta.attachments as Array<Record<string, unknown>>).map(fileLink).filter((f): f is ChatFile => !!f) : []
   const link = m.kind === 'text' ? firstLink(body) : undefined
   const preview = meta.preview === 'none' ? null : meta.preview && typeof meta.preview === 'object' ? previewOf(meta.preview as Record<string, unknown>) : undefined
-  return { ...base, kind: 'text', text: body, ...(files.length ? { files } : {}), ...(link ? { link } : {}), ...(preview !== undefined ? { preview } : {}), ...(meta.forwarded ? { forwarded: true } : {}) }
+  // A card Impulse placed (agent/cards.ts): the Android app draws it in place of the words.
+  const card = m.direction === 'out' ? cardOf(meta) : undefined
+  return { ...base, kind: 'text', text: body, ...(files.length ? { files } : {}), ...(link ? { link } : {}), ...(preview !== undefined ? { preview } : {}), ...(meta.forwarded ? { forwarded: true } : {}), ...(card ? { card } : {}) }
 }
 
 function previewOf(p: Record<string, unknown>): ChatItem['preview'] {
