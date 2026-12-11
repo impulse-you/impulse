@@ -61,6 +61,9 @@ function standIn(page, state) {
     if (path === '/api/auth/verify') return json({ token: 'tok-look', isNew: false, needsProfile: false, status: 'active' })
     if (path === '/api/me') return state.signedIn ? json(state.me ?? ME) : json({ error: 'Please sign in.' }, 401)
     if (path === '/api/chat') return json({ ...CHAT, ...(state.chat ?? {}) })
+    if (path === '/api/connections') return json({ link: 'https://invite.impulse.you/j/tok_made_up', connectionsOn: true, contacts: [{ userId: 'u2', name: 'Meera Shah', phone: '+12025550111', status: 'active', connectionId: 'c1' }, ...(state.asking ? [{ userId: 'u3', name: 'Dev Mehta', phone: '+12025550112', status: 'pending_mine', connectionId: 'c2' }] : [])] })
+    if (path === '/api/contacts') return json(state.book ? { connected: true, total: 214, people: [{ name: 'Kiran Bose', phone: '+12025550113', state: 'add' }, { name: 'Farah Khan', phone: '+12025550114', state: 'asked' }] } : { connected: false, total: 0, people: [] })
+    if (path === '/api/contacts/list') return json({ more: true, next: 'x', items: [{ name: 'Bala', phone: '+12025550120' }, { name: 'Chitra Nair', phone: '+12025550121' }, { name: '+12025550122', phone: '+12025550122' }, { name: 'Dinesh', phone: '+12025550123' }, { name: 'Esha Roy', phone: '+12025550124' }] })
     if (path === '/api/connectors') return json({ connectors: [{ id: 'google', name: 'Google', connected: true, accounts: ['asha@example.com'] }, { id: 'notion', name: 'Notion', connected: false, accounts: [] }] })
     if (path === '/api/pages') return json({ more: false, items: [{ id: 'p1', title: 'A weekend in the hills, two hotels compared', at: minutesAgo(60 * 24), kind: 'page', public: false, link: 'https://app.impulse.you/p/p1' }, { id: 'p2', title: 'A 7-day vegetarian meal plan', at: minutesAgo(60 * 24 * 10), kind: 'page', public: true, link: 'https://files.impulse.you/p2-meal-plan' }] })
     if (path === '/api/chats') return json({ chats: [{ id: 'impulse', name: 'Impulse', isGroup: false, unread: 0 }, ...(state.groups ?? [])] })
@@ -113,6 +116,10 @@ for (const dark of [false, true]) {
   await look('9-search', { dark, signedIn: true, act: async (page) => { await page.getByLabel('Search', { exact: true }).click(); await page.waitForTimeout(900) } })
   await look('10-search-groups', { dark, signedIn: true, state: { groups: [{ id: 'g1', name: 'Weekend trip', isGroup: true, unread: 2, last: { text: 'Asha: I can drive', at: minutesAgo(30) } }] }, act: async (page) => { await page.getByLabel('Search', { exact: true }).click(); await page.waitForTimeout(900) } })
   await look('11-search-found', { dark, signedIn: true, act: async (page) => { await page.getByLabel('Search', { exact: true }).click(); await page.waitForTimeout(700); await page.getByLabel('Search conversations').fill('dinner'); await page.waitForTimeout(900) } })
+  const toPeople = async (page) => { await page.getByLabel('Trusted people').click(); await page.waitForTimeout(1000) }
+  await look('12-people-first', { dark, signedIn: true, act: toPeople })
+  await look('13-people', { dark, signedIn: true, state: { book: true, asking: true }, act: toPeople })
+  await look('14-contacts', { dark, signedIn: true, state: { book: true }, act: async (page) => { await toPeople(page); await page.getByText('See all 214 contacts').click(); await page.waitForTimeout(900) } })
   await look('6-profile', { dark, signedIn: true, state: { me: { ...ME, user: { ...ME.user, name: null, email: null } } } })
   await look('7-waitlist', { dark, signedIn: true, state: { me: { ...ME, user: { ...ME.user, status: 'waitlist' } } } })
 }

@@ -42,6 +42,9 @@
             "DEFAULT"
           ]
         }
+      ],
+      "blockedPermissions": [
+        "android.permission.WRITE_CONTACTS"
       ]
     },
     "plugins": [
@@ -69,6 +72,12 @@
           "icon": "./assets/brand/notification-icon.png",
           "color": "#16171a",
           "defaultChannel": "messages"
+        }
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Impulse reads the names and numbers in your contacts to show who you know on Impulse."
         }
       ]
     ],
