@@ -21,6 +21,7 @@ import { allow, ceilings, takeSlot, used, windows } from '../safety/limits.ts'
 import { hide, IMPULSE, markRead, messageStates, setStar, setState, statesOf, unreadIn, unreadTotal } from './chatstate.ts'
 import { config } from '../config.ts'
 import { alertEach, alertLabelOf, labelOf, SEEN_EVERY_MS, type Labelled } from '../gateway/adapters/app.ts'
+import type { ChatFile, ChatItem, Preview } from '../../shared/chat.ts'
 
 export function me(ctx: Ctx): User {
   if (!ctx.user) throw new AuthError('Please sign in.', 401)
@@ -57,39 +58,9 @@ export const PAGE = 50
 /** iMessage, RCS and SMS arrive on the same line and are stored as one: the app calls them all "Messages". */
 export const channelLabel = (channel: string) => (channel === 'imessage' || channel === 'sms' ? 'messages' : channel)
 
-export interface ChatFile { url: string; mime: string; name?: string; size?: number; /** A picture's or video's size in pixels and a tiny blurred preview. */ w?: number; h?: number; thumb?: string; /** Sent through Document: shown as a file even when it is a picture. */ doc?: boolean; /** A voice note's shape (up to 64 bars, 0 to 100) and length in seconds, when it was recorded in the app. */ waveform?: number[]; seconds?: number; /** A video's first frame, as a picture. */ poster?: string }
-/** The card under a link (see web/preview.ts), as kept on its message and, its pictures signed, as the screen draws it. */
-export interface Preview { url: string; title: string; site: string; image?: string; description?: string; /** The site's icon, kept in our storage (r2:). */ icon?: string }
-/** One thing in the conversation, as the screen draws it. Fields are picked one by one: `meta` is never sent whole. */
-export interface ChatItem {
-  /** The message's own id, or `call:<id>` for a call. */
-  id: string
-  /** The id the person's device gave a message it sent, so its copy on screen is replaced by this one. */
-  cid?: string
-  at: string
-  /** 'me', 'impulse', or in a group the id of the member who wrote it. */
-  from: string
-  /** Where it was said: app, whatsapp, messages, telegram, email, or call. */
-  channel: string
-  kind: 'text' | 'voice' | 'location' | 'email' | 'call' | 'note'
-  text: string
-  files?: ChatFile[]
-  audio?: ChatFile
-  location?: { lat: number; lon: number; label?: string; address?: string }
-  /** This person starred it; it was passed on from another chat. */
-  starred?: boolean
-  forwarded?: boolean
-  /** The message this one answers, as a quoted line. */
-  reply?: { id: string; text: string; from: string }
-  /** Reactions put on this message, by either side. */
-  reactions?: Array<{ emoji: string; from: string }>
-  email?: { subject: string; who: string }
-  call?: { medium: 'phone' | 'whatsapp' | 'app'; theyCalled: boolean; seconds: number; answered: boolean; transcript: string }
-  /** The picture card under a link (see web/preview.ts): undefined until it has been made, null when the page has none. */
-  preview?: Preview | null
-  /** A link in it whose card can be asked for. */
-  link?: string
-}
+// The shapes the screen draws (a file, a link's card, one thing in the conversation) are in shared/chat.ts, the
+// one copy each client reads too.
+export type { ChatFile, ChatItem, Preview }
 
 type Row = typeof t.messages.$inferSelect
 type CallRow = Pick<typeof t.calls.$inferSelect, 'id' | 'medium' | 'direction' | 'status' | 'summary' | 'startedAt' | 'endedAt' | 'purpose'>

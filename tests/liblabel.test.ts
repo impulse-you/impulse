@@ -1,7 +1,7 @@
-// lib/label.ts: what a message is called where it has one line on the phone (a quoted reply, a starred message). It
-// must say exactly what the server's labelOf (src/gateway/adapters/app.ts) says of the stored copy, or a reply's
-// quote changes its words when the stored copy replaces the one shown at once (it said "Voice note", then "Voice
-// message"). Each case is put to both.
+// What a message is called where it has one line (a quoted reply, a starred message, a notification). The rule is
+// one function in shared/label.ts, read by the web client and the server: it used to be written twice, and a reply's
+// quote changed its words when the stored copy replaced the one shown at once ("Voice note", then "Voice message").
+// Each case is put to both addresses, so neither can be given a copy of its own again.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { labelOf } from '../web/src/lib/label.ts'

@@ -14,6 +14,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY --from=build /app/web/dist ./web/dist
 COPY src ./src
+COPY shared ./shared
 COPY drizzle ./drizzle
 COPY scripts/migrate.ts ./scripts/migrate.ts
 EXPOSE 3100
