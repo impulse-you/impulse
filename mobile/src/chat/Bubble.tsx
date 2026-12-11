@@ -3,6 +3,7 @@
 // send is drawn: words, pictures, files, a voice message, a place, an email, a call, a link's card, reactions and
 // the line a reply quotes.
 import { memo, type ReactNode } from 'react'
+import Svg, { Circle } from 'react-native-svg'
 import { Pressable, View } from 'react-native'
 import { Image } from 'expo-image'
 import { FileText, MapPin, Mail, Phone, PhoneMissed, RotateCw } from 'lucide-react-native'
@@ -26,13 +27,15 @@ export interface BubbleProps {
   label?: string | undefined
   /** Not sent: tapping it tries again. */
   failed?: boolean
+  /** How far what is attached has gone up, 0 to 1, while it is going up. */
+  progress?: number
   onLink: (url: string) => void
   onImage: (file: ChatFile) => void
   onRetry?: () => void
   onLongPress?: (item: ChatItem) => void
 }
 
-export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, label, failed, onLink, onImage, onRetry, onLongPress }: BubbleProps) {
+export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, label, failed, progress, onLink, onImage, onRetry, onLongPress }: BubbleProps) {
   const { c, dark } = useTheme()
   const mine = item.from === 'me'
   if (item.kind === 'note') {
@@ -112,7 +115,12 @@ export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, lab
           <T style={{ fontSize: 44, lineHeight: 54 }}>{item.text.trim()}</T>
         ) : (
           <View style={[{ backgroundColor: bg, borderRadius: 22, overflow: 'hidden' }, voice ? ring(c, dark) : null]}>
-            {pictures.length ? <Pictures files={pictures} onImage={onImage} /> : null}
+            {pictures.length ? (
+              <View>
+                <Pictures files={pictures} onImage={onImage} />
+                {typeof progress === 'number' ? <GoingUp done={progress} /> : null}
+              </View>
+            ) : null}
             {item.reply || body || documents.length || card ? (
               <View style={{ paddingHorizontal: 16, paddingVertical: 11, gap: 8 }}>
                 {item.reply ? (
@@ -162,6 +170,22 @@ export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, lab
 })
 
 /** One picture fills the bubble at its own shape; several sit in a grid of two across. */
+/** Over pictures that are still going up: a ring that fills as they do. */
+function GoingUp({ done }: { done: number }) {
+  const r = 15
+  const round = 2 * Math.PI * r
+  return (
+    <View pointerEvents="none" accessibilityLabel="Sending" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.18)' }}>
+      <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' }}>
+        <Svg width={36} height={36} viewBox="0 0 36 36">
+          <Circle cx={18} cy={18} r={r} stroke="rgba(255,255,255,0.3)" strokeWidth={3} fill="none" />
+          <Circle cx={18} cy={18} r={r} stroke="#fff" strokeWidth={3} fill="none" strokeLinecap="round" strokeDasharray={`${round} ${round}`} strokeDashoffset={round * (1 - Math.max(0.04, Math.min(1, done)))} transform="rotate(-90 18 18)" />
+        </Svg>
+      </View>
+    </View>
+  )
+}
+
 function Pictures({ files, onImage }: { files: ChatFile[]; onImage: (f: ChatFile) => void }) {
   const one = files.length === 1
   return (

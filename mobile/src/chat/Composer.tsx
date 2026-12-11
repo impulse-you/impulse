@@ -1,19 +1,27 @@
-// Where the person writes: one rounded bar floating at the bottom, with the field and, at its right, a mic that
-// becomes a round ink Send once there is something to send. What is typed is kept on the phone for this chat, so
-// leaving the app mid-sentence does not lose it.
+// Where the person writes: one rounded bar floating at the bottom, with a plus, the field and, at its right, a mic
+// that becomes a round ink Send once there is something to send. What is typed is kept on the phone for this chat,
+// so leaving the app mid-sentence does not lose it.
+//
+// The plus opens a small menu: the camera, the photo library, files, and a voice note. What is picked sits in the
+// bar as a row of small pictures above the field, each with a cross. The field is their caption, and Send sends
+// them as one message (shared/attach.ts holds the count and the size one message carries).
 //
 // A tap on the mic records a voice note, as Instinct's app does: the bar becomes a cross, a red stop, the note's
 // shape as it is spoken, its length and Send. Stop keeps the note to be played, sent or thrown away. Only the
 // person's own Send sends it (voice-steps.ts is the rule). A note shorter than a breath is not sent.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { AppState, BackHandler, Linking, Pressable, TextInput, View } from 'react-native'
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react'
+import { AppState, BackHandler, Dimensions, Keyboard, Linking, Pressable, ScrollView, TextInput, View } from 'react-native'
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus, useAudioRecorder, useAudioRecorderState } from 'expo-audio'
 import * as Haptics from 'expo-haptics'
-import { ArrowUp, Mic, Pause, Play, Square, X } from 'lucide-react-native'
-import { clock } from '@shared/chat'
+import { Image } from 'expo-image'
+import { ArrowUp, FileText, Mic, Pause, Play, Plus, Square, X } from 'lucide-react-native'
+import { MAX_ITEMS, MAX_MB, take, tooBig } from '@shared/attach'
+import { clock, size as fileSize } from '@shared/chat'
+import { fromCamera, fromFiles, fromLibrary, lost, type Picked } from '../lib/attach'
 import { kept, PERSON } from '../lib/store'
 import { F, ring, useTheme } from '../theme'
 import { T } from '../ui/kit'
+import { AttachMenu, type Attach } from './AttachMenu'
 import { bars } from './bars'
 import { level, MAX_SECONDS, shape, worthKeeping } from './voice-shape'
 import { voiceStep, type VoiceAt, type VoiceDo, type VoiceEvent } from './voice-steps'
@@ -27,7 +35,7 @@ const LIVE_BARS = 40
 
 export interface VoiceNote { uri: string; seconds: number; waveform: number[] }
 
-export function Composer({ thread, onSend, onVoice, above }: { thread: string; onSend: (text: string) => void; /** Given when this chat takes voice notes. */ onVoice?: (note: VoiceNote) => void; /** A bar above the field (the message being replied to). */ above?: ReactNode }) {
+export function Composer({ thread, onSend, onVoice, above }: { thread: string; onSend: (text: string, picked: Picked[]) => void; /** Given when this chat takes voice notes. */ onVoice?: (note: VoiceNote) => void; /** A bar above the field (the message being replied to). */ above?: ReactNode }) {
   const { c, dark } = useTheme()
   const [text, setText] = useState('')
   const key = `${PERSON}draft:${thread}`
@@ -180,12 +188,57 @@ export function Composer({ thread, onSend, onVoice, above }: { thread: string; o
     return () => sub.remove()
   }, [recording])
 
-  const ready = text.trim().length > 0
+  // ---- What is attached ----------------------------------------------------------------------------------
+  const [picked, setPicked] = useState<Picked[]>([])
+  const [menu, setMenu] = useState<{ left: number; bottom: number }>()
+  const plus = useRef<ComponentRef<typeof View>>(null)
+  const add = (more: Picked[]) => {
+    if (!more.length) return
+    setPicked((have) => {
+      const { list, left } = take(have, more)
+      if (left) setHint(`One message carries ${MAX_ITEMS} at most. ${left === 1 ? 'One was' : `${left} were`} left out.`)
+      return list
+    })
+  }
+  // A photo the camera took while Android had ended the app behind it.
+  useEffect(() => {
+    void lost().then(add)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const openMenu = () => {
+    setHint(undefined)
+    const show = () => plus.current?.measureInWindow((x, y) => setMenu({ left: Math.max(8, x - 6), bottom: Math.max(8, Dimensions.get('window').height - y + 10) }))
+    // The bar moves down as the keyboard leaves: the card is placed once it has.
+    if (!Keyboard.isVisible()) return show()
+    const once = Keyboard.addListener('keyboardDidHide', () => {
+      once.remove()
+      setTimeout(show, 60)
+    })
+    Keyboard.dismiss()
+  }
+  const pick = async (what: Attach) => {
+    setMenu(undefined)
+    if (what === 'voice') return on('start')
+    try {
+      if (what === 'library') return add(await fromLibrary(MAX_ITEMS - picked.length))
+      if (what === 'files') return add(await fromFiles())
+      const shot = await fromCamera()
+      if ('refused' in shot) return setHint(shot.refused === 'ask' ? 'Impulse needs the camera to take a photo.' : 'The camera is turned off for Impulse. Tap here to allow it in Settings.')
+      add(shot.picked)
+    } catch {
+      setHint('That could not be opened. Please try again.')
+    }
+  }
+  const heavy = picked.filter((p) => tooBig(p.size))
+
+  const ready = (text.trim().length > 0 || picked.length > 0) && !heavy.length
   const send = () => {
     const say = text.trim()
-    if (!say) return
-    onSend(say)
+    if (!ready) return
+    onSend(say, picked)
     setText('')
+    setPicked([])
+    setHint(undefined)
   }
   const round = { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' } as const
   return (
@@ -197,7 +250,45 @@ export function Composer({ thread, onSend, onVoice, above }: { thread: string; o
       ) : null}
       <View style={[{ borderRadius: 28, backgroundColor: c.surface }, ring(c, dark)]}>
         {above}
-        <View style={{ flexDirection: 'row', alignItems: 'flex-end', minHeight: 56, paddingLeft: recording ? 8 : 20, paddingRight: 8 }}>
+        {picked.length && !recording ? (
+          <View style={{ paddingTop: 10 }}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, paddingHorizontal: 12 }}>
+              {picked.map((p, i) => (
+                <View key={`${p.uri}:${i}`} accessibilityLabel={p.name} style={{ width: 68, height: 68, borderRadius: 14, overflow: 'hidden', backgroundColor: c.mist, alignItems: 'center', justifyContent: 'center', borderWidth: tooBig(p.size) ? 1.5 : 0, borderColor: c.bad }}>
+                  {p.kind === 'file' ? (
+                    <View style={{ alignItems: 'center', gap: 3, paddingHorizontal: 6 }}>
+                      <FileText size={20} color={c.inkSoft} />
+                      <T v="fine" tone="soft" numberOfLines={1}>{p.name}</T>
+                    </View>
+                  ) : (
+                    <Image source={{ uri: p.uri }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
+                  )}
+                  {p.kind === 'video' ? (
+                    <View style={{ position: 'absolute', left: 5, bottom: 5, width: 20, height: 20, borderRadius: 10, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
+                      <Play size={10} color="#fff" fill="#fff" />
+                    </View>
+                  ) : null}
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${p.name}`} onPress={() => setPicked((all) => all.filter((_, j) => j !== i))} hitSlop={8} style={{ position: 'absolute', top: 4, right: 4, width: 22, height: 22, borderRadius: 11, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
+                    <X size={13} color="#fff" strokeWidth={2.5} />
+                  </Pressable>
+                </View>
+              ))}
+            </ScrollView>
+            {heavy.length ? (
+              <T v="fine" tone="bad" style={{ paddingHorizontal: 14, paddingTop: 8 }}>
+                {heavy.length === 1 ? `${heavy[0]!.name} is ${fileSize(heavy[0]!.size ?? 0)}.` : `${heavy.length} of these are too big.`} Impulse takes files up to {MAX_MB} MB. Remove {heavy.length === 1 ? 'it' : 'them'} to send the rest.
+              </T>
+            ) : null}
+          </View>
+        ) : null}
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end', minHeight: 56, paddingLeft: 8, paddingRight: 8 }}>
+          {recording ? null : (
+            <View ref={plus} collapsable={false} style={{ height: 56, justifyContent: 'center' }}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Attach" onPress={openMenu} hitSlop={6} style={round}>
+                <Plus size={22} color={c.ink} />
+              </Pressable>
+            </View>
+          )}
           {recording ? (
             <View style={{ flex: 1, height: 56, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Pressable accessibilityRole="button" accessibilityLabel="Throw this voice note away" onPress={() => on('discard')} hitSlop={6} style={round}>
@@ -233,7 +324,7 @@ export function Composer({ thread, onSend, onVoice, above }: { thread: string; o
               rows={1}
               maxLength={MAX_TEXT}
               accessibilityLabel="Message"
-              style={{ flex: 1, fontFamily: F.sans, fontSize: 17, lineHeight: 23, color: c.ink, maxHeight: 140, paddingTop: 16, paddingBottom: 16 }}
+              style={{ flex: 1, fontFamily: F.sans, fontSize: 17, lineHeight: 23, color: c.ink, maxHeight: 140, paddingTop: 16, paddingBottom: 16, paddingLeft: 4 }}
             />
           )}
           <View style={{ height: 56, justifyContent: 'center' }}>
@@ -249,6 +340,7 @@ export function Composer({ thread, onSend, onVoice, above }: { thread: string; o
           </View>
         </View>
       </View>
+      <AttachMenu at={menu} voice={!!onVoice} onClose={() => setMenu(undefined)} onPick={(what) => void pick(what)} />
     </View>
   )
 }

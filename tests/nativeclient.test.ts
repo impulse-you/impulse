@@ -4,7 +4,7 @@
 // on the web (a vault form, a private file, connecting an account) without a second sign-in. Each of those is
 // put through the server here as the app uses it, with the limits and the single-use rules that keep a link or a
 // header from being worth more than the cookie it stands for.
-import { api, codesSent, fakeDist, opts, person, reset, startServer, stopServer, stray, wipe, hasDb } from './helpers/acct-standins.ts'
+import { api, base, codesSent, fakeDist, opts, person, reset, startServer, stopServer, stray, wipe, hasDb } from './helpers/acct-standins.ts'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
@@ -314,4 +314,41 @@ test('after connecting an account in the browser, a page says so and sends the p
   assert.ok(!failed.html.includes('access_denied'), 'the provider’s own code is not shown')
   // Opened with nothing to say.
   assert.ok((await page('')).html.includes('go back to'))
+})
+
+// ---- Attaching from the app -------------------------------------------------------------------------------
+
+test('the app puts a photo and a file up as raw bytes with its bearer token, and sends them in one message with a caption', opts, async () => {
+  const { u, token } = await person({ name: 'Asha Rao' })
+  // As the phone's own upload sends it: the bytes as the body, their length said up front, the type and the name
+  // in headers, and the session as a bearer token. No cookie.
+  const put = async (bytes: Uint8Array, type: string, name: string) => {
+    const r = await fetch(base + '/api/chat/upload', { method: 'POST', headers: { ...APP, ...bearer(token), 'content-type': type, 'x-file-name': encodeURIComponent(name) }, body: bytes })
+    return { status: r.status, data: (await r.json().catch(() => ({}))) as { key?: string; url?: string; error?: string } }
+  }
+  const photo = await put(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]), 'image/jpeg', 'holiday photo.jpg')
+  assert.equal(photo.status, 200, JSON.stringify(photo.data))
+  assert.match(photo.data.key!, new RegExp(`^inbound/${u.id}/[0-9a-f-]{36}\\.jpg$`))
+  const paper = await put(new TextEncoder().encode('%PDF-1.7 made up'), 'application/pdf', 'tickets.pdf')
+  assert.equal(paper.status, 200)
+
+  const thumb = `data:image/jpeg;base64,${'A'.repeat(40)}`
+  const id = '0f0e0d0c-0b0a-4908-8706-050403020100'
+  const sent = await api('/api/chat/send', {
+    headers: { ...APP, ...bearer(token) },
+    body: { id, text: 'For the trip', files: [{ key: photo.data.key, mime: 'image/jpeg', name: 'holiday photo.jpg', size: 8, w: 1600, h: 1200, thumb }, { key: paper.data.key, mime: 'application/pdf', name: 'tickets.pdf', size: 16, doc: true }] },
+  })
+  assert.equal(sent.status, 200, JSON.stringify(sent.data))
+  const items = (await api('/api/chat', { headers: { ...APP, ...bearer(token) } })).data.items as Array<{ cid?: string; text: string; files?: Array<{ url: string; mime: string; name?: string; w?: number; h?: number; thumb?: string; doc?: boolean }> }>
+  const mine = items.find((i) => i.cid === id)!
+  assert.equal(mine.text, 'For the trip', 'the words are the caption of the same message')
+  assert.equal(mine.files!.length, 2)
+  assert.deepEqual({ w: mine.files![0]!.w, h: mine.files![0]!.h, thumb: mine.files![0]!.thumb, doc: mine.files![0]!.doc }, { w: 1600, h: 1200, thumb, doc: undefined })
+  assert.equal(mine.files![1]!.doc, true, 'what came from the file picker is drawn as a document')
+  assert.equal(mine.files![1]!.name, 'tickets.pdf')
+
+  // Without the token it is nobody's, and an empty file is not kept.
+  const stranger = await fetch(base + '/api/chat/upload', { method: 'POST', headers: { ...APP, 'content-type': 'image/jpeg' }, body: new Uint8Array(4) })
+  assert.equal(stranger.status, 401)
+  assert.equal((await put(new Uint8Array(0), 'image/jpeg', 'empty.jpg')).status, 400)
 })

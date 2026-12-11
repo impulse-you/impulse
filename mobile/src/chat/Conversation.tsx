@@ -11,6 +11,7 @@ import { ArrowDown, X } from 'lucide-react-native'
 import { isVideo, type ChatFile, type ChatItem } from '@shared/chat'
 import { labelOf } from '@shared/label'
 import { reason } from '../lib/api'
+import { ready, type Picked } from '../lib/attach'
 import { sizeOf, upload } from '../lib/upload'
 import { openLink } from '../lib/open'
 import { useChat } from '../lib/use-chat'
@@ -63,10 +64,24 @@ export function Conversation({ thread, top, topHeight }: ConversationProps) {
   const toNewest = useCallback(() => list.current?.scrollToOffset({ offset: 0, animated: true }), [])
   const onImage = useCallback((f: ChatFile) => (isVideo(f) ? openLink(f.url) : setViewing(f)), [])
 
-  const send = (text: string) => {
-    chat.send({ kind: 'text', text, ...(replyTo ? { replyTo } : {}), body: { text, ...(replyTo ? { replyTo: replyTo.id } : {}) } })
+  const send = (text: string, picked: Picked[]) => {
+    const answering = replyTo
     setReplyTo(undefined)
     toNewest()
+    if (!picked.length) return void chat.send({ kind: 'text', text, ...(answering ? { replyTo: answering } : {}), body: { text, ...(answering ? { replyTo: answering.id } : {}) } })
+    // With something attached the message is shown at once from the phone's own copies. Each item is made ready
+    // and goes up in turn, and the message is then sent naming what went up, the words as its caption.
+    const shown = picked.map((p) => ({ url: p.uri, mime: p.mime, name: p.name, ...(p.size ? { size: p.size } : {}), ...(p.w && p.h ? { w: p.w, h: p.h } : {}), ...(p.seconds ? { seconds: p.seconds } : {}), ...(p.kind === 'file' ? { doc: true } : {}) }))
+    chat.sendWith({ kind: 'text', text, files: shown, ...(answering ? { replyTo: answering } : {}) }, async (progress) => {
+      const files: Array<Record<string, unknown>> = []
+      for (const [i, p] of picked.entries()) {
+        const r = await ready(p)
+        const up = await upload(r.uri, r.mime, r.name, (done) => progress((i + done) / picked.length))
+        const poster = r.poster ? await upload(r.poster.uri, r.poster.mime, r.poster.name).then((x) => x.key).catch(() => undefined) : undefined
+        files.push({ key: up.key, mime: r.mime, name: r.name, ...(r.size ? { size: r.size } : {}), ...(r.w && r.h ? { w: r.w, h: r.h } : {}), ...(r.thumb ? { thumb: r.thumb } : {}), ...(r.seconds ? { seconds: r.seconds } : {}), ...(r.doc ? { doc: true } : {}), ...(poster ? { poster } : {}) })
+      }
+      return { text, files, ...(answering ? { replyTo: answering.id } : {}) }
+    })
   }
   // A voice note is shown at once, from the phone's own copy, while it goes up. It is then sent naming what went
   // up, with its shape and length for its pill.
@@ -127,6 +142,7 @@ export function Conversation({ thread, top, topHeight }: ConversationProps) {
                     sender={r.item.from !== 'me' && r.item.from !== 'impulse' ? (names.get(r.item.from) ?? 'Someone') : chat.info?.isGroup && r.item.from === 'impulse' ? 'Impulse' : undefined}
                     replyFrom={r.item.reply ? who(r.item.reply.from) : undefined}
                     failed={r.failed}
+                    progress={r.progress}
                     onLink={openLink}
                     onImage={onImage}
                     onRetry={() => r.item.cid && chat.retry(r.item.cid)}

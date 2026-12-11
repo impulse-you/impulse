@@ -7,7 +7,7 @@ const GAP_MS = 60 * 60_000
 
 export type Row =
   | { k: 'time'; key: string; day: string; time: string }
-  | { k: 'msg'; key: string; item: ChatItem; first: boolean; label?: string; failed: boolean; status?: Status }
+  | { k: 'msg'; key: string; item: ChatItem; first: boolean; label?: string; failed: boolean; status?: Status; /** How far what is attached has gone up, 0 to 1, while it is going up. */ progress?: number }
 
 /**
  * The conversation as rows, oldest first. A small line with the day and the time opens each day, and comes again
@@ -25,8 +25,9 @@ export function rowsOf(items: ChatItem[], pending: Pending[], busy: boolean, now
       const t = new Date(r.item.at).getTime()
       if (before === undefined || t - before >= GAP_MS) rows.push({ k: 'time', key: `t:${r.item.id}`, day: name, time: clockWords(r.item.at, locale) })
       before = t
-      const failed = r.item.id.startsWith('p:') && !!waiting.find((p) => p.cid === r.item.cid)?.failed
-      rows.push({ k: 'msg', key: r.item.id, item: r.item, first: r.first, failed, ...(r.label ? { label: r.label } : {}), ...(r.item === newestMine ? { status: statusOf(r.item, pending, items, busy) } : {}) })
+      const mine = r.item.id.startsWith('p:') ? waiting.find((p) => p.cid === r.item.cid) : undefined
+      const failed = !!mine?.failed
+      rows.push({ k: 'msg', key: r.item.id, item: r.item, first: r.first, failed, ...(typeof mine?.progress === 'number' && !failed ? { progress: mine.progress } : {}), ...(r.label ? { label: r.label } : {}), ...(r.item === newestMine ? { status: statusOf(r.item, pending, items, busy) } : {}) })
     }
   }
   return rows
