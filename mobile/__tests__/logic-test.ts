@@ -487,3 +487,38 @@ describe('a voice note going up', () => {
     expect(goingUp(undefined)).toBe('')
   })
 })
+
+describe('what may be attached to one message', () => {
+  const { fit, take, tooBig, sentAsIs, MAX_ITEMS, MAX_MB, LONG_EDGE } = require('@shared/attach') as typeof import('@shared/attach')
+
+  test('ten items at most, and it says how many were left out', () => {
+    expect(MAX_ITEMS).toBe(10)
+    expect(take(['a', 'b'], ['c'])).toEqual({ list: ['a', 'b', 'c'], left: 0 })
+    const many = Array.from({ length: 14 }, (_, i) => `n${i}`)
+    expect(take(['a'], many)).toEqual({ list: ['a', ...many.slice(0, 9)], left: 5 })
+    expect(take(many.slice(0, 10), ['x'])).toEqual({ list: many.slice(0, 10), left: 1 })
+  })
+
+  test('an item over 64 MB is too big, and one whose size is not known is let through to the server', () => {
+    expect(MAX_MB).toBe(64)
+    expect(tooBig(64 * 1024 * 1024)).toBe(false)
+    expect(tooBig(64 * 1024 * 1024 + 1)).toBe(true)
+    expect(tooBig(undefined)).toBe(false)
+  })
+
+  test('a photo is sent with its longest edge at 1600 at most, and is never made larger', () => {
+    expect(LONG_EDGE).toBe(1600)
+    expect(fit(4000, 3000)).toEqual({ w: 1600, h: 1200 })
+    expect(fit(3000, 4000)).toEqual({ w: 1200, h: 1600 })
+    expect(fit(800, 600)).toEqual({ w: 800, h: 600 })
+    expect(fit(0, 0)).toEqual({ w: 0, h: 0 })
+    expect(fit(4000, 1)).toEqual({ w: 1600, h: 1 })
+  })
+
+  test('a moving picture and a drawing go as they are', () => {
+    expect(sentAsIs('image/gif')).toBe(true)
+    expect(sentAsIs('image/svg+xml')).toBe(true)
+    expect(sentAsIs('image/jpeg')).toBe(false)
+    expect(sentAsIs('image/heic')).toBe(false)
+  })
+})
