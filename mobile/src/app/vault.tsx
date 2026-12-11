@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { ActivityIndicator, Modal, Pressable, ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
-import { usePreventScreenCapture } from 'expo-screen-capture'
+import { useKeptPrivate } from '@/lib/private'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronLeft, CreditCard, HeartPulse, KeyRound, MapPin, Phone, Plus, UserRound } from 'lucide-react-native'
 import { PERSONAL_KINDS, VAULT_SECTIONS, type Kind } from '@shared/vault-forms'
@@ -22,7 +22,7 @@ function detailOf(i: VaultItem): string | undefined {
 }
 
 export default function Vault() {
-  usePreventScreenCapture()
+  useKeptPrivate()
   const { c, dark } = useTheme()
   const items = useQuery({ queryKey: ['vault'], queryFn: () => api<{ items: VaultItem[] }>('/vault'), gcTime: 0 })
   const [choosing, setChoosing] = useState(false)

@@ -39,8 +39,8 @@ export interface RowProps {
 
 export function Row({ icon, label, sub, value, right, danger, onPress, disabled }: RowProps) {
   const { c } = useTheme()
-  return (
-    <Pressable accessibilityRole={onPress ? 'button' : 'text'} disabled={!onPress || disabled} onPress={onPress} style={({ pressed }) => ({ minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 18, paddingVertical: 10, opacity: disabled ? 0.5 : pressed ? 0.6 : 1 })}>
+  const inside = (
+    <>
       {icon ? <View style={{ width: 24, alignItems: 'center' }}>{icon}</View> : null}
       <View style={{ flex: 1 }}>
         <T style={danger ? { color: c.bad } : undefined} numberOfLines={sub ? 2 : 1}>{label}</T>
@@ -48,6 +48,15 @@ export function Row({ icon, label, sub, value, right, danger, onPress, disabled 
       </View>
       {value ? <T tone="soft" numberOfLines={1} style={{ maxWidth: 180 }}>{value}</T> : null}
       {right ?? (onPress && !danger ? <ChevronRight size={18} color={c.inkFaint} /> : null)}
+    </>
+  )
+  const box = { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 18, paddingVertical: 10 } as const
+  // A row that does nothing itself is not a button: one holding a switch would otherwise read as a disabled
+  // button, and hide the switch inside it from a screen reader.
+  if (!onPress) return <View style={[box, { opacity: disabled ? 0.5 : 1 }]}>{inside}</View>
+  return (
+    <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={({ pressed }) => [box, { opacity: disabled ? 0.5 : pressed ? 0.6 : 1 }]}>
+      {inside}
     </Pressable>
   )
 }
@@ -56,7 +65,7 @@ export function Row({ icon, label, sub, value, right, danger, onPress, disabled 
 export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange: (next: boolean) => void; label: string; disabled?: boolean }) {
   const { c } = useTheme()
   return (
-    <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: on, disabled: !!disabled }} disabled={disabled} onPress={() => onChange(!on)} hitSlop={10} style={{ width: 46, height: 28, borderRadius: 14, padding: 3, backgroundColor: on ? c.good : c.field, opacity: disabled ? 0.5 : 1, alignItems: on ? 'flex-end' : 'flex-start' }}>
+    <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: on, disabled: !!disabled }} aria-checked={on} disabled={disabled} onPress={() => onChange(!on)} hitSlop={10} style={{ width: 46, height: 28, borderRadius: 14, padding: 3, backgroundColor: on ? c.good : c.field, opacity: disabled ? 0.5 : 1, alignItems: on ? 'flex-end' : 'flex-start' }}>
       <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: '#ffffff' }} />
     </Pressable>
   )

@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
-import { usePreventScreenCapture } from 'expo-screen-capture'
+import { useKeptPrivate } from '@/lib/private'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, Eye, EyeOff, Lock, Plus, X } from 'lucide-react-native'
 import { ADD_TITLE, FORMS, keptHint, kindOf, openExtras, readyToSave, SECTION_OF, toSave, type Editing, type FormField, type Kind } from '@shared/vault-forms'
@@ -15,7 +15,7 @@ import { SheetTop } from '@/ui/rows'
 import { F, useTheme } from '@/theme'
 
 export default function VaultItemScreen() {
-  usePreventScreenCapture()
+  useKeptPrivate()
   const { c } = useTheme()
   const qc = useQueryClient()
   const p = useLocalSearchParams<{ id?: string; kind?: string }>()

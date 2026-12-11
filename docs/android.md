@@ -29,20 +29,33 @@ Everything else runs: sign-in, the chat, voice notes, search, Settings, Trusted 
 
 ### Which server it talks to
 
-Production (`https://app.impulse.you`) unless told otherwise. The app needs the server side of issue #348, so until
-that is deployed, point it at a server on this machine:
+Production (`https://app.impulse.you`) unless told otherwise. The app needs the server side of issue #348. Until
+that is deployed, production cannot sign the app in (it has no page for the human check and returns no session to
+the app), so point the app at a server on this machine:
 
 ```bash
-# in the repository root
-npm start                        # the server on port 3100
+# in the repository root. The human check is switched off, since its key is tied to the production address.
+PUBLIC_URL=http://<this machine's address on the Wi-Fi>:3100 TURNSTILE_SITE_KEY= TURNSTILE_SECRET_KEY= npm start
 
 # in mobile/
 EXPO_PUBLIC_API_URL=http://<this machine's address on the Wi-Fi>:3100 npx expo start
 ```
 
-A server on this machine sends real sign-in codes if `.env` holds real keys for them. Pages opened inside the app
-(a vault link, a private file) need `https`, since their sign-in is a cookie marked Secure. They do not open against
-a plain `http` server.
+This server uses the database and the keys in `.env`. With real keys it sends a real sign-in code and a real model
+answers, so the model's key needs credit. To send nothing, add `TWILIO_ACCOUNT_SID= WHATSAPP_SIGNIN_TEMPLATE=
+IMPULSE_DEV_CODES=1`: the code is then written to the server's output.
+
+Pages opened inside the app (a vault link, a private file) need `https`, since their sign-in is a cookie marked
+Secure. They do not open against a plain `http` server.
+
+### Check it against a real server without a phone
+
+`mobile/scripts/against-server.mjs` builds nothing itself. It drives the app, built for a browser at a phone's
+size, against a server started from this repository, and checks what the app asks for against what the server
+really gives: the bearer session, the chat and its live stream, the welcome and its card, a message sent, read and
+answered, search, Settings, a privacy choice saved, the vault, connectors, Trusted Network, then signing up with a
+made-up number and signing out. The top of the script has the commands. It is a browser, not Android: it says
+nothing about the keyboard, Back, permissions, notifications or the microphone.
 
 ### Look at the screens without a phone
 
