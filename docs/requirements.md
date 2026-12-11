@@ -337,8 +337,9 @@ It has run on an Android 16 emulator, in Expo Go and as its own build, and not y
 proofs below are the server's tests, the app's own unit tests,
 pictures of each screen taken in a phone-sized browser with made-up data (`mobile/scripts/look.mjs`), and the app
 built for a browser driven against a real server (`mobile/scripts/against-server.mjs`, all checks passed
-2026-12-11). On the emulator the five scripted flows that need no Firebase pass (`mobile/flows/`: signing in, a message,
-Back from every screen, a voice note), and by hand the contacts question and sync, the vault kept out of a
+2026-12-11). On the emulator the six scripted flows that need no Firebase pass (`mobile/flows/`: signing in, a message,
+Back from every screen, a voice note, the plus menu), and by hand attaching a photo, a video, a file and a camera
+shot, the contacts question and sync, the vault kept out of a
 screenshot, the browser asking whose account it is before connecting one, and a web page opened signed in inside the
 app. The human check runs inside the app with Cloudflare's test keys and its token is taken by the server. Notifications
 and links that open the app have not run anywhere: they need Firebase, and the signing key with the production

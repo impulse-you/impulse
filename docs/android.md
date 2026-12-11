@@ -103,7 +103,7 @@ only just left.
 its first lines say how to start that server. The three notification flows run only with `NOTIFICATIONS=1`, since
 they need Firebase and a model that answers.
 
-The five that need no Firebase pass on an emulator (Android 16, 2026-12-12). The three notification flows have
+The six that need no Firebase pass on an emulator (Android 16, 2026-12-12). The three notification flows have
 not been run.
 
 ### Attaching, by hand

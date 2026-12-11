@@ -1,5 +1,6 @@
 # A voice note, as in Instinct's app: a tap on the mic records, Stop keeps the note to be heard, and Send sends it.
-# The cross throws one away. Back stops a recording, and Back again throws the note away.
+# The cross throws one away. Back stops a recording, and Back again throws the note away. Leaving the app stops one
+# and keeps it.
 appId: you.impulse.app
 ---
 - launchApp
@@ -37,3 +38,16 @@ appId: you.impulse.app
 - back
 - assertVisible: "Record a voice note"
 - assertNotVisible: "Play voice note"
+
+# Leaving the app stops a recording and keeps it: the note is there to be heard on coming back, never sent.
+- tapOn: "Record a voice note"
+- assertVisible: "Recording"
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: "Play voice note"
+    timeout: 15000
+- assertNotVisible: "Stop recording"
+- tapOn: "Throw this voice note away"
+- assertVisible: "Record a voice note"

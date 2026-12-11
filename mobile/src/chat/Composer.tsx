@@ -30,6 +30,8 @@ import { voiceStep, type VoiceAt, type VoiceDo, type VoiceEvent } from './voice-
 export const MAX_TEXT = 4000
 /** Speech, not music: one channel at a rate and size that keep a ten minute note small. */
 const VOICE = { ...RecordingPresets.HIGH_QUALITY, sampleRate: 22050, numberOfChannels: 1, bitRate: 32000, isMeteringEnabled: true }
+/** How a line ends when a tap on it opens the phone's settings for Impulse. */
+const TO_SETTINGS = 'Tap here to allow it in Settings.'
 /** How many moments of loudness the bar draws while a note is being spoken. */
 const LIVE_BARS = 40
 
@@ -140,7 +142,7 @@ export function Composer({ thread, onSend, onVoice, above }: { thread: string; o
       if (!p.granted) {
         starting.current = false
         on('refused')
-        return setHint(p.canAskAgain ? 'Impulse needs the microphone to record a voice note.' : 'The microphone is turned off for Impulse. Tap here to allow it in Settings.')
+        return setHint(p.canAskAgain ? 'Impulse needs the microphone to record a voice note.' : `The microphone is turned off for Impulse. ${TO_SETTINGS}`)
       }
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true })
       await recorder.prepareToRecordAsync()
@@ -224,7 +226,7 @@ export function Composer({ thread, onSend, onVoice, above }: { thread: string; o
       if (what === 'library') return add(await fromLibrary(MAX_ITEMS - picked.length))
       if (what === 'files') return add(await fromFiles())
       const shot = await fromCamera()
-      if ('refused' in shot) return setHint(shot.refused === 'ask' ? 'Impulse needs the camera to take a photo.' : 'The camera is turned off for Impulse. Tap here to allow it in Settings.')
+      if ('refused' in shot) return setHint(shot.refused === 'ask' ? 'Impulse needs the camera to take a photo.' : `The camera is turned off for Impulse. ${TO_SETTINGS}`)
       add(shot.picked)
     } catch {
       setHint('That could not be opened. Please try again.')
@@ -245,7 +247,8 @@ export function Composer({ thread, onSend, onVoice, above }: { thread: string; o
   return (
     <View style={{ marginHorizontal: 12, marginBottom: 8 }}>
       {hint ? (
-        <Pressable accessibilityRole="button" onPress={() => void Linking.openSettings().catch(() => undefined)} style={{ paddingHorizontal: 12, paddingBottom: 8 }}>
+        // Only a line that says so opens the phone's settings. The others are just read.
+        <Pressable accessibilityRole={hint.endsWith(TO_SETTINGS) ? 'button' : 'text'} disabled={!hint.endsWith(TO_SETTINGS)} onPress={() => void Linking.openSettings().catch(() => undefined)} style={{ paddingHorizontal: 12, paddingBottom: 8 }}>
           <T v="fine" tone="soft" style={{ textAlign: 'center' }}>{hint}</T>
         </Pressable>
       ) : null}
