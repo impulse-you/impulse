@@ -69,7 +69,7 @@ const RULES = {
   batchCalls: `DELETE FROM batch_calls WHERE id IN (SELECT id FROM batch_calls WHERE done_at < now() - interval '${RETENTION.batchCallsDone} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
   // What expires is removed a day after it does; nothing reads it after that. Served by sessions_expires_at. A
   // lapsed sign-in's record for the export is the sign_in event (web/auth.ts), which stays; its notifications
-  // (push_subscriptions) go with it, by their foreign key.
+  // (push_subscriptions, and a phone's row in push_devices) go with it, by their foreign key.
   sessions: `DELETE FROM sessions WHERE id IN (SELECT id FROM sessions WHERE expires_at < now() - interval '${RETENTION.expired} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
   // Served by secure_links_expires_at. An expired link answers as a missing one does (server.ts /api/links).
   secureLinks: `DELETE FROM secure_links WHERE id IN (SELECT id FROM secure_links WHERE expires_at < now() - interval '${RETENTION.expired} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,

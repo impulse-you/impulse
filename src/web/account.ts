@@ -221,6 +221,7 @@ export async function eraseAccount(userId: string, o: { pages?: string[]; shared
   await db.delete(t.passkeys).where(eq(t.passkeys.userId, userId))
   await db.delete(t.passkeyChallenges).where(eq(t.passkeyChallenges.userId, userId))
   await db.delete(t.pushSubscriptions).where(eq(t.pushSubscriptions.userId, userId))
+  await db.delete(t.pushDevices).where(eq(t.pushDevices.userId, userId))
   await db.delete(t.connectLinks).where(eq(t.connectLinks.userId, userId))
   await db.delete(t.invites).where(eq(t.invites.ownerId, userId))
   // The rest kept per person. The tombstone is updated, not deleted, so the tables that cascade from it do not.

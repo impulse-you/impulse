@@ -393,6 +393,13 @@
       "when": 1796982399308,
       "tag": "0055_clammy_scrambler",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1796984190900,
+      "tag": "0056_special_pride",
+      "breakpoints": true
     }
   ]
 }

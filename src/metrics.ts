@@ -131,6 +131,7 @@ export const jobSeconds = new Histogram('impulse_job_seconds', 'How long one job
 export const claimSeconds = new Histogram('impulse_job_claim_seconds', 'How long asking the queue for the next job took, the statement itself.')
 export const modelCalls = new Counter('impulse_model_calls_total', 'Model calls by result: the HTTP status, or timeout or network when there was none.')
 export const sends = new Counter('impulse_sends_total', 'Messages handed to a channel provider, by channel and result: ok, or the code the provider refused it with.')
+export const pushSent = new Counter('impulse_push_sent_total', 'Notifications handed to a push service, by service (fcm for the Android app) and result: ok, gone (the device is no longer registered), or the status it was refused with.')
 export const webhooks = new Counter('impulse_webhooks_total', 'Webhook requests answered, by source and HTTP status. A 5xx was not stored, and the provider sends it again.')
 export const listenLost = new Counter('impulse_listen_lost_total', 'Times this copy lost its listening connection. Until it is back, its workers ask for work every quarter second and Chat changes are not heard.')
 export const webhookUnreadable = new Counter('impulse_webhook_unreadable_total', 'Signed webhook bodies that could not be read and were dropped, by source.')

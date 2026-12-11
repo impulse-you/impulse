@@ -94,6 +94,16 @@ export const config = {
     secret: opt('TURNSTILE_SECRET_KEY'),
   },
   /**
+   * Notifications to the Android app, through Firebase Cloud Messaging (web/fcm.ts). A service account that may
+   * send in the Firebase project, as JSON or base64 of it. When the Firebase project is the one the other Google
+   * keys belong to, GCP_SERVICE_ACCOUNT_KEY serves and this is left unset. The project is the key's own unless
+   * FCM_PROJECT_ID names another. Neither key set: no notifications are sent to phones.
+   */
+  fcm: {
+    serviceAccountKey: opt('FCM_SERVICE_ACCOUNT_KEY') ?? (opt('FCM_PROJECT_ID') ? opt('GCP_SERVICE_ACCOUNT_KEY') : undefined),
+    projectId: opt('FCM_PROJECT_ID'),
+  },
+  /**
    * The Android app (issue #348). Its package and the fingerprints of the keys it is signed with tell Android that
    * the app and this site are one (/.well-known/assetlinks.json), so Impulse links open in the app. `minBuild` is
    * the oldest build still served: an older one is told to update.

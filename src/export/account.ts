@@ -56,7 +56,11 @@ export async function accountFiles(u: User, c: Clock, use: Map<string, ChannelUs
     db.select({ section: t.vaultItems.section, label: t.vaultItems.label, createdAt: t.vaultItems.createdAt }).from(t.vaultItems).where(eq(t.vaultItems.userId, u.id)).orderBy(asc(t.vaultItems.section), asc(t.vaultItems.createdAt)),
     db.select({ createdAt: t.passkeys.createdAt }).from(t.passkeys).where(eq(t.passkeys.userId, u.id)).orderBy(asc(t.passkeys.createdAt)),
     db.select({ feature: t.featureAccess.feature, status: t.featureAccess.status }).from(t.featureAccess).where(eq(t.featureAccess.userId, u.id)),
-    db.select({ at: t.pushSubscriptions.createdAt }).from(t.pushSubscriptions).where(eq(t.pushSubscriptions.userId, u.id)),
+    // Every device with notifications on: a browser's subscription, or a phone with the Android app.
+    Promise.all([
+      db.select({ at: t.pushSubscriptions.createdAt }).from(t.pushSubscriptions).where(eq(t.pushSubscriptions.userId, u.id)),
+      db.select({ at: t.pushDevices.createdAt }).from(t.pushDevices).where(eq(t.pushDevices.userId, u.id)),
+    ]).then(([browsers, phones]) => [...browsers, ...phones]),
     db.select({ provider: t.connectors.provider, account: t.connectors.account, scopes: t.connectors.scopes, createdAt: t.connectors.createdAt, brokenAt: t.connectors.brokenAt }).from(t.connectors).where(eq(t.connectors.userId, u.id)).orderBy(asc(t.connectors.createdAt)),
     db.select({ id: t.groups.id, name: t.groups.name, channel: t.groups.channel, trusted: t.groupMembers.trusted, declined: t.groupMembers.declined, joinedAt: t.groupMembers.joinedAt })
       .from(t.groupMembers).innerJoin(t.groups, eq(t.groups.id, t.groupMembers.groupId)).where(eq(t.groupMembers.userId, u.id)).orderBy(asc(t.groupMembers.joinedAt)),

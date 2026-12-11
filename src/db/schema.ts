@@ -836,6 +836,29 @@ export const pushSubscriptions = pgTable("push_subscriptions", {
 ]);
 
 /**
+ * A phone with the Android app that turned notifications on (issue #348): its Firebase token, one row per phone.
+ * Tied to the session that made it, as a browser's subscription is, so signing out of the app ends its
+ * notifications, and deleting the account removes them all. A token Firebase says is gone has its row removed
+ * (web/push.ts), so the table holds only phones that can be reached: that is its retention.
+ */
+export const pushDevices = pgTable("push_devices", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+	sessionId: text("session_id").notNull().references(() => sessions.id, { onDelete: "cascade" }),
+	token: text().notNull(),
+	/** "android". Kept so another kind of phone can sit beside it. */
+	platform: text().notNull(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	// One row for one phone: registering again, or as someone else, takes the row over.
+	uniqueIndex("push_devices_token_key").on(table.token),
+	// A person's phones, read for every message that alerts them.
+	index("push_devices_user_id_idx").on(table.userId),
+	// The phones a session registered, found when it is deleted (the cascade asks on every sign-out).
+	index("push_devices_session_id_idx").on(table.sessionId),
+]);
+
+/**
  * How one person keeps one chat in the Impulse app (issue #197): how far they have read it, and whether it is
  * pinned, muted, archived or marked unread. `thread` is `impulse` for their chat with Impulse, or a group's id.
  */
