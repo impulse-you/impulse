@@ -13,14 +13,20 @@ export function ownPath(url: string): string | undefined {
 }
 
 /**
- * A link to a file Impulse made, when it is on Impulse's own files address (the server says which that is): the
- * link itself, to open inside the app. That address is matched whole, never by how a link begins or ends.
+ * A link to a page Impulse made, when it is on Impulse's own files address (the server says which that is): the same
+ * page's place on the app's own address, to open inside the app. The files address never knows who is looking, so
+ * there even the page's owner was offered "Sign in"; on the app's address the app's web view is signed in, and the
+ * owner gets Share. A files link is one segment, the page's id, after which a dash may start its name
+ * (src/web/hosts.ts pageIdsIn). That address is matched whole, never by how a link begins or ends.
  */
 export function filePlace(url: string, files: string | undefined | null): string | undefined {
   if (!files) return undefined
   try {
     const u = new URL(url)
-    return u.origin === new URL(files).origin && !u.username && !u.password ? url : undefined
+    if (u.origin !== new URL(files).origin || u.username || u.password) return undefined
+    const seg = /^\/([^/]+)\/?$/.exec(u.pathname)?.[1]
+    if (!seg) return undefined
+    return `/p/${seg.length > 8 && seg[8] === '-' ? seg.slice(0, 8) : seg}`
   } catch {
     return undefined
   }
