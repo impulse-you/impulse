@@ -69,16 +69,20 @@ test("the ring round the mark is whole: no part of it is cut by its picture's ed
   // The owner's screenshot, 2026-12-12: the ring was drawn with its outer edge exactly on the edge of its square, so
   // the square cut it flat at the top, the bottom and each side.
   assert.ok(MARK_RING.r + MARK_RING.width / 2 <= MARK_BOX / 2 - 0.4, `the ring reaches ${MARK_RING.r + MARK_RING.width / 2} of ${MARK_BOX / 2}`)
-  // The web's avatar and the app's both draw it from that one measure.
-  for (const p of ['web/src/components/chat/wa-icons.tsx', 'mobile/src/ui/Mark.tsx']) {
+  // The app draws it from that one measure (the web's is the picture's own round edge, below).
+  for (const p of ['mobile/src/ui/Mark.tsx']) {
     const src = readFileSync(root + p, 'utf8')
     assert.ok(src.includes('MARK_RING.width'), p)
     assert.ok(!/MARK_BOX \/ 2 - 0\.6/.test(src), `${p} no longer draws its ring half over the edge of its square`)
   }
-  // The app's picture stands alone, so its ring is wholly inside. The web's is always cut to a circle by what holds
-  // it, so its ring is drawn on that circle at twice the width, and the half inside the cut is the ring.
+  // The app's picture stands alone, so its ring is wholly inside. On the web the disc and its ring are the round
+  // picture's own background and an inset hairline, which the browser draws smoothly at any size and zoom: a ring
+  // drawn in the picture on the edge of its circular cut came out uneven when zoomed (the owner, 2026-12-13).
   assert.ok(readFileSync(root + 'mobile/src/ui/Mark.tsx', 'utf8').includes('r={MARK_RING.r}'))
-  assert.ok(readFileSync(root + 'web/src/components/chat/wa-icons.tsx', 'utf8').includes('r={MARK_BOX / 2} strokeWidth={MARK_RING.width * 2}'))
+  const icon = readFileSync(root + 'web/src/components/chat/wa-icons.tsx', 'utf8')
+  assert.ok(!icon.includes('impulse-mark-ring') && !icon.includes('impulse-mark-disc'), 'no ring or disc drawn inside the web picture')
+  const css = readFileSync(root + 'web/src/styles.css', 'utf8')
+  assert.match(css, /\.impulse-mark \{[^}]*background: var\(--m-disc\);[^}]*box-shadow: inset 0 0 0 1px var\(--m-line\);/)
   // And the picture files: in each disc the ring's outer edge is inside the picture.
   for (const [path, make] of Object.entries(MARK_FILES)) {
     const m = /viewBox="0 0 (\d+) \d+".*?<circle cx="[\d.]+" cy="[\d.]+" r="([\d.]+)" fill="[^"]+" stroke="[^"]+" stroke-width="([\d.]+)"/.exec(make())

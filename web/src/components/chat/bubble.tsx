@@ -785,8 +785,9 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
               // the owner's screenshots (2026-12-04), 13 across, 6.5 at the top and 10 at the foot (the first line's
               // capitals 11 below the top, a one-line message 38.5 tall); elsewhere a little roomier.
               'relative isolate px-[var(--bx)] pt-[var(--by)] pb-[var(--bb)] shadow-[var(--chat-bshadow)]',
-              // On a computer WhatsApp Web's: corners of 7.5, the words 9 in and 6 down, a one-line message 34 tall.
-              ios ? 'rounded-[var(--br)] [--bx:13px] [--by:6.5px] [--bb:10px]' : web ? 'rounded-[var(--br)] [--bx:9px] [--by:6px] [--bb:8px]' : 'rounded-[var(--br)] [--bx:10.5px] [--mx:10.2px] [--mb:5.2px] [--by:6.6px] [--bb:7.5px]',
+              // The words keep the app's room from the edges on every platform (--bx, --by, --bb in styles.css), so they
+              // stay clear of the round corners. Android keeps its own room round the time.
+              ios || web ? 'rounded-[var(--br)]' : 'rounded-[var(--br)] [--mx:10.2px] [--mb:5.2px]',
               mine ? 'chat-mine bg-[var(--chat-out)] text-[var(--chat-out-ink)] [--chat-link:var(--chat-link-out)]' : 'bg-[var(--chat-in)] text-[var(--chat-in-ink)]',
               status === 'failed' ? 'chat-wiggle opacity-60 outline-dashed outline-1 outline-offset-2 outline-[var(--color-danger)]' : '',
               p.highlighted ? 'chat-found' : '',

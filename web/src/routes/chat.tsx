@@ -874,10 +874,13 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
                     onInfo={desk && !selecting ? (i) => setPanel({ kind: 'info', item: i }) : undefined}
                   />
                   {runs.get(item.id) ? (
-                    // The line under a run of a thread's messages: its name or size, and a tap opens the thread.
-                    <Link to="/chat/topic/$id" params={{ id: runs.get(item.id)!.id }} className={cn('mx-4 mb-1 mt-0.5 flex w-fit items-center gap-0.5 text-[13px] font-semibold text-[var(--chat-ink-soft)] hover:underline', item.from === 'me' ? 'ml-auto' : '')}>
-                      {runs.get(item.id)!.words} <ChevronRight className="size-3.5" aria-hidden />
-                    </Link>
+                    // The line under a run of a thread's messages: its name or size, and a tap opens the thread. It sits in
+                    // the messages' own side room and lines up with their words (--bx), on whichever side the message is.
+                    <div className={cn('flex', ios ? 'px-4' : habits() === 'web' ? 'px-3 sm:px-4 lg:px-[60px]' : 'px-3 sm:px-4', item.from === 'me' ? 'justify-end' : '')}>
+                      <Link to="/chat/topic/$id" params={{ id: runs.get(item.id)!.id }} className="mb-1 mt-1 flex items-center gap-0.5 px-[var(--bx)] text-[13px] font-semibold text-[var(--chat-ink-soft)] hover:underline">
+                        {runs.get(item.id)!.words} <ChevronRight className="size-3.5" aria-hidden />
+                      </Link>
+                    </div>
                   ) : null}
                   </div>
                 </div>
