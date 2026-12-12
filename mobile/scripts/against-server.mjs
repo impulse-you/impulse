@@ -152,13 +152,13 @@ try {
   check('the connectors screen lists the services the server offers', (await page.getByText('Connect', { exact: true }).count()) > 0)
   await shot('5-connectors')
   await back()
-  await back()
 
-  // ---- Trusted Network ------------------------------------------------------------------------------------------
-  await page.getByLabel('Trusted people').click()
+  // ---- Trusted Network, from its row in Settings ---------------------------------------------------------------
+  await page.getByText('Trusted Network', { exact: true }).click()
   await page.getByText('Find the people you know on Impulse').waitFor({ timeout: 10_000 })
   check('Trusted Network asks for the network and the contacts, and offers to connect them', called('GET', '/api/connections').some((c) => c.status === 200) && called('GET', '/api/contacts').some((c) => c.status === 200))
   await shot('6-people')
+  await back()
   await back()
 
   // ---- Signing in from nothing, as a new person ------------------------------------------------------------------

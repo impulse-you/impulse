@@ -577,3 +577,41 @@ describe('the accounts that can be connected', () => {
     expect(soonLabel({ beta: true })).toBe('Beta, coming soon')
   })
 })
+
+describe('a group chat', () => {
+  const { exitWords, groupName, GROUP_NAME_MAX } = require('@shared/groups') as typeof import('@shared/groups')
+
+  test('its name is kept tidy, and a name of spaces is no name', () => {
+    expect(groupName('  Weekend   trip ')).toBe('Weekend trip')
+    expect(groupName('   ')).toBe('')
+    expect(groupName('x'.repeat(GROUP_NAME_MAX + 9))).toHaveLength(GROUP_NAME_MAX)
+  })
+
+  test('exiting one with others in it is an exit, and they are told they can come back', () => {
+    const w = exitWords('Weekend trip', false)
+    expect(w.title).toBe('Exit "Weekend trip"?')
+    expect(w.button).toBe('Exit group')
+    expect(w.text).toMatch(/come back with its invite link/)
+  })
+
+  test('exiting one alone deletes it, and the person is told so before', () => {
+    const w = exitWords('Weekend trip', true)
+    expect(w.title).toBe('Delete "Weekend trip"?')
+    expect(w.button).toBe('Delete group')
+    expect(w.text).toMatch(/deletes the group and everything said in it/)
+  })
+})
+
+describe('calling Impulse from the top of the chat', () => {
+  const { callOf } = require('../src/lib/lines') as typeof import('../src/lib/lines')
+
+  test("it rings Impulse's own number through the phone", () => {
+    expect(callOf({ call: '+1 (202) 555-0142' })).toBe('tel:+12025550142')
+  })
+
+  test('with no number to call there is nothing to offer', () => {
+    expect(callOf({})).toBeUndefined()
+    expect(callOf({ whatsapp: '+12025550142' })).toBeUndefined()
+    expect(callOf(undefined)).toBeUndefined()
+  })
+})

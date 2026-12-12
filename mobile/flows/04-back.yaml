@@ -15,12 +15,6 @@ appId: you.impulse.app
 - back
 - assertVisible: "Message"
 
-# Trusted Network.
-- tapOn: "Trusted people"
-- assertVisible: "Trusted Network"
-- back
-- assertVisible: "Message"
-
 # Settings, and each page behind it.
 - tapOn: "Settings.*"
 - assertVisible: "Your account"
@@ -29,6 +23,9 @@ appId: you.impulse.app
 - back
 - tapOn: "Privacy"
 - assertVisible: "Improve Impulse for everyone"
+- back
+- tapOn: "Trusted Network"
+- assertVisible: "Your trusted network"
 - back
 - tapOn: "Connectors"
 - assertVisible: "Connectors"

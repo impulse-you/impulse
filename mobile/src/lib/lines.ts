@@ -16,5 +16,8 @@ export function linesOf(numbers: { whatsapp?: string; telegram?: string; imessag
   return rows
 }
 
+/** The link that rings Impulse's own number through the phone, or nothing when there is no number to call. */
+export const callOf = (numbers: { whatsapp?: string; telegram?: string; imessage?: string; call?: string } | undefined) => (numbers?.call ? `tel:${dial(numbers.call)}` : undefined)
+
 /** "10 Dec 2026": the day a file was last changed. */
 export const fileDate = (at: string, locale?: string) => new Date(at).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' })

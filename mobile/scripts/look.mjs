@@ -119,7 +119,7 @@ for (const dark of [false, true]) {
   await look('9-search', { dark, signedIn: true, act: async (page) => { await page.getByLabel('Search', { exact: true }).click(); await page.waitForTimeout(900) } })
   await look('10-search-groups', { dark, signedIn: true, state: { groups: [{ id: 'g1', name: 'Weekend trip', isGroup: true, unread: 2, last: { text: 'Asha: I can drive', at: minutesAgo(30) } }] }, act: async (page) => { await page.getByLabel('Search', { exact: true }).click(); await page.waitForTimeout(900) } })
   await look('11-search-found', { dark, signedIn: true, act: async (page) => { await page.getByLabel('Search', { exact: true }).click(); await page.waitForTimeout(700); await page.getByLabel('Search conversations').fill('dinner'); await page.waitForTimeout(900) } })
-  const toPeople = async (page) => { await page.getByLabel('Trusted people').click(); await page.waitForTimeout(1000) }
+  const toPeople = async (page) => { await page.getByLabel('Settings').click(); await page.waitForTimeout(800); await page.getByText('Trusted Network', { exact: true }).click(); await page.waitForTimeout(1000) }
   await look('12-people-first', { dark, signedIn: true, act: toPeople })
   await look('13-people', { dark, signedIn: true, state: { book: true, asking: true }, act: toPeople })
   await look('14-contacts', { dark, signedIn: true, state: { book: true }, act: async (page) => { await toPeople(page); await page.getByText('See all 214 contacts').click(); await page.waitForTimeout(900) } })

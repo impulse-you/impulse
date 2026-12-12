@@ -36,6 +36,7 @@ maestro test 03-send-message.yaml
 maestro test 04-back.yaml
 maestro test 05-voice-note.yaml
 maestro test 06-plus-menu.yaml
+maestro test 10-group.yaml
 if [ "${NOTIFICATIONS:-}" = 1 ]; then
   maestro test 07-notification-app-closed.yaml
   maestro test 08-notification-swiped-away.yaml
