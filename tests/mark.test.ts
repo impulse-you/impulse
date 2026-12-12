@@ -3,7 +3,7 @@
 // the files to the drawing, and the drawing to the room an icon gives it.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { MARK_BOX, MARK_CURVES, MARK_DOT, MARK_RING, MARK_START, markLength, markPath, markPoints, markSvg, markWeight } from '../shared/mark.ts'
 import { DARK, LIGHT } from '../shared/tokens.ts'
 import { MARK_FILES } from '../scripts/brand-mark.ts'
@@ -93,9 +93,24 @@ test("the ring round the mark is whole: no part of it is cut by its picture's ed
 test("nothing behind Impulse's mark on the web has a colour of its own, which would show round its edge", () => {
   // The owner's screenshots, 2026-12-13: the chat list's round frame was ink, the light colour in the dark theme, and
   // showed round the mark's edge as a second, rough ring. A frame that holds the mark is coloured only for a group.
-  const dir = root + 'web/src/components/chat/'
-  for (const f of ['row.tsx', 'row-menus.tsx', 'conversation-parts.tsx', 'sheets.tsx', 'forward.tsx']) {
-    const src = readFileSync(dir + f, 'utf8')
-    assert.doesNotMatch(src, /rounded-full bg-ink/, `${f} frames the mark in ink`)
+  // Every file of the web client that draws the mark, so a frame added later (the call's screen was missed once) is
+  // held to it too.
+  const all: string[] = []
+  const walk = (d: string) => {
+    for (const f of readdirSync(d)) {
+      const p = d + f
+      if (statSync(p).isDirectory()) walk(p + '/')
+      else if (p.endsWith('.tsx')) all.push(p)
+    }
+  }
+  walk(root + 'web/src/')
+  const drawing = all.filter((p) => readFileSync(p, 'utf8').includes('<ImpulseAvatar'))
+  assert.ok(drawing.some((p) => p.endsWith('call-sheet.tsx')), 'the call screen is among them')
+  for (const p of drawing) {
+    const src = readFileSync(p, 'utf8')
+    // The frame is the element just before the mark: what opens within a few lines of it.
+    for (let at = src.indexOf('<ImpulseAvatar'); at >= 0; at = src.indexOf('<ImpulseAvatar', at + 1)) {
+      assert.doesNotMatch(src.slice(Math.max(0, at - 300), at), /rounded-full bg-ink/, `${p} frames the mark in ink`)
+    }
   }
 })

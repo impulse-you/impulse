@@ -330,7 +330,8 @@ export function CallSheet({ onClose, to }: { onClose: () => void; to?: Callee })
         <span className="size-10" />
       </div>
       <div className="mt-[12vh] flex flex-col items-center">
-        <span className={cn('relative size-32 overflow-hidden rounded-full bg-ink', phase === 'calling' ? 'animate-pulse' : '')}>
+        {/* No colour of its own behind the mark: it showed round the mark's edge (the owner's screenshots, 2026-12-13). */}
+        <span className={cn('relative size-32 overflow-hidden rounded-full', phase === 'calling' ? 'animate-pulse' : '')}>
           <ImpulseAvatar tone="dark" className="size-full" />
         </span>
         <h2 className="mt-5 text-center text-3xl font-medium">{who}</h2>
