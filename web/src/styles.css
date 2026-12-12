@@ -295,7 +295,7 @@ body {
 /* A message's corners, and how far a card inside it (a call, a quote, a link's card, a picture or a map) sits in from
    its edge: the Android app's, on every platform (the owner, 2026-12-12). A card's corners are the message's less that
    inset, so the two curves run side by side. Both are shared/tokens.ts BUBBLE, held equal by tests/tokens.test.ts. */
-.chat { --br: 22px; --qi: 4px; }
+.chat { --br: 22px; --qi: 4px; --bx: 16px; --by: 11px; --bb: 11px; }
 /* A message has no shadow: it is a flat shape on the paper, as in the Android app. */
 .chat { --chat-bshadow: 0 0 #0000; }
 /* On a computer, WhatsApp Web's (the owner's, measured 2026-12-04): messages 14 on lines of 20, times 12, the field the
@@ -604,9 +604,7 @@ html[data-theme='dark'] .card-ring { box-shadow: 0 0 0 1px var(--color-line); }
 /* Impulse's mark (components/chat/wa-icons.tsx): its colours follow the theme, and while Impulse works the pen
    writes it again and again. The stroke's length is counted as 100 in the markup, so the dash is the whole stroke. */
 /* The picture is round by itself, so it is cut to its circle even where nothing round holds it. */
-.impulse-mark { display: block; border-radius: 9999px; overflow: hidden; --m-disc: var(--color-surface); --m-ink: var(--color-ink); --m-line: var(--color-line); }
-.impulse-mark-disc { fill: var(--m-disc); }
-.impulse-mark-ring { fill: none; stroke: var(--m-line); }
+.impulse-mark { display: block; border-radius: 9999px; overflow: hidden; --m-disc: var(--color-surface); --m-ink: var(--color-ink); --m-line: var(--color-line); background: var(--m-disc); box-shadow: inset 0 0 0 1px var(--m-line); }
 .impulse-mark-stroke { fill: none; stroke: var(--m-ink); stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
 .impulse-mark-dot { fill: var(--m-ink); }
 .impulse-mark-working .impulse-mark-stroke { stroke-dasharray: 100; animation: impulse-write 1.8s ease-in-out infinite; }

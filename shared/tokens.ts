@@ -64,9 +64,11 @@ export function alpha(hex: string, a: number): string {
 }
 
 /**
- * A message's shape, the same in the app and on the web (the owner, 2026-12-12): the radius of its corners, and how
- * far a card inside it (a call, a quote, a link's card, a picture or map) sits in from its edge. Such a card's corners
- * are the radius less that inset, so the two curves run side by side. web/src/styles.css writes both again as --br and
- * --qi, and tests/tokens.test.ts holds them equal.
+ * A message's shape, the same in the app and on the web (the owner, 2026-12-12): the radius of its corners, how far a
+ * card inside it (a call, a quote, a link's card, a picture or map) sits in from its edge, and how far its words sit
+ * in from its sides and from its top and foot, so they keep clear of the round corners (the owner, 2026-12-13: on
+ * the web they nearly touched them). A card's corners are the radius less its inset, so the two curves run side by
+ * side. web/src/styles.css writes these again as --br, --qi, --bx, --by and --bb, and tests/tokens.test.ts holds them
+ * equal.
  */
-export const BUBBLE = { radius: 22, inset: 4 } as const
+export const BUBBLE = { radius: 22, inset: 4, padX: 16, padY: 11 } as const

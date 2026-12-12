@@ -125,13 +125,17 @@ test("the server's own pages are drawn from the palette", async () => {
 
 test("a message's corners and its cards' inset are the app's on every web platform, so inner and outer curves match", () => {
   // Each rule that sets either, by its selector: [selector, name, pixels].
-  const set = [...css.matchAll(/([^{}]*)\{([^}]*)\}/g)].flatMap((r) => [...r[2]!.matchAll(/--(br|qi):\s*([\d.]+)px/g)].map((v) => [r[1]!.replace(/\/\*[\s\S]*?\*\//g, '').trim(), v[1], Number(v[2])]))
+  const set = [...css.matchAll(/([^{}]*)\{([^}]*)\}/g)].flatMap((r) => [...r[2]!.matchAll(/--(br|qi|bx|by|bb):\s*([\d.]+)px/g)].map((v) => [r[1]!.replace(/\/\*[\s\S]*?\*\//g, '').trim(), v[1], Number(v[2])]))
   assert.deepEqual(set.filter(([, k]) => k === 'br'), [['.chat', 'br', BUBBLE.radius]], 'one radius, with no platform of its own')
   assert.deepEqual(set.filter(([, k]) => k === 'qi'), [['.chat', 'qi', BUBBLE.inset]], 'one inset, with no platform of its own')
+  // The words' room from the edges is the app's, so they keep clear of the corners (the owner, 2026-12-13).
+  assert.deepEqual(set.filter(([, k]) => k === 'bx' || k === 'by' || k === 'bb'), [['.chat', 'bx', BUBBLE.padX], ['.chat', 'by', BUBBLE.padY], ['.chat', 'bb', BUBBLE.padY]])
   const bubble = readFileSync(new URL('../web/src/components/chat/bubble.tsx', import.meta.url), 'utf8')
   // Every corner inside a message comes from the two, never a number of its own beside them.
   assert.doesNotMatch(bubble, /rounded-\[(7|7\.5|9|10\.56|19)px\]/)
   assert.doesNotMatch(bubble, /var\(--br\)_?-_?\d/, "a card's corner is the radius less a named inset")
   const app = readFileSync(new URL('../mobile/src/chat/Bubble.tsx', import.meta.url), 'utf8')
   assert.match(app, /borderRadius: BUBBLE\.radius/, "the app's message takes the same radius")
+  assert.match(app, /paddingHorizontal: BUBBLE\.padX, paddingVertical: BUBBLE\.padY/, "and the same room for its words")
+  assert.doesNotMatch(bubble, /\[--b[xyb]:/, 'no platform sets its own room for the words')
 })

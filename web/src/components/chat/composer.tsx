@@ -320,10 +320,11 @@ export function Composer(p: {
         </div>
       ) : null}
       {p.reply ? (
-        // The message being answered, as WhatsApp shows it over the field: a coloured edge, who wrote it, one line of it, and a round close.
+        // A tinted strip with a soft shadow above, so a message scrolled beneath it is clearly apart from it (the owner,
+        // 2026-12-13). The message being answered, as WhatsApp shows it over the field: a coloured edge, who wrote it, one line of it, and a round close.
         // WhatsApp's (the owner's screenshots, 2026-12-04): the bar's own background, full width, a bar at the very
         // edge in the person's colour, their name in it, one line of the message, and a ringed cross.
-        <div key={p.reply.id} className="-mx-2 -mt-1.5 mb-1 flex items-stretch gap-2 overflow-hidden bg-[var(--chat-bar)] pr-3" style={{ animation: 'chat-rise 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
+        <div key={p.reply.id} className="mb-2 flex items-stretch gap-2 overflow-hidden rounded-[18px] bg-[var(--chat-chip)] pr-3 shadow-[0_-2px_14px_rgb(0_0_0/0.14)]" style={{ animation: 'chat-rise 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
           {/* A thread's strip, as Instinct's app has it: a speech bubble in place of the quote's coloured edge. */}
           {p.replyTitle ? <MessageSquare className="ml-3 size-4 shrink-0 self-center text-[var(--chat-ink-soft)]" aria-hidden /> : <span className="w-1 shrink-0 self-stretch" style={{ background: p.replyColour ?? 'var(--chat-ink)' }} />}
           <span className="min-w-0 flex-1 self-center py-1.5">

@@ -125,7 +125,7 @@ export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, lab
             </View>
           ) : null}
           {item.reply || body || documents.length || card ? (
-            <View style={{ paddingHorizontal: 16, paddingVertical: 11, gap: 8 }}>
+            <View style={{ paddingHorizontal: BUBBLE.padX, paddingVertical: BUBBLE.padY, gap: 8 }}>
               {item.reply ? (
                 <View style={{ borderLeftWidth: 2, borderLeftColor: soft, paddingLeft: 8 }}>
                   <T v="fine" style={{ color: soft, fontFamily: F.medium }}>{replyFrom ?? 'Message'}</T>
