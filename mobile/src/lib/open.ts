@@ -11,7 +11,8 @@ import { filePlace, ownPath, routeFor } from './links'
 import { filesUrl } from './places'
 
 export function openLink(url: string) {
-  // A file Impulse made, on Impulse's files address: held in the app, signed in, as a page of the app's own is.
+  // A page Impulse made, on Impulse's files address: held in the app at its place on the app's own address, signed in
+  // there, as a page of the app's own is.
   const file = filePlace(url, filesUrl())
   if (file) return void router.push({ pathname: '/web', params: { to: file } })
   const path = ownPath(url)

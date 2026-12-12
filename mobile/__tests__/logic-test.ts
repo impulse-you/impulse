@@ -592,9 +592,16 @@ describe('a link to a file Impulse made', () => {
   const { filePlace } = require('../src/lib/links') as typeof import('../src/lib/links')
   const files = 'https://files.example.test'
 
-  test("on Impulse's files address it is Impulse's own, to open inside the app", () => {
-    expect(filePlace('https://files.example.test/ab12cd34-a-weekend-in-the-hills', files)).toBe('https://files.example.test/ab12cd34-a-weekend-in-the-hills')
-    expect(filePlace('https://files.example.test/ab12cd34?x=1', files)).toBe('https://files.example.test/ab12cd34?x=1')
+  test("on Impulse's files address it opens at the page's place on the app's own address, where the person is signed in", () => {
+    // The files address never knows who is looking, so it offered "Sign in" even to the page's owner in the app.
+    expect(filePlace('https://files.example.test/ab12cd34-a-weekend-in-the-hills', files)).toBe('/p/ab12cd34')
+    expect(filePlace('https://files.example.test/ab12cd34?x=1', files)).toBe('/p/ab12cd34')
+    expect(filePlace('https://files.example.test/ab12cd34/', files)).toBe('/p/ab12cd34')
+    expect(filePlace('https://files.example.test/a%2Fb', files)).toBe('/p/a%2Fb')
+  })
+
+  test('a path on the files address that is not one page is not taken for one', () => {
+    for (const url of ['https://files.example.test/', 'https://files.example.test/a/b', 'https://files.example.test']) expect(filePlace(url, files)).toBeUndefined()
   })
 
   test('any other address is not, however alike it looks', () => {
