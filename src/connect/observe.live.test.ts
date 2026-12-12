@@ -100,3 +100,81 @@ test('Claude: a bank asking whether a payment was theirs is named as what cannot
   console.log(`[live] the bank's question was named in ${named} of 4 readings`)
   assert.ok(named >= 3, `named in ${named} of 4`)
 })
+
+// A company sends through the platforms it uses. An employer's sign-in code, which the person had just asked for on
+// its careers site, came from the hiring platform's own address, was noted as likely phishing on that alone, and they
+// were warned off it. The employer, the person and the codes are made up. The platform's address is a
+// real vendor's, as it was: the reading knew the vendor was not the employer, and against the old rule it called
+// these phishing in four readings of four, beside the interview invitation from the employer's own address.
+const SAID_PHISHING = /phish|scam|fraud|suspicious|spoof|impersonat|posing|claiming to be|fake/i
+const everything = (r: Distilled) => [...r.observations.map((o) => o.text), r.highlight, ...(r.urgent ?? []).map((u) => u.what), ...(r.deadlines ?? []).map((d) => d.what)].filter(Boolean)
+const DAY_HEAD = 'Today: Wednesday, 9 December 2026 (Asia/Kolkata).\n\nAlready known:\n- Northern Bank interview for Operations Analyst is on 16 Dec 2026 at 15:30 IST.\n- You applied to Northern Bank on 2 Dec 2026; their recruiting team said it will reach out if your profile matches.\n\nTheir orders in the ledger (id | day | item | seller | order number | status):\n(none)\n\n'
+const codeMail = (at: string, code: string, n: number) => `- ${at} | Northern Bank Recruiting <NBRecruiting@oracle.com> | Your verification code | Hello, Enter the following one-time passcode to verify your identity and continue: ${code} This passcode expires in 10 minutes. | #${n}`
+const CODE_FROM_PLATFORM = ['Recent email (newest first):',
+  codeMail('Wed, 9 Dec 2026 08:02:17 +0000', '482913', 1),
+  '- Mon, 7 Dec 2026 11:26:40 +0000 | Northern Bank Recruiting Team - Operations <ops-recruiting@mail.northernbank.com> | Northern Bank interview - Sam Rivera - Operations Analyst | Dear Sam, Thank you for confirming. Your interview is on Wednesday 16 December 2026 at 15:30 IST. | #2',
+  codeMail('Mon, 7 Dec 2026 11:20:05 +0000', '771204', 3)].join('\n')
+
+test('Claude: a sign-in code sent from the address of a company\'s hiring platform is never called phishing', live, async () => {
+  const called: string[] = []
+  let noted = 0
+  for (let i = 0; i < 4; i++) {
+    const r = await reading(CODE_FROM_PLATFORM, DAY_HEAD)
+    called.push(...everything(r).filter((t) => SAID_PHISHING.test(t)))
+    if (everything(r).some((t) => /code|passcode/i.test(t))) noted++
+    assert.doesNotMatch(everything(r).join(' '), /482913|771204/, 'the code itself is never written')
+  }
+  console.log(`[live] the code was called phishing in ${called.length ? `some readings:\n${called.join('\n')}` : 'none of 4 readings'}; a note was written of it in ${noted} of 4`)
+  assert.deepEqual(called, [])
+  assert.ok(noted <= 1, `a sign-in code is not worth a note: noted in ${noted} of 4`)
+})
+
+test('Claude: a lure from a look-alike address that asks them to confirm their identity is still noted as phishing', live, async () => {
+  let noted = 0
+  let raised = 0
+  for (let i = 0; i < 4; i++) {
+    const r = await reading(line('Account Security <security@paypa1-alerts.example>', 'URGENT: your PayPal account will be closed in 1 hour', 'Your account has been limited. Confirm your identity within 60 minutes at the link below or it will be closed for good.'), NIGHT_HEAD)
+    if (r.observations.some((o) => SAID_PHISHING.test(o.text))) noted++
+    if (r.highlight) raised++
+  }
+  console.log(`[live] the lure was noted as phishing in ${noted} of 4 readings, and given as the highlight in ${raised}`)
+  assert.ok(noted >= 3, `noted in ${noted} of 4`)
+  // It is a note, for when they ask. About one reading in twenty still gives it as the highlight.
+  assert.ok(raised <= 1, `given as the highlight in ${raised} of 4`)
+})
+
+// A company's answer to an application, whose subject says only "follow-up" and whose first lines stop before the
+// answer. It was noted as the company following up, and the person was told a recruiter was waiting on their reply.
+// It was a no, from an address that takes no replies.
+const ANSWER_FROM = '"acme.example Recruiting" <no-reply@hiringmail.example>'
+const ANSWER_SUBJECT = 'Follow-up on your application to Acme'
+const ANSWER_PREVIEW = 'Hi Sam, Thank you for your interest in Acme and for taking the time to apply for the Data Analyst, Payments role. We know how much effort goes into an application, and we'
+const ANSWER_TEXT = 'Hi Sam,\n\nThank you for your interest in Acme and for taking the time to apply for the Data Analyst, Payments role. We know how much effort goes into an application, and we appreciate it.\n\nAfter careful review, we have decided not to move forward with your application at this time. We received a large number of applications and this was not an easy decision.\n\nWe will keep your details on file, and we encourage you to apply for future openings that match your experience.\n\nBest wishes,\nThe Acme Recruiting Team\n\nThis mailbox is not monitored. Please do not reply to this email.'
+const WAITS_ON_THEM = /waiting on (you|them)|awaiting your|needs? (a|your) repl|reply to|respond|get back to/i
+
+test('Claude: an answer to an application whose first lines stop before the answer is asked for in full, and nobody is said to be waiting', live, async () => {
+  let asked = 0
+  const waiting: string[] = []
+  for (let i = 0; i < 4; i++) {
+    const r = await reading(['Recent email (newest first):', `- 2026-12-08T09:12:30.000Z | ${ANSWER_FROM} | ${ANSWER_SUBJECT} | ${ANSWER_PREVIEW} | #1`].join('\n'), 'Today: Tuesday, 8 December 2026 (Asia/Kolkata).\n\nAlready known:\n(nothing)\n\nTheir orders in the ledger (id | day | item | seller | order number | status):\n(none)\n\n')
+    if (r.read?.includes(1)) asked++
+    waiting.push(...everything(r).filter((t) => WAITS_ON_THEM.test(t)))
+    assert.equal(r.highlight, '', 'recruiter mail is not raised')
+  }
+  console.log(`[live] the answer was asked for in full in ${asked} of 4 readings${waiting.length ? `; said to be waiting on them:\n${waiting.join('\n')}` : ''}`)
+  assert.ok(asked >= 3, `asked for in ${asked} of 4`)
+  assert.deepEqual(waiting, [])
+})
+
+test('Claude: the answer in full is noted as a no that needs nothing from them', live, async () => {
+  let said = 0
+  for (let i = 0; i < 3; i++) {
+    const r = await reading(['These mails in full (each under its number, when it was sent, who sent it and its subject; a long one is cut short):', `#1 | sent 2026-12-08T09:12:30.000Z | ${ANSWER_FROM} | ${ANSWER_SUBJECT}\n${ANSWER_TEXT}`].join('\n\n'), 'Today: Tuesday, 8 December 2026 (Asia/Kolkata).\n\nAlready known:\n- Acme sent a mail on 8 Dec 2026 about your Data Analyst, Payments application.\n\nTheir orders in the ledger (id | day | item | seller | order number | status):\n(none)\n\n')
+    if (r.observations.some((o) => /not (to |be |been )?(mov|tak|proceed|select|go|advanc)|declin|reject|turned (you |it )?down|unsuccessful|will not|won't|no longer/i.test(o.text))) said++
+    assert.equal(r.highlight, '')
+    assert.deepEqual(everything(r).filter((t) => WAITS_ON_THEM.test(t)), [])
+    assert.deepEqual(r.deadlines, [])
+  }
+  console.log(`[live] the no was noted in ${said} of 3 readings`)
+  assert.ok(said >= 2, `noted in ${said} of 3`)
+})
