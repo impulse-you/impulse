@@ -113,6 +113,25 @@ export const config = {
     certs: (opt('ANDROID_CERT_SHA256') ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     minBuild: Number(opt('ANDROID_MIN_BUILD') ?? 1) || 1,
   },
+  /**
+   * Notifications to the iPhone app, through Apple's push service (web/apns.ts, issue #392): the push key Apple gives
+   * the team (the .p8 file's text, or base64 of it), its id and the team's id. The topic is the app's bundle id.
+   * Not all three set: no notifications are sent to iPhones, and the app says they are unavailable. `host` and
+   * `sandboxHost` stand in for Apple's two addresses in tests only.
+   */
+  apns: {
+    key: opt('APNS_KEY') as string | undefined,
+    keyId: opt('APNS_KEY_ID') as string | undefined,
+    teamId: opt('APPLE_TEAM_ID') as string | undefined,
+    topic: opt('IOS_APP_ID') ?? 'you.impulse.app',
+    host: undefined as string | undefined,
+    sandboxHost: undefined as string | undefined,
+  },
+  /** The iPhone app: its bundle id and the team that signs it tell Apple that the app and this site are one (/.well-known/apple-app-site-association), so Impulse links open in the app. */
+  ios: {
+    appId: opt('IOS_APP_ID') ?? 'you.impulse.app',
+    teamId: opt('APPLE_TEAM_ID') as string | undefined,
+  },
   kms: {
     key: opt('GCP_KMS_KEY'),
     serviceAccountKey: opt('GCP_SERVICE_ACCOUNT_KEY'),

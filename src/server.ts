@@ -341,6 +341,16 @@ route('GET', '/.well-known/assetlinks.json', async (_req, res) => {
   json(res, 200, certs.length ? [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: appId, sha256_cert_fingerprints: certs } }] : [], { 'cache-control': 'public, max-age=3600' })
 })
 
+/**
+ * Tells Apple that the iPhone app and this site are one, so an Impulse link opens in the app (universal links): the
+ * chat's links, connecting a trusted person, and invites, as Android's file names them. No team set, no app is named.
+ */
+route('GET', '/.well-known/apple-app-site-association', async (_req, res) => {
+  const { appId, teamId } = config.ios
+  const details = teamId ? [{ appIDs: [`${teamId}.${appId}`], components: [{ '/': '/chat*' }, { '/': '/c/*' }, { '/': '/invite/*' }] }] : []
+  json(res, 200, { applinks: { details } }, { 'cache-control': 'public, max-age=3600' })
+})
+
 route('GET', '/api/me', async (_req, res, ctx) => {
   const { meData } = await import('./web/boot.ts')
   json(res, 200, await meData(requireUser(ctx)))
