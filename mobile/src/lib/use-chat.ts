@@ -32,11 +32,13 @@ export const sayAway = () => void api('/chat/away', {}).catch(() => undefined)
  * One conversation: a chat (the person's own with Impulse, or a group's), or one thread of their own chat (`topic`).
  * `onTopic` hears the thread a reply started, once the server has made it, so the screen can open it.
  */
-export function useChat(thread: string, topic?: string, onTopic?: (id: string) => void) {
-  const [items, setItems] = useState<ChatItem[]>([])
+export function useChat(thread: string, topic?: string, onTopic?: (id: string) => void, draft?: { on: string; root?: ChatItem | undefined }) {
+  // A thread not made yet (`draft`) shows the message it starts on, asks the server for nothing, and its first message
+  // asks the server to make it on that message. `onTopic` then hears the thread's id.
+  const [items, setItems] = useState<ChatItem[]>(() => (draft?.root ? [draft.root] : []))
   const [more, setMore] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [loaded, setLoaded] = useState(false)
+  const [loaded, setLoaded] = useState(!!draft)
   const [error, setError] = useState<string>()
   const [pending, setPending] = useState<Pending[]>([])
   const [info, setInfo] = useState<ThreadInfo>()
@@ -48,7 +50,8 @@ export function useChat(thread: string, topic?: string, onTopic?: (id: string) =
   const inGroup = thread !== 'impulse'
   const q = [inGroup ? `thread=${encodeURIComponent(thread)}` : '', topic ? `topic=${encodeURIComponent(topic)}` : ''].filter(Boolean).join('&')
   // A thread is kept on the phone apart from the chat it is in.
-  const key = topic ? `${thread}:${topic}` : thread
+  const key = topic ? `${thread}:${topic}` : draft ? `${thread}:new:${draft.on}` : thread
+  const startOn = !topic ? draft?.on : undefined
   const heard = useRef(onTopic)
   heard.current = onTopic
   // Replies written on this screen: only one of those opens its thread. One kept from before and sent again when the
@@ -56,6 +59,8 @@ export function useChat(thread: string, topic?: string, onTopic?: (id: string) =
   const written = useRef(new Set<string>())
 
   const poll = useCallback(async () => {
+    // A thread not made yet has nothing on the server to ask for.
+    if (startOn) return
     try {
       const r = await fetch(`${API}/api/chat${q ? `?${q}` : ''}`, { headers: headers(etag.current ? { 'if-none-match': etag.current } : {}) })
       if (r.status === 304) return
@@ -83,7 +88,7 @@ export function useChat(thread: string, topic?: string, onTopic?: (id: string) =
       if (e instanceof ApiError && e.status === 401) void api('/me').catch(() => undefined)
       setError(e instanceof ApiError ? e.message : OFFLINE)
     }
-  }, [q, key])
+  }, [q, key, startOn])
 
   // One answer at a time: news that arrives while one is on its way asks once more after it, since that answer may
   // have been made before the change.
@@ -186,17 +191,17 @@ export function useChat(thread: string, topic?: string, onTopic?: (id: string) =
 
   const deliver = useCallback(async (p: Pending) => {
     try {
-      const r = await api<{ topic?: string }>('/chat/send', { ...p.body, ...(inGroup ? { thread } : {}), ...(topic ? { topic } : {}) })
+      const r = await api<{ topic?: string }>('/chat/send', { ...p.body, ...(inGroup ? { thread } : {}), ...(topic ? { topic } : startOn ? { startTopic: startOn } : {}) })
       etag.current = undefined
-      // A reply that started a thread, or joined one: the screen becomes that thread.
-      if (r?.topic && p.body.startTopic && written.current.delete(p.cid)) heard.current?.(r.topic)
+      // The first message of a thread not made yet: the server made it, and the screen takes its id.
+      if (r?.topic && startOn && written.current.delete(p.cid)) heard.current?.(r.topic)
       void refresh().catch(() => undefined)
     } catch (e) {
       // A message the server refused for good (too long, not allowed) is marked failed too: the person sees why.
       const refused = e instanceof ApiError && e.status > 0 && e.status < 500 && e.status !== 429 && e.status !== 401
       setPending((all) => all.map((x) => (x.cid === p.cid ? { ...x, failed: true, refused } : x)))
     }
-  }, [refresh, inGroup, thread, topic])
+  }, [refresh, inGroup, thread, topic, startOn])
   deliverRef.current = deliver
 
   // What is waiting is kept on the phone as it changes.

@@ -1,6 +1,7 @@
-// One thread of the person's chat with Impulse, as in Instinct's app: only its messages, with search at the top
-// left, a speech bubble in the middle (the pen writing while Impulse works), and a cross at the right that closes it.
-// Everything sent here stays in the thread, and Impulse answers in it. Back closes it too.
+// One thread of the person's chat with Impulse, as in Instinct's app, opened as soon as a message is swiped: only its
+// messages, with search at the top left, a speech bubble in the middle (the pen writing while Impulse works), and a
+// cross at the right that closes it. Everything sent here stays in the thread, and Impulse answers in it. Back closes
+// it too.
 import { router, useLocalSearchParams } from 'expo-router'
 import { Search, X } from 'lucide-react-native'
 import { Conversation } from '@/chat/Conversation'
@@ -13,11 +14,14 @@ const close = () => (router.canGoBack() ? router.back() : router.replace('/'))
 
 export default function Topic() {
   const { c } = useTheme()
-  const { id } = useLocalSearchParams<{ id: string }>()
+  // "new" with `on`: a thread not made yet, started by a swipe or Reply on that message; `reply`: open the keyboard.
+  const { id, on, reply } = useLocalSearchParams<{ id: string; on?: string; reply?: string }>()
+  const made = id !== 'new'
   return (
     <Conversation
       thread="impulse"
-      topic={{ id, onClose: close }}
+      // Once its first message has made the thread, this screen becomes it, without a new step in the history.
+      topic={{ id: made ? id : undefined, on: made ? undefined : on, onClose: close, onMade: (madeId) => router.setParams({ id: madeId, on: undefined }), focus: !!reply }}
       topHeight={TOP}
       top={({ busy }) => (
         <TopBar

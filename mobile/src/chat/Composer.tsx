@@ -44,8 +44,12 @@ export function Composer({ thread, onSend, onVoice, above, focus = 0 }: { /** Ea
   const loaded = useRef(false)
   const field = useRef<ComponentRef<typeof TextInput>>(null)
   // A reply started by a swipe or the menu opens the keyboard at once, as in Instinct's app (the owner, 2026-12-12).
+  // A moment later, so a screen that just opened (a thread) has finished sliding in: a field asked earlier is not given
+  // the keyboard on Android.
   useEffect(() => {
-    if (focus) field.current?.focus()
+    if (!focus) return
+    const t = setTimeout(() => field.current?.focus(), 350)
+    return () => clearTimeout(t)
   }, [focus])
   useEffect(() => {
     void kept.get<string>(key).then((d) => {
