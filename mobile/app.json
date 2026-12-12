@@ -7,6 +7,17 @@
     "icon": "./assets/brand/icon.png",
     "scheme": "impulse",
     "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "you.impulse.app",
+      "buildNumber": "1",
+      "supportsTablet": false,
+      "associatedDomains": [
+        "applinks:app.impulse.you"
+      ],
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
     "android": {
       "package": "you.impulse.app",
       "versionCode": 1,
@@ -68,9 +79,19 @@
           }
         }
       ],
-      "expo-secure-store",
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
+      ],
       "expo-sqlite",
-      "expo-audio",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Impulse uses the microphone when you record a voice note or make a call."
+        }
+      ],
       "expo-localization",
       "expo-asset",
       [
@@ -90,13 +111,14 @@
       [
         "expo-image-picker",
         {
-          "cameraPermission": "Impulse uses the camera when you take a photo to send."
+          "cameraPermission": "Impulse uses the camera when you take a photo to send.",
+          "photosPermission": "Impulse opens your photos when you choose one to send."
         }
       ],
       [
         "react-native-audio-api",
         {
-          "iosBackgroundMode": false,
+          "iosBackgroundMode": true,
           "androidPermissions": [
             "android.permission.FOREGROUND_SERVICE",
             "android.permission.FOREGROUND_SERVICE_MICROPHONE",
@@ -106,7 +128,8 @@
           "androidFSTypes": [
             "microphone"
           ],
-          "androidFSStopWithTask": true
+          "androidFSStopWithTask": true,
+          "iosMicrophonePermission": "Impulse uses the microphone when you record a voice note or make a call."
         }
       ],
       "./plugins/release-signing"

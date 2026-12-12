@@ -1,11 +1,12 @@
-// Notifications on this phone. Impulse sends them through Firebase (src/web/fcm.ts on the server) to the token
-// this phone registers. Turning them on is three things in order: the channel they arrive in, the phone's own
+// Notifications on this phone. Impulse sends them to the token this phone registers: through Firebase on Android
+// (src/web/fcm.ts on the server), and through Apple's push service on an iPhone (src/web/apns.ts), so the phone says
+// which it is. Turning them on is three things in order: the channel they arrive in, the phone's own
 // question, and the token given to Impulse. The app asks once, right after sign-in, and after that only when the
 // person turns them on in Settings.
 //
 // Expo Go cannot receive notifications from a server, and loading the library there only prints an error, so the
 // library is loaded only in the app's own build. Everything here answers "unavailable" in Expo Go.
-import { Linking } from 'react-native'
+import { Linking, Platform } from 'react-native'
 import { isRunningInExpoGo } from 'expo'
 import { api } from './api'
 import { API } from './env'
@@ -44,7 +45,7 @@ export function setUp() {
 
 async function register(n: Lib): Promise<boolean> {
   const token = (await n.getDevicePushTokenAsync()).data as string
-  const r = await api<{ on?: boolean }>('/push/device', { token })
+  const r = await api<{ on?: boolean }>('/push/device', { token, platform: Platform.OS === 'ios' ? 'ios' : 'android' })
   await Promise.all([kept.set(TOKEN, token), kept.set(SERVER_ON, !!r.on)])
   return !!r.on
 }

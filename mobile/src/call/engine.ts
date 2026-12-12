@@ -8,9 +8,10 @@
 import { Platform } from 'react-native'
 import { isRunningInExpoGo } from 'expo'
 import { RATE, decode, encode, framer, resampler } from '@shared/call'
+import { callSession, canCallOn } from './route'
 
-/** True where a call can be made inside the app: the app's own Android build. Not Expo Go, and not the browser. */
-export const canCall = () => Platform.OS === 'android' && !isRunningInExpoGo()
+/** True where a call can be made inside the app: the app's own build, on Android or an iPhone. Not Expo Go, and not the browser. */
+export const canCall = () => canCallOn(Platform.OS, isRunningInExpoGo())
 
 export interface Sound {
   /** What Impulse said, as it arrived from the socket. */
@@ -34,16 +35,19 @@ const MIC_RATE = 16000
 export async function open(o: { onFrame: (ulaw: Uint8Array) => void; title: string; text: string }): Promise<Sound> {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const A = require('react-native-audio-api') as typeof import('react-native-audio-api')
-  // A call, as the phone understands one: its echo canceller is on, and sound goes to the earpiece first. A phone
-  // before Android 12 has no such session, and a tablet or an emulator has no earpiece: the call still goes on
-  // there, on whatever the phone plays through, so neither failure stops it.
-  A.AudioManager.setSystemOptions({ android: { mode: 'inCommunication' } })
+  // A call, as the phone understands one: its echo canceller is on, and sound goes to the earpiece first (route.ts
+  // says how, on each platform). A phone before Android 12 has no such session, and a tablet or an emulator has no
+  // earpiece: the call still goes on there, on whatever the phone plays through, so neither failure stops it.
+  const ios = Platform.OS === 'ios'
+  A.AudioManager.setSystemOptions(callSession(ios ? 'ios' : 'android', false))
   const session = await A.AudioManager.setAudioSessionActivity(true).then(() => true, () => false)
   // Said in the log as plain notes, not warnings: on a tablet or an emulator they are simply so, and a warning's
   // banner in a development build covers the call's buttons.
-  if (session) await A.AudioManager.setCommunicationDevice('earpiece').catch(() => console.info('[call] this phone has no earpiece to use'))
-  else console.info('[call] this phone gave no call session, so the call plays through its usual output')
-  await A.RecordingNotificationManager.show({ title: o.title, contentText: o.text }).catch(() => undefined)
+  if (!ios && session) await A.AudioManager.setCommunicationDevice('earpiece').catch(() => console.info('[call] this phone has no earpiece to use'))
+  else if (!session) console.info('[call] this phone gave no call session, so the call plays through its usual output')
+  // Android keeps a microphone used out of sight only in a service with its notification. An iPhone keeps the call's
+  // sound with the screen locked through the app's background audio (app.json), and has no such notification.
+  if (!ios) await A.RecordingNotificationManager.show({ title: o.title, contentText: o.text }).catch(() => undefined)
 
   // Played as a call's voice, not as media: in a call's mode Android plays media quietly on the earpiece, and the
   // volume buttons then move the call's volume, not this one's (the owner's Samsung, 2026-12-13: barely audible). As
@@ -88,7 +92,10 @@ export async function open(o: { onFrame: (ulaw: Uint8Array) => void; title: stri
       muted = on
     },
     async speaker(on) {
-      await A.AudioManager.setCommunicationDevice(on ? 'speaker' : 'earpiece')
+      if (!ios) return void (await A.AudioManager.setCommunicationDevice(on ? 'speaker' : 'earpiece'))
+      // On an iPhone the speaker is an option of the call's audio setting, set again while the call goes on.
+      A.AudioManager.setSystemOptions(callSession('ios', on))
+      await A.AudioManager.setAudioSessionActivity(true).catch(() => undefined)
     },
     async close() {
       if (closed) return
