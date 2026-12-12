@@ -3,7 +3,7 @@
 // call's 8 kHz, the cut into 20 ms frames, and the socket's messages.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { FRAME, RATE, STOP_MESSAGE, decode, encode, framer, fromBase64, fromUlaw, mediaMessage, readMessage, resampler, socketFor, socketUrl, startMessage, toBase64, toUlaw } from '../shared/call.ts'
+import { FRAME, NOT_YET, RATE, STOP_MESSAGE, callIsFor, decode, encode, framer, fromBase64, fromUlaw, mediaMessage, readMessage, resampler, socketFor, socketUrl, startMessage, toBase64, toUlaw } from '../shared/call.ts'
 import { ulawToPcm } from '../src/voice/gemini.ts'
 import * as web from '../web/src/lib/call.ts'
 
@@ -94,4 +94,15 @@ test("the socket's messages are the ones a phone provider's stream sends", () =>
   assert.deepEqual(readMessage('{"event":"clear","streamSid":"x"}'), { event: 'clear' })
   assert.equal(readMessage('{"event":"mark"}'), undefined)
   assert.equal(readMessage('not json'), undefined)
+})
+
+test('a call made for someone else than was asked is never shown under their name', () => {
+  assert.equal(callIsFor(undefined, { to: null }), true, 'their own Impulse')
+  assert.equal(callIsFor(undefined, {}), true, 'their own Impulse, from a server that says nothing')
+  assert.equal(callIsFor('u-asha', { to: 'u-asha' }), true)
+  assert.equal(callIsFor('u-asha', {}), false, 'a server from before this ignores who was named')
+  assert.equal(callIsFor('u-asha', { to: null }), false)
+  assert.equal(callIsFor('u-asha', { to: 'u-mina' }), false)
+  assert.equal(callIsFor(undefined, { to: 'u-mina' }), false)
+  assert.ok(!/[:;\u2014]/.test(NOT_YET))
 })

@@ -8,6 +8,7 @@
 // last message on each channel) and lists the files to add, which build.ts adds newest first under the size cap.
 // A file's line in the conversation is written once it is known whether the file went in: until then it is a
 // placeholder holding a NUL character, which Postgres never stores in text, so no message can forge one.
+import { namedTranscript } from '../voice/contact.ts'
 import { createHash } from 'node:crypto'
 import { and, asc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
@@ -219,7 +220,7 @@ export class Conversation {
       ? (['failed', 'ringing'].includes(k.status) ? `You tried to call ${name}'s Impulse, and the call did not connect.` : `You called ${name}'s Impulse${length}.`)
       : `${name[0]!.toUpperCase()}${name.slice(1)} called your Impulse${length}. You were not on the call.`
     const lines = ['---', `**${this.c.stamp(k.startedAt)}** · **${theirs ? 'You' : 'Impulse'}** · ${CHANNEL_WORDS.voice}`, '', `*${line}*`]
-    if (k.summary) lines.push('', `> Transcript · ${inline(hideBankCodes(k.summary))}`)
+    if (k.summary) lines.push('', `> Transcript · ${inline(hideBankCodes(namedTranscript(k.summary, theirs ? 'You' : name, theirs ? `${name}'s Impulse` : 'Your Impulse')))}`)
     lines.push('')
     return lines.join('\n')
   }

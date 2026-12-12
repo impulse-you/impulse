@@ -3,6 +3,7 @@
 // Impulse's own audio relay to the same voice every call uses.
 import { useBackClose } from '@/lib/back'
 import { callName } from '../../../shared/trusted.ts'
+import { NOT_YET, callIsFor } from '../../../shared/call.ts'
 import { useCheekProof } from '@/lib/cheek'
 import { habits } from '@/lib/habits'
 import { ImpulseAvatar } from '@/components/chat/wa-icons'
@@ -205,7 +206,9 @@ export function CallSheet({ onClose, to }: { onClose: () => void; to?: Callee })
       if (cancelled) return end()
       let id: string
       try {
-        id = (await api<{ id: string }>('/call', to ? { to: to.userId } : {})).id
+        const made = await api<{ id: string; to?: string | null }>('/call', to ? { to: to.userId } : {})
+        if (!callIsFor(to?.userId, made)) return end(NOT_YET)
+        id = made.id
       } catch (e) {
         return end(e instanceof ApiError ? e.message : "Can't reach Impulse. Check your connection.")
       }

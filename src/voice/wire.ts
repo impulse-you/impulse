@@ -111,10 +111,11 @@ route('POST', '/api/call', async (_req, res, ctx) => {
   if (other) {
     if (!(await allow(`call:contact:${u.id}:${other.id}`, ceilings.contactCallsPerPairPerDay(), windows.DAY))) return json(res, 429, { error: `You have reached today's limit of calls to ${whose}. You can still message your own Impulse.` })
     if (!(await allow(`call:contact:in:${other.id}`, ceilings.contactCallsInPerPersonPerDay(), windows.DAY))) return json(res, 429, { error: `${whose[0]!.toUpperCase()}${whose.slice(1)} has taken all the calls it can today. Try again tomorrow.` })
-    return json(res, 200, { id: await ringing(u, u.id, true, 'app', other.id) })
+    // It says whose Impulse the call is to, so a client can tell a server that did not understand the question.
+    return json(res, 200, { id: await ringing(u, u.id, true, 'app', other.id), to: other.id })
   }
   if (!(await allow(`call:in:${u.id}`, ceilings.callsInPerPersonPerDay(), windows.DAY))) return json(res, 429, { error: "You have reached today's limit of calls with Impulse. You can still message." })
-  json(res, 200, { id: await ringing(u, u.id, true, 'app') })
+  json(res, 200, { id: await ringing(u, u.id, true, 'app'), to: null })
 })
 
 // Calls whose copy died mid-call are closed about two minutes after their last heartbeat (calls.ts).

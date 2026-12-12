@@ -1,6 +1,8 @@
 // Chat in the Impulse app (issue #172): the whole conversation with Impulse, from every app, and a way to
 // write into it. The screen asks for news every few seconds while it is on screen (a poll needs no signal
 // between the server's copies, and corrects itself); an answer that has not changed costs a 304.
+import { namedTranscript } from '../voice/contact.ts'
+import { theirImpulse } from '../../shared/trusted.ts'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, gte, inArray, isNull, lt, notInArray, or, sql, type SQL } from 'drizzle-orm'
 import { route, json, body, RAW_BODY, type Ctx } from '../server.ts'
@@ -149,6 +151,8 @@ export function callItem(c: CallRow, now = new Date(), viewer?: string): ChatIte
   // A call still going runs to now: while it is live its ended_at is only its last heartbeat (voice/calls.ts).
   const end = c.status === 'connected' ? now : (c.endedAt ?? c.startedAt)
   const answered = ['connected', 'ended', 'done'].includes(c.status)
+  // A call to someone else's Impulse: who the other person is, and whether this person made it or their Impulse took it.
+  const other = c.calleeId ? { name: c.otherName?.split(' ')[0] || 'Someone you trust', theirs: c.calleeId !== viewer } : undefined
   return {
     id: `call:${c.id}`,
     at: c.startedAt.toISOString(),
@@ -157,7 +161,7 @@ export function callItem(c: CallRow, now = new Date(), viewer?: string): ChatIte
     channel: 'call',
     kind: 'call',
     text: '',
-    call: { medium: c.medium === 'whatsapp' ? 'whatsapp' : c.medium === 'app' ? 'app' : 'phone', theyCalled: c.direction === 'in', seconds: answered ? Math.max(0, Math.round((end.getTime() - c.startedAt.getTime()) / 1000)) : 0, answered, transcript: (c.summary ?? '').trim(), ...(c.calleeId ? { other: { name: c.otherName?.split(' ')[0] || 'Someone you trust', theirs: c.calleeId !== viewer } } : {}) },
+    call: { medium: c.medium === 'whatsapp' ? 'whatsapp' : c.medium === 'app' ? 'app' : 'phone', theyCalled: c.direction === 'in', seconds: answered ? Math.max(0, Math.round((end.getTime() - c.startedAt.getTime()) / 1000)) : 0, answered, transcript: other ? namedTranscript((c.summary ?? '').trim(), other.theirs ? 'You' : other.name, other.theirs ? theirImpulse(other.name) : 'Your Impulse') : (c.summary ?? '').trim(), ...(other ? { other } : {}) },
   }
 }
 

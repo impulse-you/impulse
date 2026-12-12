@@ -124,8 +124,10 @@ runs with `CALLS=1 scripts/phone-flows.sh`, and needs the signed-in person to ha
 
 On an emulator (Android 16, 2026-12-12) the flow passes, and with a call going on the app keeps sending fifty
 frames a second and playing what arrives with the screen locked and with the app left. An emulator has no
-earpiece and no real microphone, so three things wait for a phone: the earpiece and the speaker, echo, and the
-proximity sensor. The screen does not turn off at the ear yet.
+earpiece and no real microphone, so these wait for a phone: the earpiece and the speaker, echo, and whether the
+microphone still hears with the screen locked. In two of four calls on the emulator its made-up microphone read
+as silence from some point on, and in the two tried step by step it did not, through a lock, a wake and leaving
+the app. The cause was not found. The screen does not turn off at the ear yet.
 
 ### Attaching, by hand
 

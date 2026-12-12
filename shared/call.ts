@@ -146,6 +146,14 @@ export function framer(size = FRAME): (bytes: Uint8Array) => Uint8Array[] {
   }
 }
 
+/**
+ * Whether the call the server made is the one that was asked for. A server from before calls to someone else's
+ * Impulse ignores who was named and makes a call to the person's own: it must never be shown under another name.
+ */
+export const callIsFor = (asked: string | undefined, answer: { to?: string | null }) => (asked ? answer.to === asked : !answer.to)
+/** Said when it is not. */
+export const NOT_YET = 'Calling someone else’s Impulse is not available yet. Please try again in a little while.'
+
 /** What the server says on the call socket. */
 export type FromServer = { event: 'media'; payload: Uint8Array } | { event: 'clear' } | undefined
 export function readMessage(text: string): FromServer {

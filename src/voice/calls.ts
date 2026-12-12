@@ -384,7 +384,9 @@ export async function closeStaleCalls(now = new Date(), batch = STALE_BATCH): Pr
       if (!owner) continue
       const { rangLine } = await import('./contact.ts')
       const { sendToUser } = await import('../agent/outbox.ts')
-      await sendToUser(owner, { kind: 'text', text: rangLine({ fromName: x.caller ?? '', shared: [], refused: [], cut: true }) }, { origin: 'task' }).catch((e) => console.error('[voice] stale contact call notice', String(e).slice(0, 200)))
+      const sent = await sendToUser(owner, { kind: 'text', text: rangLine({ fromName: x.caller ?? '', shared: [], refused: [], cut: true }) }, { origin: 'task' }).then((r) => r.sent, (e) => (console.error('[voice] stale contact call notice', String(e).slice(0, 200)), false))
+      // The event was written with the close, before the line could be tried: it is corrected when the line did not go.
+      if (!sent) await orm().execute(sql`UPDATE events SET payload = payload || '{"told": false}'::jsonb WHERE user_id = ${x.callee_id} AND kind = 'contact_call' AND payload->>'callId' = ${x.id} AND consumed_at IS NULL`)
     }
     if (closed.length) console.warn(`[voice] closed ${closed.length} call(s) whose copy stopped mid-call`)
     return { taken: closed.length, queued: 0 }

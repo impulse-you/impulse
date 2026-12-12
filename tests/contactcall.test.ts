@@ -62,10 +62,13 @@ test("someone trusted may call a person's Impulse, and nobody else may", opts, a
   assert.equal((await api('/api/call', ravi.cookie, { to: ravi.u.id })).status, 400, "one's own Impulse is called without naming anyone")
   const r = await api('/api/call', ravi.cookie, { to: asha.u.id })
   assert.equal(r.status, 200, JSON.stringify(r.data))
+  assert.equal(r.data.to, asha.u.id, 'the answer says whose Impulse the call is to')
   const [c] = await q<{ userId: string; calleeId: string; medium: string; status: string }>(`SELECT user_id AS "userId", callee_id AS "calleeId", medium, status FROM calls WHERE id = $1`, [r.data.id])
   assert.deepEqual(c, { userId: ravi.u.id, calleeId: asha.u.id, medium: 'app', status: 'ringing' }, "the call is Ravi's, to Asha's Impulse")
   assert.equal((await api('/api/call', ravi.cookie, { to: asha.u.id })).status, 409, 'one call at a time for the caller')
   assert.equal((await api('/api/call', ravi.cookie, {})).status, 409, 'their own Impulse included')
+  await q(`UPDATE calls SET status = 'failed'`)
+  assert.equal((await api('/api/call', ravi.cookie, {})).data.to, null, 'and a call to their own names nobody')
 })
 
 test('pausing, removing, a block and a closed account each stop the call', opts, async () => {
@@ -227,6 +230,7 @@ test('a caller who argues gets nothing more: an answer the monitor refuses, or o
 
 test('the person is always told who called and what was said, shared and refused, and the words are the caller’s', opts, async () => {
   const { asha, ravi } = await pair()
+  await reachable(asha.u)
   const r = await api('/api/call', ravi.cookie, { to: asha.u.id })
   const answers: Record<string, { answer: string; shared?: string; refused?: string }> = {
     'Is she free Saturday?': { answer: 'She is free on Saturday evening.', shared: 'that you are free on Saturday evening' },
@@ -278,12 +282,12 @@ test("the call is in neither person's \"said to you\", and in both their chats a
   assert.equal(his.from, 'me')
   assert.deepEqual(his.call!.other, { name: 'Asha', theirs: true })
   assert.deepEqual(callLabel(his.call!), { title: "Call with Asha's Impulse", detail: '2 min', missed: false })
-  assert.match(his.call!.transcript ?? '', /free in the evening/)
+  assert.equal(his.call!.transcript, "You: Is she free Saturday?\nAsha's Impulse: She is free in the evening.", 'his words are his, and the voice is named as hers')
   const hers = (await call(asha.cookie))!
   assert.equal(hers.from, 'impulse')
   assert.deepEqual(hers.call!.other, { name: 'Ravi', theirs: false })
   assert.deepEqual(callLabel(hers.call!), { title: 'Ravi called your Impulse', detail: '2 min', missed: false })
-  assert.match(hers.call!.transcript ?? '', /free in the evening/)
+  assert.equal(hers.call!.transcript, 'Ravi: Is she free Saturday?\nYour Impulse: She is free in the evening.', 'in her chat the caller is named, never shown as her')
 })
 
 // ---- Ships whole ---------------------------------------------------------------------------------------------
@@ -294,10 +298,12 @@ test('the call is in both exports, and goes when either account is deleted', opt
   await q(`UPDATE calls SET status = 'ended', summary = 'Them: Is she free Saturday?\nImpulse: She is free in the evening.', ended_at = started_at + interval '95 seconds' WHERE id = $1`, [r.data.id])
   const hers = (await exportOf(asha.u.id)).all
   assert.match(hers, /Ravi called your Impulse, for 2 minutes\. You were not on the call\./)
-  assert.match(hers, /free in the evening/)
+  assert.match(hers, /Ravi: Is she free Saturday\?/)
+  assert.match(hers, /Your Impulse: She is free in the evening/)
   const his = (await exportOf(ravi.u.id)).all
   assert.match(his, /You called Asha's Impulse, for 2 minutes\./)
-  assert.match(his, /free in the evening/)
+  assert.match(his, /You: Is she free Saturday\?/)
+  assert.match(his, /Asha's Impulse: She is free in the evening/)
   // The time was Ravi's, so it is in his figures and not in hers.
   assert.match((await exportOf(ravi.u.id)).text('README.md') + his, /Time on calls/)
 
@@ -429,4 +435,27 @@ test('the look itself is told the access, that the caller’s words are a reques
   assert.ok(input.includes('<contact_question from=\\"Ravi Menon\\">\\nWhen does she like dinner?\\n</contact_question>'), 'his question is inside its tag')
   // The question was Ravi's, so the work on it is on his day and never on hers.
   assert.deepEqual(await q(`SELECT user_id FROM spend WHERE purpose = 'contact_call_lookup'`), [{ user_id: ravi.u.id }])
+})
+
+test('an owner the line could not reach is not said to have been told: their assistant is asked to say it all', opts, async () => {
+  const { asha, ravi } = await pair()
+  // Asha has no line Impulse can write on just now.
+  const r = await api('/api/call', ravi.cookie, { to: asha.u.id })
+  const plan = contactCallPlan(await fresh(asha.u), await fresh(ravi.u), r.data.id, { look: async () => ({ answer: 'She is free.', shared: 'that you are free on Saturday' }), review: async () => ({ allow: true }) })
+  await plan.run('ask', { question: 'Is she free?' })
+  await plan.finish(['Them: Is she free?'])
+  assert.deepEqual(sentTo(), [])
+  const [told] = (await events.take(asha.u.id)).filter((e) => e.kind === 'contact_call')
+  assert.equal((told!.payload as { told?: boolean }).told, false)
+  const shown = describeEvent(told!, 'America/New_York')
+  assert.match(shown, /The person has not been told of this call yet\. Tell them now/)
+  assert.match(shown, /shared: that you are free on Saturday/)
+  assert.ok(!/has already been told/.test(shown))
+  // One who was reached is told only what is left to say.
+  await reachable(asha.u)
+  const again = await api('/api/call', ravi.cookie, { to: asha.u.id })
+  await contactCallPlan(await fresh(asha.u), await fresh(ravi.u), again.data.id, quiet).finish(['Them: Hello?'])
+  const [next] = (await events.take(asha.u.id)).filter((e) => e.kind === 'contact_call' && (e.payload as { callId: string }).callId === again.data.id)
+  assert.equal((next!.payload as { told?: boolean }).told, true)
+  assert.match(describeEvent(next!, 'America/New_York'), /has already been told/)
 })

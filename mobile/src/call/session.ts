@@ -3,7 +3,7 @@
 // call lives here and not in a screen, so leaving the call's screen leaves the call going, as a phone call does.
 import { useSyncExternalStore } from 'react'
 import { AudioModule } from 'expo-audio'
-import { STOP_MESSAGE, mediaMessage, readMessage, socketFor, startMessage, toBase64 } from '@shared/call'
+import { NOT_YET, STOP_MESSAGE, callIsFor, mediaMessage, readMessage, socketFor, startMessage, toBase64 } from '@shared/call'
 import { callName } from '@shared/trusted'
 import { api, reason } from '@/lib/api'
 import { API } from '@/lib/env'
@@ -54,8 +54,14 @@ async function ask(mine: number) {
 
 async function ring(mine: number) {
   try {
-    const { id } = await api<{ id: string }>('/call', state.to ? { to: state.to.userId } : {})
+    const made = await api<{ id: string; to?: string | null }>('/call', state.to ? { to: state.to.userId } : {})
     if (mine !== run || !onCall(state.at)) return
+    // A server from before these calls would have rung their own Impulse: that is never shown under another name.
+    if (!callIsFor(state.to?.userId, made)) {
+      set({ why: NOT_YET })
+      return step('error', mine)
+    }
+    const { id } = made
     // The sound opens before the socket, while the app is still on screen: Android lets a microphone that will be
     // used out of sight start only then.
     const opened = await open({
