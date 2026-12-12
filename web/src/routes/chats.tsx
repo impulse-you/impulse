@@ -10,6 +10,7 @@ import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Archive, ArrowLeft, Ellipsis, EllipsisVertical, MessageSquare, MessageSquarePlus, Plus, Search, X } from 'lucide-react'
 import { api } from '@/lib/api'
+import { WIDE } from '@/lib/width'
 import { prefetch, readListCache, writeListCache } from '@/lib/chat-cache'
 import { usePinnedPage, useTopColour } from '@/lib/frame'
 import { toast } from '@/components/ui/toast'
@@ -396,6 +397,17 @@ export function ChatFrame({ active, children }: { active: string; children: Reac
 }
 
 export function ChatsPage() {
+  const navigate = useNavigate()
+  // The list alone is a narrow window's screen. A window made wide shows the chat with the list beside it, as opening
+  // /chats in a wide window does (main.tsx), in place of this step rather than as a new one (the owner, 2026-12-13:
+  // widened, it stayed a full-width list).
+  useEffect(() => {
+    const wide = matchMedia(WIDE)
+    const go = () => void (wide.matches && navigate({ to: '/chat', replace: true }))
+    go()
+    wide.addEventListener('change', go)
+    return () => wide.removeEventListener('change', go)
+  }, [navigate])
   return <ChatList page />
 }
 
