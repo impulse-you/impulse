@@ -104,12 +104,23 @@ export async function observe(userId: string, provider: string, announce = false
   // Read as of now, keeping a place further ahead (a daily or dormant account's place in the pass, see below).
   await orm().update(connectors).set({ indexedAt: sql`greatest(coalesce(${connectors.indexedAt}, '-infinity'::timestamp), ${new Date()}::timestamp)` }).where(and(eq(connectors.userId, userId), eq(connectors.provider, provider)))
   if (announce && !out.gone) {
-    await events.add(userId, 'connection', {
-      provider,
-      summary: [out.highlight && `Most useful now: ${out.highlight}`, out.observations.length ? `Noticed: ${out.observations.slice(0, 6).map((o) => o.text).join(' | ')}` : ''].filter(Boolean).join(' '),
-    })
+    await events.add(userId, 'connection', { provider, summary: connectionNews(out) })
   }
   return out
+}
+
+/**
+ * What the agent is told a new connection showed: what the reading found worth raising, then the first few notes.
+ * When the reading found nothing that meets the bar, the agent is told so in words. Left with only the notes, it
+ * picked one itself and told a person that a recruiter was waiting on them, of a mail that said no (2026-12-10).
+ * A read that found a deadline has no highlight either (distil), because the deadline's own reminder says it: then
+ * the agent is told that, never that nothing needs raising.
+ */
+export function connectionNews(out: Pick<Distilled, 'highlight' | 'deadlines'> & { observations: Array<{ text: string }> }): string {
+  const noticed = out.observations.length ? `Noticed: ${out.observations.slice(0, 6).map((o) => o.text).join(' | ')}` : ''
+  if (out.highlight) return [`Most useful now: ${out.highlight}`, noticed].filter(Boolean).join(' ')
+  if (!noticed) return ''
+  return `${out.deadlines?.length ? 'What it shows is due has a reminder of its own, which says it: raise nothing else from it now.' : 'Nothing in it needs raising now.'} ${noticed}`
 }
 
 /** What the model is told when it reads mail and calendar: the same for a digest of previews and for mails in full. */
