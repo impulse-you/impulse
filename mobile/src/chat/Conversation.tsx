@@ -26,6 +26,7 @@ import { Composer, type VoiceNote } from './Composer'
 import { MessageMenu } from './MessageMenu'
 import { actionsFor, type Rect, type Where } from './menu-rules'
 import { SwipeReply } from './SwipeReply'
+import { keepRoot, rootOf } from './roots'
 import { Dots } from './Working'
 
 /** The line under the person's newest message. A message that failed says so on the bubble itself. */
@@ -45,6 +46,16 @@ export function StatusLine({ status }: { status: Status }) {
 
 /** Opens a thread of the person's own chat, over the chat. */
 export const openTopic = (id: string) => router.push({ pathname: '/topic/[id]', params: { id } })
+
+/**
+ * Replying to a message opens its thread at once, as in Instinct's app: the thread it is in, or a new one showing the
+ * message alone with "Reply in thread", made by the server when the first message is sent there. The keyboard opens.
+ */
+export function startTopic(item: ChatItem) {
+  if (item.topic) return void router.push({ pathname: '/topic/[id]', params: { id: item.topic.id, reply: '1' } })
+  keepRoot(item)
+  router.push({ pathname: '/topic/[id]', params: { id: 'new', on: item.id, reply: '1' } })
+}
 
 /** The line under a run of a thread's messages: its name or how many messages it has, and a tap opens it. */
 function RunLine({ topic, words, mine, status }: { topic: ChatTopic; words: string; mine: boolean; status?: Status | undefined }) {
@@ -75,7 +86,7 @@ function RunLine({ topic, words, mine, status }: { topic: ChatTopic; words: stri
 export interface ConversationProps {
   thread: string
   /** One thread of the person's own chat, shown alone, and what closes it. */
-  topic?: { id: string; onClose: () => void } | undefined
+  topic?: { /** Unset until the server has made the thread, which is then started on `on`. */ id?: string | undefined; on?: string | undefined; onClose: () => void; /** The server made the thread: its id. */ onMade?: (id: string) => void; /** Open with the keyboard up (a reply was started). */ focus?: boolean } | undefined
   /** What floats over the top of the conversation (the round buttons), given whether Impulse is working. */
   top: (o: { busy: boolean; title?: string | undefined; info?: ThreadInfo | undefined; refresh: () => void }) => ReactNode
   /** How much room the floating top takes, so the oldest message can scroll clear of it. */
@@ -86,8 +97,8 @@ export function Conversation({ thread, topic, top, topHeight }: ConversationProp
   const { c } = useTheme()
   const insets = useSafeAreaInsets()
   const where: Where = topic ? 'topic' : thread === 'impulse' ? 'chat' : 'group'
-  // A reply in the person's own chat starts a thread, and the screen becomes it once the server has made it.
-  const chat = useChat(thread, topic?.id, where === 'chat' ? openTopic : undefined)
+  // A thread not made yet shows the message it starts on, and its first message makes it (lib/use-chat.ts).
+  const chat = useChat(thread, topic?.id, topic?.onMade, topic && !topic.id && topic.on ? { on: topic.on, root: rootOf(topic.on) } : undefined)
   const list = useRef<FlatList<Row>>(null)
   const [away, setAway] = useState(false)
   const [viewing, setViewing] = useState<ChatFile>()
@@ -108,11 +119,12 @@ export function Conversation({ thread, topic, top, topHeight }: ConversationProp
   const onImage = useCallback((f: ChatFile) => (isVideo(f) ? openLink(f.url) : setViewing(f)), [])
 
   const quoting = where === 'group'
-  // What the server is told of the message answered: the thread to start on it, or in a group the quoted line.
-  const answer = (on: { id: string } | undefined) => (!on ? {} : quoting ? { replyTo: on.id } : { startTopic: on.id })
+  // What the server is told of the message answered: in a group the quoted line. A thread is named by the chat hook.
+  const answer = (on: { id: string } | undefined) => (on && quoting ? { replyTo: on.id } : {})
   // Starting a reply also puts the cursor in the field, so the keyboard is up as soon as the swipe or the menu ends.
-  const [focusTick, setFocusTick] = useState(0)
-  const reply = (item: ChatItem) => (setReplyTo({ id: item.id, text: labelOf(item) || 'Message', from: item.from }), setFocusTick((n) => n + 1))
+  const [focusTick, setFocusTick] = useState(topic?.focus ? 1 : 0)
+  // In the person's own chat a reply opens the message's thread; in a group it is quoted over the field.
+  const reply = (item: ChatItem) => (where === 'chat' ? startTopic(item) : (setReplyTo({ id: item.id, text: labelOf(item) || 'Message', from: item.from }), setFocusTick((n) => n + 1)))
 
   const send = (text: string, picked: Picked[]) => {
     const answering = replyTo
@@ -231,7 +243,7 @@ export function Conversation({ thread, topic, top, topHeight }: ConversationProp
       <View style={{ paddingBottom: insets.bottom }}>
         <Composer
           // A thread keeps a draft of its own.
-          thread={topic ? `${thread}:topic:${topic.id}` : thread}
+          thread={topic ? `${thread}:topic:${topic.id ?? `new:${topic.on}`}` : thread}
           focus={focusTick}
           onSend={send}
           onVoice={sendVoice}
