@@ -127,6 +127,9 @@ Impulse is built for millions of people. Every change holds these:
     `chatty` pages and in `framed()` in back.ts, both together.
   - Android shows its picture only for a Back that Chrome takes itself. The close watcher is open only on a chat
     with nothing beneath it (the app opened straight onto it). Add no other close watcher or Back handler.
+  - On an iPhone the page slides a chat in or out only for a step it asked for itself (a row tapped, its Back
+    arrow through `backByArrow`). Any other step there is the phone's own swipe, which has already moved the screen.
+    Never decide it from what the page saw of the finger: a finger that stops a moving scroll is not shown to it.
   - Never push in the same moment as a step back (use `handOff` or `afterHistory`). Never push on Android from
     code with no tap behind it (Chrome then skips the step beneath on Back). Never push before the page beneath
     has drawn (the launch waits for the list, its fonts and two frames).
@@ -135,7 +138,8 @@ Impulse is built for millions of people. Every change holds these:
     kept on the phone (`web/public/sw.js`); then a first tap on a row waits for the server's list
     (`web/src/lib/phonecopy.ts`), for the same reason.
   - The checks are `scripts/chat-checks/settings-menus.mjs`, `iphone-swipe-back.mjs`, `launch-order.mjs`,
-    `android-back.mjs`, `list-back-no-flash.mjs`, `reload-in-chat.mjs` and `start-from-phone.mjs`.
+    `android-back.mjs`, `list-back-no-flash.mjs`, `reload-in-chat.mjs`, `start-from-phone.mjs` and
+    `swipe-back-while-scrolling.mjs`.
 - **Keep the main pages uncluttered.** What people use often stays on top. The rest goes in sub-pages with
   their own addresses, opened from rows that show a short live summary.
 

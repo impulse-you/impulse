@@ -9,7 +9,7 @@ import { canChat, platform, runningAsApp, watchInstall } from './lib/install'
 import { keepFresh } from './lib/fresh'
 import { ApiError } from './lib/api'
 import { focusHeading } from './lib/page'
-import { keepSwipePictures, navTypes, noteNav, reloadOverList, watchAndroidBack, watchEdgeSwipes } from './lib/back'
+import { keepSwipePictures, navTypes, noteNav, reloadOverList, watchAndroidBack, watchEdgeSwipes, watchSteps } from './lib/back'
 import { REOPEN_KEY } from './lib/keys'
 import { habits } from './lib/habits'
 import { Toaster } from './components/ui/toast'
@@ -219,6 +219,7 @@ const scrollKey = (location: { pathname: string; href: string; state: unknown })
 export const router = createRouter({ routeTree, defaultPreload: 'intent', scrollRestoration: true, getScrollRestorationKey: scrollKey, defaultErrorComponent: Broken, defaultViewTransition: { types: navTypes } })
 keepSwipePictures(router as never)
 watchEdgeSwipes()
+watchSteps(router as never, habits() === 'ios')
 watchAndroidBack(router as never, habits() === 'android')
 
 // After a deploy, a tab left open may ask for a piece of the app that no longer exists. Load the new app
