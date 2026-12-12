@@ -46,7 +46,7 @@ html[data-theme='dark'] {
   --color-good: #7fc49a;
   --color-bad: #e88775;
   --color-surface: #221e1c;
-  /* Dark: a deep red under white text, and an on switch in Impulse's green (a white thumb on light ink was white on white). */
+  /* Dark: a deep red under white text. A switch that is on is the ink here too, with the paper for its thumb. */
   --color-danger: #b8483a;
   --color-on: #ece6df;
 }
@@ -258,8 +258,8 @@ body {
      Impulse's own neutrals, never a navy or teal, and never plain black or white (the owner, 2026-12-04). Impulse is
      slot 2, moss green. Names 4.9:1 or more on their bubble, pictures 6.1:1 or more, in light and in dark. */
   --chat-sender-0: #8c5534;
-  --chat-sender-1: #8a6224;
-  --chat-sender-2: #2f7547;
+  --chat-sender-1: #835d22;
+  --chat-sender-2: #2d7044;
   --chat-sender-3: #8a4a7d;
   --chat-sender-4: #a3472f;
   --chat-sender-5: #a83c64;
@@ -506,7 +506,9 @@ html:active-view-transition-type(chat-out)::view-transition-new(root) { animatio
   --chat-in-ink: var(--color-ink);
   --chat-out: var(--mine-bg);
   --chat-out-ink: var(--mine-fg);
-  --chat-meta: var(--color-ink-faint);
+  /* The time under a message, and small print in it. The soft ink, not the faint one: a message sits on a bubble and
+     may hold a panel a shade darker still, where the faint ink falls under 4.5 to 1. */
+  --chat-meta: var(--color-ink-soft);
   --chat-meta-out: var(--mine-soft);
   --chat-link: var(--color-ink);
   --chat-link-out: var(--mine-fg);
@@ -523,7 +525,7 @@ html:active-view-transition-type(chat-out)::view-transition-new(root) { animatio
   --chat-quote-ink: var(--color-ink-soft);
   --chat-quote-ink-out: var(--mine-soft);
   --chat-quote-me: var(--color-ink-soft);
-  --chat-card-desc: var(--color-ink-faint);
+  --chat-card-desc: var(--color-ink-soft);
   --chat-card-desc-out: var(--mine-soft);
   --chat-note-web: var(--color-surface);
   --chat-note-web-ink: var(--color-ink-soft);
