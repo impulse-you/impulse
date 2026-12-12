@@ -4,12 +4,11 @@
 import { alpha } from '@shared/tokens'
 import { type ReactNode } from 'react'
 import { View } from 'react-native'
-import { Image } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useTheme } from '../theme'
 import { Round } from '../ui/kit'
-import { Ring } from './Working'
+import { Mark } from '../ui/Mark'
 
 /** The height the floating buttons take below the status bar. */
 export const TOP = 64
@@ -30,12 +29,12 @@ export function TopBar({ left, middle, right }: { left?: ReactNode; middle?: Rea
   )
 }
 
-/** Impulse's picture as a button, or a ring that spins in its place while Impulse is working. */
+/** Impulse's mark as a button. While Impulse is working the pen writes the mark again and again. */
 export function ImpulseButton({ busy, onPress }: { busy: boolean; onPress: () => void }) {
-  const { dark } = useTheme()
   return (
     <Round label={busy ? 'Settings. Impulse is working' : 'Settings'} size={52} onPress={onPress}>
-      {busy ? <Ring size={28} /> : <Image source={dark ? require('../../assets/brand/avatar-dark.png') : require('../../assets/brand/avatar-light.png')} style={{ width: 52, height: 52, borderRadius: 26 }} />}
+      {/* Impulse's mark. While Impulse works the pen writes it again and again (ui/Mark.tsx). */}
+      <Mark size={40} disc={false} working={busy} />
     </Round>
   )
 }

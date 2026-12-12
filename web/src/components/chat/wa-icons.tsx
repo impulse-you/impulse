@@ -1,4 +1,6 @@
-import { useId } from 'react'
+import { useId, type CSSProperties } from 'react'
+import { MARK_BOX, MARK_DOT, markPath } from '../../../../shared/mark.ts'
+import { DARK, LIGHT } from '../../../../shared/tokens.ts'
 
 /*
  * WhatsApp on Android draws Google's Material icons. These are Material Icons' own paths (Apache License 2.0,
@@ -51,19 +53,30 @@ export const MaterialGroup = material('M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16
 export const MaterialArchive = material('M20.54 5.23l-1.39-1.68C18.88 3.21 18.47 3 18 3H6c-.47 0-.88.21-1.16.55L3.46 5.23C3.17 5.57 3 6.02 3 6.5V19c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6.5c0-.48-.17-.93-.46-1.27zM6.24 5h11.52l.81.97H5.44l.8-.97zM5 19V8h14v11H5zm8.45-9h-2.9v3H8l4 4 4-4h-2.55z', 'archive')
 
 /**
- * Impulse's picture in Chat: a true circle, the "im" in paper on ink, and in dark the other way round, so it
- * stands out from the dark page instead of melting into it (the owner, 2026-12-03). The square app icon cut to
- * a circle showed its edge at four points and was the page's own colour in dark.
+ * Impulse's picture: its mark, "im" written by hand in one stroke (shared/mark.ts), in ink on a light disc, and in
+ * dark the other way round. It is drawn here and not fetched as a file, so it follows the theme by itself and can
+ * move: while Impulse works (`working`) the pen writes the mark again and again, as Instinct's figure turns into a
+ * scribble. With "reduce motion" on it stays still.
+ *
+ * `tone` fixes it to one theme's colours where what is behind it does not follow the theme (the call's screen).
  */
-export function ImpulseAvatar({ className, tone }: { className?: string; tone?: 'dark' | 'light' }) {
-  if (tone) return <img src={`/brand/impulse-avatar-${tone}.svg`} alt="" draggable={false} className={className} />
+export function ImpulseAvatar({ className, tone, working }: { className?: string; tone?: 'dark' | 'light'; working?: boolean }) {
+  const fixed = tone ? (tone === 'dark' ? DARK : LIGHT) : undefined
+  const style = fixed ? ({ '--m-disc': fixed.surface, '--m-ink': fixed.ink, '--m-line': fixed.line } as CSSProperties) : undefined
   return (
-    <>
-      <img src="/brand/impulse-avatar-dark.svg" alt="" draggable={false} className={`dark:hidden ${className ?? ''}`} />
-      <img src="/brand/impulse-avatar-light.svg" alt="" draggable={false} className={`hidden dark:block ${className ?? ''}`} />
-    </>
+    <svg viewBox={`0 0 ${MARK_BOX} ${MARK_BOX}`} aria-hidden style={style} className={`impulse-mark ${working ? 'impulse-mark-working' : ''} ${className ?? ''}`}>
+      <rect width={MARK_BOX} height={MARK_BOX} className="impulse-mark-disc" />
+      <circle cx={MARK_BOX / 2} cy={MARK_BOX / 2} r={MARK_BOX / 2 - 0.6} className="impulse-mark-ring" />
+      <g transform={`translate(${(MARK_BOX * (1 - MARK_SCALE)) / 2} ${(MARK_BOX * (1 - MARK_SCALE)) / 2}) scale(${MARK_SCALE})`}>
+        <path d={STROKE} pathLength={100} className="impulse-mark-stroke" />
+        <circle cx={MARK_DOT.cx} cy={MARK_DOT.cy} r={MARK_DOT.r + 0.5} className="impulse-mark-dot" />
+      </g>
+    </svg>
   )
 }
+/** How much of its disc the mark takes, and its stroke, worked out once. */
+const MARK_SCALE = 0.84
+const STROKE = markPath()
 
 /** A group's picture: the emoji its Impulse picked for the plan, on the avatar colour. */
 export function GroupPicture({ emoji, className }: { emoji: string; className?: string }) {

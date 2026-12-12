@@ -131,7 +131,7 @@ function firstWords(body: string): string {
 /** What a chat app reads to draw the link's card: title, one line, picture. */
 function cardTags(page: PageRow, body: string): string {
   const about = (page.summary ?? '').trim() || firstWords(body)
-  const picture = page.imageKey ? mediaUrl(page.imageKey) : appLink('/brand/page-card.png')
+  const picture = page.imageKey ? mediaUrl(page.imageKey) : appLink('/brand/page-card.png?v=2')
   const size = page.imageKey ? '' : '<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">'
   return `<meta property="og:type" content="article"><meta property="og:site_name" content="Impulse"><meta property="og:title" content="${esc(page.title)}">`
     + (about ? `<meta name="description" content="${esc(about)}"><meta property="og:description" content="${esc(about)}">` : '')
@@ -224,7 +224,7 @@ function shell(page: PageRow, body: string, about: string, o: RenderOptions, ext
   const changed = page.version > 1 && day(page.updatedAt, o.timeZone) !== made ? `, updated ${day(page.updatedAt, o.timeZone)}` : ''
   const who = [page.madeFor ? `Made for ${esc(page.madeFor)}` : '', day(page.createdAt, o.timeZone, false)].filter(Boolean).join(' · ')
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(page.title)}</title><meta name="robots" content="noindex"><link rel="icon" href="${appLink('/brand/impulse-icon-light.svg')}" type="image/svg+xml">${cardTags(page, about)}
+<title>${esc(page.title)}</title><meta name="robots" content="noindex"><link rel="icon" href="${appLink('/brand/impulse-tab.svg')}" type="image/svg+xml">${cardTags(page, about)}
 <style>${CSS(appLink('/fonts'))}${extra.css ?? ''}</style>${extra.head ?? ''}</head><body>
 <header class="top"><div><a href="${config.siteUrl}"><img src="${appLink('/brand/impulse-logotype-ink.svg')}" alt="Impulse"></a><span>${who}${o.owner ? `<a class="share" href="/p/${page.id}/share">Share</a>` : o.signIn ? `<a class="share" href="${esc(o.signIn)}">Sign in</a>` : ''}</span></div></header>
 <main>${body}</main>

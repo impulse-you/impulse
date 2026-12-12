@@ -10,25 +10,25 @@
   "theme_color": "#fbfaf7",
   "icons": [
     {
-      "src": "/brand/icon-192.png",
+      "src": "/brand/app-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/brand/icon-512.png",
+      "src": "/brand/app-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/brand/maskable-192.png",
+      "src": "/brand/app-maskable-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "/brand/maskable-512.png",
+      "src": "/brand/app-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
@@ -45,7 +45,7 @@
       "url": "/vault",
       "icons": [
         {
-          "src": "/brand/icon-192.png",
+          "src": "/brand/app-192.png",
           "sizes": "192x192",
           "type": "image/png"
         }
@@ -56,7 +56,7 @@
       "url": "/connections",
       "icons": [
         {
-          "src": "/brand/icon-192.png",
+          "src": "/brand/app-192.png",
           "sizes": "192x192",
           "type": "image/png"
         }
@@ -67,7 +67,7 @@
       "url": "/settings",
       "icons": [
         {
-          "src": "/brand/icon-192.png",
+          "src": "/brand/app-192.png",
           "sizes": "192x192",
           "type": "image/png"
         }

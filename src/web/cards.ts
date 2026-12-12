@@ -20,14 +20,14 @@ export async function linkCard(pathname: string): Promise<Card | undefined> {
   if (invite) {
     const [row] = await orm().select({ name: users.name }).from(invites).leftJoin(users, eq(users.id, invites.ownerId)).where(eq(invites.code, invite[1]!))
     const from = first(row?.name)
-    return { title: from ? `${from} invited you to Impulse` : 'You’re invited to Impulse', text: 'An assistant you text. It gets things done. Sign up with your phone number to get started.', image: '/brand/invite-card.png' }
+    return { title: from ? `${from} invited you to Impulse` : 'You’re invited to Impulse', text: 'An assistant you text. It gets things done. Sign up with your phone number to get started.', image: '/brand/invite-card.png?v=2' }
   }
   const trusted = /^\/c\/([^/]+)\/?$/.exec(pathname)
   if (trusted) {
     const who = first((await linkOwner(trusted[1]!))?.name)
     // The picture is drawn by scripts/brand-cards.ts. Its address changes with it (?v=), so chat apps and the
     // edge, which keep a picture by its address, show the new one.
-    return { title: who ? `Join as ${who}’s trusted contact on Impulse` : 'Join as my trusted contact on Impulse', text: `So your Impulse and ${who ? `${who}’s` : 'theirs'} can sort things out between you. They find times, share plans and pass messages. Open the link to send a request.`, image: '/brand/trusted-card.png?v=2', url: trustedLink(trusted[1]!) }
+    return { title: who ? `Join as ${who}’s trusted contact on Impulse` : 'Join as my trusted contact on Impulse', text: `So your Impulse and ${who ? `${who}’s` : 'theirs'} can sort things out between you. They find times, share plans and pass messages. Open the link to send a request.`, image: '/brand/trusted-card.png?v=3', url: trustedLink(trusted[1]!) }
   }
   return undefined
 }

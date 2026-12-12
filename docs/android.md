@@ -93,9 +93,18 @@ cd mobile
 npx expo run:android --device
 ```
 
-The app's icon, its splash and Impulse's own picture are in `mobile/assets/brand/`, made from the brand files in
-`web/public/brand/` by `bash mobile/scripts/brand.sh`. They are kept in the repository. Run the script again when
-a brand file changes, and commit what it makes.
+Impulse's mark is drawn once, in `shared/mark.ts`, and its colours are written once, in `shared/tokens.ts`. Inside
+the app the mark is drawn from that drawing (`src/ui/Mark.tsx`). What Android itself shows is a picture: the app's
+icon, its one-colour icons and its splash, in `mobile/assets/brand/`. After changing the drawing or a colour, run
+these three in order and commit what they make:
+
+```bash
+node scripts/brand-mark.ts       # the mark's SVG files, from the drawing and the palette
+bash scripts/brand-icons.sh      # the web app's home screen icons
+bash mobile/scripts/brand.sh     # the app's pictures
+```
+
+`tests/mark.test.ts` fails when a file is not what the drawing makes.
 
 The `android/` folder is generated each time. Never edit it by hand: native settings are in `app.json`,
 `app.config.js` and the plugins in `mobile/plugins/`.
