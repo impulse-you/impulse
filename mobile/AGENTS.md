@@ -1,10 +1,13 @@
-# Working on the Impulse Android app
+# Working on the Impulse app (Android and iPhone)
 
 The rules in the repository's `AGENTS.md` hold here too. These are the ones that are particular to the app.
 
 ## What it is
 
-- **A React Native app built with Expo, for Android.** It talks to the same server as the web client, through the
+- **A React Native app built with Expo, for Android and the iPhone, from one code base** (issue #392). A difference
+  between the two lives where the platform matters (`src/call/route.ts` for a call's sound, `src/lib/notify.ts` for
+  notifications), as a small rule that is tested, never as a fork of a screen. `docs/ios.md` says what is particular
+  to the iPhone. It talks to the same server as the web client, through the
   same JSON routes, with its session sent as a bearer token.
 - **Its chat follows Instinct's Android app, in Impulse's own look and words** (issue #348): one conversation as
   home, plain bubbles, round buttons floating on the paper, cards in the chat. It does not copy WhatsApp.
