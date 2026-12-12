@@ -75,7 +75,7 @@ export function ForwardPicker({ ids, items, onClose, onSent }: { ids: string[]; 
             return (
               <li key={c.id}>
                 <button type="button" role="checkbox" aria-checked={on} onClick={() => setTo((t) => (on ? t.filter((x) => x !== c.id) : [...t, c.id]))} className="flex w-full items-center gap-3.5 px-5 py-2.5 text-left active:bg-[var(--chat-press)]">
-                  <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-ink text-lg font-medium text-paper">
+                  <span className={cn('flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full text-lg font-medium text-paper', c.isGroup ? 'bg-ink' : '')}>
                     {c.isGroup ? <GroupFace picture={c.picture} size="md" /> : <ImpulseAvatar className="size-full" />}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-[16px]">{c.name}</span>

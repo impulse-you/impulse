@@ -67,7 +67,9 @@ export function ImpulseAvatar({ className, tone, working }: { className?: string
     <svg viewBox={`0 0 ${MARK_BOX} ${MARK_BOX}`} aria-hidden style={style} className={`impulse-mark ${working ? 'impulse-mark-working' : ''} ${className ?? ''}`}>
       {/* The disc and its hairline ring are the round picture's own background and an inset line (.impulse-mark in
           styles.css), which the browser draws smoothly at any size and zoom. A ring drawn in here, on the edge of the
-          circle it is cut to, came out uneven when zoomed (the owner, 2026-12-13). */}
+          circle it is cut to, came out uneven when zoomed (the owner, 2026-12-13). Whatever holds the picture has no
+          background of its own behind it: the ink circles once there showed round its edge as a second, rough ring
+          in the dark theme (the owner's screenshots, 2026-12-13). */}
       <g transform={`translate(${(MARK_BOX * (1 - MARK_SCALE)) / 2} ${(MARK_BOX * (1 - MARK_SCALE)) / 2}) scale(${MARK_SCALE})`}>
         <path d={STROKE} pathLength={100} className="impulse-mark-stroke" />
         <circle cx={MARK_DOT.cx} cy={MARK_DOT.cy} r={MARK_DOT.r + 0.5} className="impulse-mark-dot" />

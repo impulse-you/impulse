@@ -21,7 +21,7 @@ export function ChatTitle({ pill, title, isGroup, picture, members, busy, onOpen
   if (pill)
     return (
       <button type="button" onClick={onOpen} className="chat-glass flex h-[44.33px] min-w-0 items-center gap-2.5 rounded-full pl-[2.33px] pr-[17px] text-left">
-        <span className="size-[39.33px] shrink-0 overflow-hidden rounded-full bg-ink">
+        <span className={cn('size-[39.33px] shrink-0 overflow-hidden rounded-full', isGroup ? 'bg-ink' : '')}>
           {face}
         </span>
         <span className="min-w-0">
@@ -34,7 +34,7 @@ export function ChatTitle({ pill, title, isGroup, picture, members, busy, onOpen
     )
   return (
     <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-0.5 pl-1 text-left">
-      <span className="relative size-10 shrink-0 overflow-hidden rounded-full bg-ink">
+      <span className={cn('relative size-10 shrink-0 overflow-hidden rounded-full', isGroup ? 'bg-ink' : '')}>
         {face}
       </span>
       <span className="min-w-0">

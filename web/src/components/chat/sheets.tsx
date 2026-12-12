@@ -269,7 +269,7 @@ export function AboutPanel(p: { thread: string; title: string; picture?: string;
   return (
     <Panel title={p.isGroup ? 'Group info' : 'Contact info'} onClose={p.onClose}>
       <div className="flex flex-col items-center bg-[var(--chat-surface)] px-4 pb-5 pt-6">
-        <span className="size-24 overflow-hidden rounded-full bg-ink">
+        <span className={cn('size-24 overflow-hidden rounded-full', p.isGroup ? 'bg-ink' : '')}>
           {p.isGroup ? <GroupFace picture={p.picture} size="xl" /> : <ImpulseAvatar className="size-full" />}
         </span>
         <div className="mt-3 text-[22px] font-semibold">{p.title}</div>
@@ -305,7 +305,7 @@ export function AboutPanel(p: { thread: string; title: string; picture?: string;
           <ul className="divide-y divide-[var(--chat-line)]">
             {[...(p.members ?? []).map((m) => ({ ...m, note: '' })), { id: 'impulse', name: 'Impulse', note: 'Assistant' }].map((m) => (
               <li key={m.id} className="flex items-center gap-3.5 px-4 py-2.5">
-                <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-ink text-[15px] font-medium text-paper">
+                <span className={cn('flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full text-[15px] font-medium text-paper', m.id === 'impulse' ? '' : 'bg-ink')}>
                   {m.id === 'impulse' ? <ImpulseAvatar className="size-full" /> : m.name.slice(0, 1).toUpperCase()}
                 </span>
                 <span className="min-w-0 flex-1 truncate text-[16px]">{m.name}</span>

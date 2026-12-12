@@ -236,7 +236,7 @@ export function ChatListRow({ c, active, onAction, onHold, onLeave, selected, se
               <Check className="size-3" strokeWidth={3.5} />
             </span>
           ) : null}
-          <span className="block size-full overflow-hidden rounded-full bg-ink">
+          <span className={cn('block size-full overflow-hidden rounded-full', c.isGroup ? 'bg-ink' : '')}>
             {c.isGroup ? (
               <GroupFace picture={c.picture} size="lg" />
             ) : (
