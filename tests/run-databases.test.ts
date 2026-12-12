@@ -32,6 +32,15 @@ test('the copies are dropped side by side, a bounded number at once, and the mig
   assert.equal(most, DROPS_AT_ONCE, 'as many at once as allowed, never more')
 })
 
+test('a database a test made beside its copy is the run\'s too, and goes with the copies', () => {
+  // tests/scenario-db.test.ts makes its own, named after its copy with _scn_ and a word. A run that was killed
+  // left them behind for good, since no sweep knew the names.
+  const base = 'impulse_test'
+  const order = dropOrder([`${base}__run7`, `${base}__run7_100`, `${base}__run7_100_scn_new`, `${base}__run7_100_scn_Fix-It`, `${base}_scenarios`, `${base}_scn_new`, `${base}__run7_100_other`])
+  assert.deepEqual(order.copies.sort(), [`${base}__run7_100`, `${base}__run7_100_scn_Fix-It`, `${base}__run7_100_scn_new`])
+  assert.deepEqual(order.templates, [`${base}__run7`])
+})
+
 test('the databases a run that is gone left behind are dropped, and nothing else', opts, async () => {
   const { base, dropStale } = await import('./helpers/global-setup.ts')
   const url = new URL(process.env.TEST_DATABASE_URL!)

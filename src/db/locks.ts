@@ -6,6 +6,8 @@
 
 /** One number: the copy applying migrations at start (migrateUnderLock in migrations.ts). */
 export const MIGRATE_LOCK = 7274001
+/** One number, in tests only: the run that is making or remaking the scenarios' database (tests/scenarios/ready.ts). */
+export const SCENARIO_DB_LOCK = 7274000
 /** One number: the copy that leads, held on a connection kept for it (leader.ts). */
 export const LEADER_LOCK = 7274002
 /** Two numbers, then the pass's name: a periodic pass that is running (passes.ts). */
