@@ -1,6 +1,7 @@
 // Sends a message to a user on the right channel, through the policy, and
 // records it. The agent's tools, the scheduler and the nudge all use this;
 // nothing else talks to a channel directly.
+import { taskTopic } from '../chat/topics.ts'
 import type { ChatCard } from '../../shared/chat.ts'
 import { events, identities, messages, users, type Identity, type User } from '../db/repo.ts'
 import { channels } from '../gateway/channels.ts'
@@ -237,6 +238,8 @@ type SendOptions = {
   insteadOf?: string | undefined
   /** A card the Android app draws in place of this message's words (agent/cards.ts), kept with the message. */
   card?: ChatCard
+  /** The thread of the app's chat it answers in (chat/topics.ts). Anywhere else a message is in no thread. */
+  topic?: string | undefined
 }
 
 /** "Answer…\n\nhttps://source" → ["Answer…", "https://source"] on chat channels; anything else stays whole. */
@@ -325,6 +328,9 @@ async function sendVia(user: User, message: Outbound, o: SendOptions, tried: str
     : message.kind === 'text' ? [{ ...message, text: plain(message.text) }] : [message]
   const typer = ch as Channel & { typing?: (id: string) => Promise<void> }
   let messageId = ''
+  // In the app it goes in the thread it answers, or the one the work it reports on was started in.
+  const topicId = kind === 'app' ? (o.topic ?? (o.taskId ? await taskTopic(user.id, o.taskId) : undefined)) : undefined
+  const inTopic = (p: Outbound): Outbound => (topicId && (p.kind === 'text' || p.kind === 'voice_note') ? { ...p, topic: topicId } : p)
   for (const [n, part] of parts.entries()) {
     if (part.kind === 'text' && typer.typing) {
       // Time since they last wrote (or since our last message, in a run of messages) already counts as typing.
@@ -338,12 +344,12 @@ async function sendVia(user: User, message: Outbound, o: SendOptions, tried: str
     }
     try {
       try {
-        messageId = (await deliver(ch, threadOf(id), part)).messageId
+        messageId = (await deliver(ch, threadOf(id), inTopic(part))).messageId
       } catch (err) {
         // A reply that can't be threaded (an id the channel doesn't accept) still has to arrive.
         if (part.kind !== 'text' || !part.replyTo || err instanceof JobLost || err instanceof Unalerted) throw err
         console.warn(`[outbox] threaded send failed on ${kind}, sending unthreaded:`, String(err).slice(0, 160))
-        messageId = (await deliver(ch, threadOf(id), { ...part, replyTo: undefined })).messageId
+        messageId = (await deliver(ch, threadOf(id), inTopic({ ...part, replyTo: undefined }))).messageId
       }
     } catch (err) {
       // Not a refusal: another worker took this job over and sends this itself (held.ts). Nothing goes another way.
@@ -368,6 +374,7 @@ async function sendVia(user: User, message: Outbound, o: SendOptions, tried: str
     }
     await record(user, kind, {
       userId: user.id, groupId: null, channel: kind, direction: 'out', providerId: messageId || null,
+      topicId: topicId ?? null,
       replyTo: part.kind === 'text' ? (part.replyTo ?? null) : null,
       kind: part.kind, body: part.kind === 'text' ? part.text : part.kind === 'reaction' ? part.emoji : part.kind === 'voice_note' ? part.transcript : null,
       meta: { ...recorded(o, tried), ...(part.kind === 'reaction' ? { target: part.target } : {}), ...(part.kind === 'text' && part.attachments?.length ? { attachments: part.attachments } : {}), ...(part.kind === 'voice_note' ? { audio: part.audio } : {}) }, taskId: o.taskId ?? null,

@@ -40,6 +40,7 @@ const SCREENS: Record<string, '/settings' | '/privacy' | '/export' | '/account' 
 export type Route =
   | { screen: 'chat' }
   | { screen: 'group'; id: string }
+  | { screen: 'topic'; id: string }
   | { screen: 'app'; to: (typeof SCREENS)[string] }
   | { screen: 'connect'; to: string }
   | { screen: 'web'; to: string }
@@ -48,6 +49,8 @@ export type Route =
 export function routeFor(path: string): Route {
   const p = path.split('?')[0]!.replace(/\/$/, '') || '/'
   if (p === '/' || p === '/chat' || p === '/chats') return { screen: 'chat' }
+  const t = /^\/chat\/topic\/([^/]+)$/.exec(p)
+  if (t) return { screen: 'topic', id: decodeURIComponent(t[1]!) }
   const g = /^\/chat\/([^/]+)$/.exec(p)
   if (g && g[1] !== 'join') return { screen: 'group', id: decodeURIComponent(g[1]!) }
   // Connecting an account ends at the service's own sign-in, which refuses to run inside an app: it goes to the
@@ -72,6 +75,8 @@ export function appPath(url: string): { to: string; invite?: string } {
   // Each part is passed on as it was written, still encoded: it names one thing and cannot become a path.
   const join = /^\/chat\/join\/([^/]+)$/.exec(p)
   if (join) return { to: `/join/${join[1]}` }
+  const topic = /^\/chat\/topic\/([^/]+)$/.exec(p)
+  if (topic) return { to: `/topic/${topic[1]}` }
   const group = /^\/chat\/([^/]+)$/.exec(p)
   if (group) return { to: `/group/${group[1]}` }
   const connect = /^\/c\/([^/]+)$/.exec(p)

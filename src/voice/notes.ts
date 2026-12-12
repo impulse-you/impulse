@@ -147,6 +147,8 @@ export interface NoteOptions {
   style?: string | undefined
   /** The channel the person last wrote on, to answer there. */
   channel?: string | undefined
+  /** The thread of the app's chat it answers in. */
+  topic?: string | undefined
   origin: Origin
   userScheduled?: boolean | undefined
   /** It cannot wait for their morning (agent/policy.ts): it may go at night. */
@@ -178,7 +180,7 @@ export const REST_FAILED = "Sorry, the rest of that voice note didn't come throu
  */
 export async function sendVoiceNote(person: User, text: string, o: NoteOptions): Promise<NoteResult> {
   const user = (await users.byId(person.id)) ?? person
-  const send = { origin: o.origin, ...(o.userScheduled ? { userScheduled: true } : {}), ...(o.urgent ? { urgent: true } : {}), ...(o.asked ? { asked: true } : {}) }
+  const send = { origin: o.origin, ...(o.topic ? { topic: o.topic } : {}), ...(o.userScheduled ? { userScheduled: true } : {}), ...(o.urgent ? { urgent: true } : {}), ...(o.asked ? { asked: true } : {}) }
   const to = (await route(user, o.channel))?.channel as ChannelKind | undefined
   const caps = to ? (channels().get(to)?.capabilities ?? CAPABILITIES[to]) : undefined
   // A channel that cannot play one (SMS, email) gets the words, and nothing is read aloud for nobody to hear.

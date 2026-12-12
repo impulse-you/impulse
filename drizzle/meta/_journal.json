@@ -428,6 +428,20 @@
       "when": 1797074509326,
       "tag": "0060_elite_bloodstrike",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1797090673540,
+      "tag": "0061_bizarre_impossible_man",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1797090679323,
+      "tag": "0062_productive_dakota_north",
+      "breakpoints": true
     }
   ]
 }

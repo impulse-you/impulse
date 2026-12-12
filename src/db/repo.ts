@@ -208,8 +208,14 @@ export type StoredMessage = Omit<typeof t.messages.$inferSelect, 'direction' | '
 // Every write to a message is made here, so each one tells the screens that show it (db/changes.ts); a test
 // (tests/chatlive.test.ts) keeps it so.
 export const messages = {
-  async add(m: Omit<StoredMessage, 'id' | 'createdAt'>): Promise<string> {
+  async add(m: Omit<StoredMessage, 'id' | 'createdAt' | 'topicId'> & { topicId?: string | null }): Promise<string> {
     return messages.put(m)
+  },
+  /** Puts the message a thread was started on into it, unless it is in one already (chat/topics.ts). */
+  async joinTopic(userId: string, id: string, topicId: string): Promise<void> {
+    await orm().update(t.messages).set({ topicId }).where(and(eq(t.messages.id, id), eq(t.messages.userId, userId), isNull(t.messages.topicId)))
+    // Its line in the chat now says it starts a thread.
+    changed.thread(userId)
   },
   /** Stores any message row, a group's included. */
   /** Whether a group already has this incoming message (by provider id). Served by messages_provider_id_idx. */
@@ -218,6 +224,11 @@ export const messages = {
   async put(m: typeof t.messages.$inferInsert): Promise<string> {
     const [r] = await orm().insert(t.messages).values(m).returning({ id: t.messages.id })
     changed.message(m)
+    // Every message stored in a thread, the person's or Impulse's, may be the one that makes it worth naming.
+    if (m.topicId && m.userId) {
+      const { maybeName } = await import('../chat/topics.ts')
+      await maybeName(m.userId, m.topicId).catch((err) => console.error('[topics] naming not asked:', String(err).slice(0, 160)))
+    }
     return r!.id
   },
   /**

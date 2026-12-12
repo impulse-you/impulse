@@ -63,22 +63,34 @@ function keepUnsent(thread: string, all: Pending[]) {
   }
 }
 
-export function useChat(thread: string) {
+/**
+ * One conversation: a chat (the person's own with Impulse, or a group's), or one thread of their own chat (`topic`).
+ * `onTopic` hears the thread a reply started, once the server has made it, so the page can open it.
+ */
+export function useChat(thread: string, topic?: string, onTopic?: (id: string) => void) {
+  // A thread is kept on the device apart from the chat it is in.
+  const key = topic ? `${thread}:topic:${topic}` : thread
+  const heard = useRef(onTopic)
+  heard.current = onTopic
+  // Replies written on this screen: only one of those opens its thread. One kept from before and sent again when the
+  // chat opens (the page was left before its answer came) must not pull the person back into a thread they closed.
+  const written = useRef(new Set<string>())
   // What the phone already holds of this chat is shown at once; the server's answer follows behind it (lib/chat-cache.ts).
-  const [cached] = useState(() => readCache(thread))
+  const [cached] = useState(() => readCache(key))
   const [items, setItems] = useState<ChatItem[]>(() => cached?.items ?? [])
   const [more, setMore] = useState(() => cached?.more ?? false)
   const [busy, setBusy] = useState(false)
   const [loaded, setLoaded] = useState(() => !!cached)
   const [error, setError] = useState<string>()
-  const [pending, setPending] = useState<Pending[]>(() => readUnsent(thread))
+  const [pending, setPending] = useState<Pending[]>(() => readUnsent(key))
   const [info, setInfo] = useState<ThreadInfo | undefined>(() => cached?.info)
   const etag = useRef<string | undefined>(undefined)
   const moreRef = useRef(more)
   moreRef.current = more
   const loadingOlder = useRef(false)
   const first = useRef(true)
-  const q = thread === 'impulse' ? '' : `thread=${encodeURIComponent(thread)}`
+  const inGroup = thread !== 'impulse'
+  const q = [inGroup ? `thread=${encodeURIComponent(thread)}` : '', topic ? `topic=${encodeURIComponent(topic)}` : ''].filter(Boolean).join('&')
 
   const poll = useCallback(async () => {
     try {
@@ -96,7 +108,7 @@ export function useChat(thread: string) {
         const from = got[0]?.at
         const kept = from && old.length ? old.filter((x) => x.at < from) : got.length ? [] : old
         const all = merge(kept, got)
-        writeCache(thread, { items: all, more: first.current ? !!data.more : moreRef.current, ...(data.info ? { info: data.info } : {}) })
+        writeCache(key, { items: all, more: first.current ? !!data.more : moreRef.current, ...(data.info ? { info: data.info } : {}) })
         return all
       })
       setPending((p) => p.filter((x) => !got.some((g) => g.cid === x.cid)))
@@ -109,7 +121,7 @@ export function useChat(thread: string) {
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Can't reach Impulse. Check your connection.")
     }
-  }, [q, thread])
+  }, [q, key])
 
   // One answer at a time: news that arrives while one is on its way asks once more after it, since that answer may
   // have been made before the change.
@@ -196,8 +208,10 @@ export function useChat(thread: string) {
   const deliver = useCallback(
     async (p: Pending) => {
       try {
-        await api('/chat/send', { ...p.body, ...(q ? { thread } : {}) })
+        const r = await api<{ topic?: string }>('/chat/send', { ...p.body, ...(inGroup ? { thread } : {}), ...(topic ? { topic } : {}) })
         etag.current = undefined
+        // A reply that started a thread, or joined one: the page becomes that thread.
+        if (r?.topic && p.body.startTopic && written.current.delete(p.cid)) heard.current?.(r.topic)
         void refresh().catch(() => {})
       } catch (e) {
         // A message the server refused for good (too long, not allowed) is marked failed too: the person sees why.
@@ -206,11 +220,11 @@ export function useChat(thread: string) {
         if (refused) console.warn(e.message)
       }
     },
-    [refresh, q, thread],
+    [refresh, inGroup, thread, topic],
   )
 
   // What is waiting is kept on the phone as it changes; what was kept from before is sent again once, on opening.
-  useEffect(() => keepUnsent(thread, pending), [thread, pending])
+  useEffect(() => keepUnsent(key, pending), [key, pending])
   const restored = useRef(pending)
   useEffect(() => {
     for (const p of restored.current) void deliver(p)
@@ -222,6 +236,7 @@ export function useChat(thread: string) {
     (p: Omit<Pending, 'cid' | 'at' | 'body'> & { body: Record<string, unknown>; cid?: string }) => {
       const cid = p.cid ?? newId()
       const one: Pending = { ...p, cid, at: new Date().toISOString(), body: { ...p.body, id: cid } }
+      written.current.add(cid)
       setPending((all) => [...all, one])
       void deliver(one)
       return cid
@@ -242,7 +257,7 @@ export function useChat(thread: string) {
   )
 
   /** Shows a message written elsewhere on this device (a file still uploading) before it is sent. */
-  const hold = useCallback((p: Pending) => setPending((all) => [...all.filter((x) => x.cid !== p.cid), p]), [])
+  const hold = useCallback((p: Pending) => (written.current.add(p.cid), setPending((all) => [...all.filter((x) => x.cid !== p.cid), p])), [])
   const drop = useCallback((cid: string) => setPending((all) => all.filter((x) => x.cid !== cid)), [])
 
   const react = useCallback(
@@ -250,13 +265,13 @@ export function useChat(thread: string) {
       // Shown at once on the message; the poll brings the stored one.
       setItems((all) => all.map((x) => (x.id === id ? { ...x, reactions: [...(x.reactions ?? []).filter((r) => r.from !== 'me'), ...(emoji ? [{ emoji, from: 'me' }] : [])] } : x)))
       try {
-        await api('/chat/react', { id, emoji, ...(q ? { thread } : {}) })
+        await api('/chat/react', { id, emoji, ...(inGroup ? { thread } : {}) })
         etag.current = undefined
       } catch {
         /* the next poll puts it back as stored */
       }
     },
-    [q, thread],
+    [inGroup, thread],
   )
 
   /** Changes a message as shown here at once (a star), ahead of the poll. */

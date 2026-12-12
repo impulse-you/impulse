@@ -11,7 +11,7 @@ import { alpha } from '@shared/tokens'
 import { dayLabel, timeLabel, type ChatItem } from '@shared/chat'
 import { ring, useTheme } from '../theme'
 import { T } from '../ui/kit'
-import { MORE, MORE_PER_ROW, QUICK, actionsFor, alignTo, placeMenu, type Rect } from './menu-rules'
+import { MORE, MORE_PER_ROW, QUICK, actionsFor, alignTo, placeMenu, type Rect, type Where } from './menu-rules'
 
 /** Sizes of the pieces, in points, for placing them before they are drawn. */
 const SLOT = 40
@@ -24,8 +24,10 @@ const TIME_ROW = 30
 const GAP = 8
 const GRID_PAD = 10
 
-export function MessageMenu({ item, at, bubble, onClose, onReact, onReply, onCopy, onShare }: {
+export function MessageMenu({ item, at, bubble, where = 'chat', onClose, onReact, onReply, onCopy, onShare }: {
   item: ChatItem | undefined
+  /** Where the message is shown, which decides what Reply does or whether it is offered. */
+  where?: Where
   /** Where the message is on the screen, as it was pressed. */
   at: Rect | undefined
   /** The message itself, drawn again over the dim. */
@@ -40,7 +42,7 @@ export function MessageMenu({ item, at, bubble, onClose, onReact, onReply, onCop
   const insets = useSafeAreaInsets()
   const screen = useWindowDimensions()
   const [more, setMore] = useState(false)
-  const can = item ? actionsFor(item) : undefined
+  const can = item ? actionsFor(item, where) : undefined
   const open = !!item && !!can && !!at
   // A light tap of the phone as the menu opens, as a messenger gives.
   useEffect(() => {

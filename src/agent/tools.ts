@@ -41,6 +41,8 @@ export interface TurnState extends Discretion {
   origin: Origin
   /** The channel the person last wrote on in this wake, to answer there. */
   channel?: string | undefined
+  /** The thread of the app's chat this wake answers in (chat/topics.ts wakeTopic). */
+  topic?: string | undefined
   /** A reminder or brief the person asked for may go out at night. */
   userScheduled?: boolean
   /** This wake is for something that cannot wait for their morning (turn.ts originOf): what it sends may go at night. */
@@ -136,7 +138,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     return r
   }
   const sendOne = (m: Parameters<typeof sendToUser>[1], extra: { taskId?: string | null } = {}) =>
-    sendToUser(user, m, { origin: state.origin, ...(state.channel ? { channel: state.channel } : {}), ...(state.userScheduled ? { userScheduled: true } : {}), ...(state.urgent ? { urgent: true } : {}), ...(state.asked ? { asked: true } : {}), ...extra }).then((r) => {
+    sendToUser(user, m, { origin: state.origin, ...(state.channel ? { channel: state.channel } : {}), ...(state.topic ? { topic: state.topic } : {}), ...(state.userScheduled ? { userScheduled: true } : {}), ...(state.urgent ? { urgent: true } : {}), ...(state.asked ? { asked: true } : {}), ...extra }).then((r) => {
       if (r.sent) state.sent++
       return r
     }, (err) => {
@@ -581,7 +583,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         const held = holdIfPrivate(state, String(i.text), user.id)
         if (held) return held
         // Unless a style is given, a voice note is read in the voice and accent they chose, else the way people around them speak.
-        const r = await sendVoiceNote(user, String(i.text), { style: str(i.style), channel: state.channel, origin: state.origin, userScheduled: state.userScheduled, urgent: state.urgent, asked: state.asked })
+        const r = await sendVoiceNote(user, String(i.text), { style: str(i.style), channel: state.channel, ...(state.topic ? { topic: state.topic } : {}), origin: state.origin, userScheduled: state.userScheduled, urgent: state.urgent, asked: state.asked })
         if (r.sent) state.sent++
         if (r.declined) return `Not sent: ${r.declined}. Send it as text, or a shorter note.`
         if (r.parts && !r.made) return 'Not sent: the voice could not be made just now (each try failed). Send the words as text instead.'

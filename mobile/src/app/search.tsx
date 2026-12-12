@@ -1,5 +1,5 @@
-// The pane that slides in from the left of the chat: the person's group chats, and a search over everything said
-// with Impulse and in those groups. The field sits at the bottom, by the thumb, with the way out beside it.
+// The pane that slides in from the left of the chat: the person's conversations (the threads Impulse has named), their
+// group chats, and a search over everything said with Impulse and in those groups. The field sits at the bottom, by the thumb, with the way out beside it.
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { NewGroup } from '@/chat/NewGroup'
 import { useEffect, useState } from 'react'
@@ -7,13 +7,15 @@ import { FlatList, Pressable, View } from 'react-native'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import { router } from 'expo-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { MessageSquare, Search as SearchIcon, Users, X, Plus } from 'lucide-react-native'
-import { dayLabel } from '@shared/chat'
+import { MessageSquare, MessagesSquare, Search as SearchIcon, Users, X, Plus } from 'lucide-react-native'
+import { dayLabel, TOPIC_WORDS } from '@shared/chat'
+import { openTopic } from '@/chat/Conversation'
 import { api } from '@/lib/api'
 import { Field, Round, Screen, T } from '@/ui/kit'
 import { F, useTheme } from '@/theme'
 
 interface Chat { id: string; name: string; isGroup: boolean; last?: { text: string; at: string }; unread: number }
+interface Topic { id: string; name: string; count: number; at: string }
 interface Hit { id: string; at: string; from: string; text: string; thread: string; chat: string }
 
 /** The chat a row belongs to: the one with Impulse is home, a group is its own screen. */
@@ -31,6 +33,7 @@ export default function Search() {
   const chats = useQuery({ queryKey: ['chats'], queryFn: () => api<{ chats: Chat[] }>('/chats') })
   const hits = useQuery({ queryKey: ['chat-search', asked], queryFn: () => api<{ items: Hit[] }>(`/chat/search?q=${encodeURIComponent(asked)}`), enabled: asked.length >= 2 })
   const groups = (chats.data?.chats ?? []).filter((x) => x.isGroup)
+  const topics = useQuery({ queryKey: ['topics'], queryFn: () => api<{ topics: Topic[] }>('/topics') })
   const searching = asked.length >= 2
   const [making, setMaking] = useState(false)
   const qc = useQueryClient()
@@ -59,12 +62,34 @@ export default function Search() {
             keyExtractor={(g) => g.id}
             keyboardShouldPersistTaps="handled"
             ListHeaderComponent={
+              <>
+              <T accessibilityRole="header" v="fine" tone="faint" style={{ fontFamily: F.semi, paddingHorizontal: 12, paddingTop: 4, paddingBottom: 6 }}>{TOPIC_WORDS.conversations}</T>
+              {(topics.data?.topics ?? []).length ? (
+                topics.data!.topics.map((t) => (
+                  <Pressable key={t.id} accessibilityRole="button" onPress={() => openTopic(t.id)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 16, backgroundColor: pressed ? c.mist : 'transparent' })}>
+                    <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: c.mist, alignItems: 'center', justifyContent: 'center' }}>
+                      <MessagesSquare size={20} color={c.inkSoft} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <T style={{ fontFamily: F.medium }} numberOfLines={1}>{t.name}</T>
+                      <T v="small" tone="soft" numberOfLines={1}>{`${t.count} messages, ${dayLabel(t.at)}`}</T>
+                    </View>
+                  </Pressable>
+                ))
+              ) : topics.isLoading ? null : (
+                <View style={{ paddingHorizontal: 12, paddingBottom: 10, gap: 2 }}>
+                  <T tone="soft">{TOPIC_WORDS.none}</T>
+                  <T v="small" tone="faint">{TOPIC_WORDS.noneMore}</T>
+                </View>
+              )}
+              <T accessibilityRole="header" v="fine" tone="faint" style={{ fontFamily: F.semi, paddingHorizontal: 12, paddingTop: 14, paddingBottom: 6 }}>Group chats</T>
               <Pressable accessibilityRole="button" accessibilityLabel="New group" onPress={() => setMaking(true)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 12, paddingVertical: 12, borderRadius: 16, backgroundColor: pressed ? c.mist : 'transparent' })}>
                 <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: c.ink, alignItems: 'center', justifyContent: 'center' }}>
                   <Plus size={20} color={c.paper} />
                 </View>
                 <T style={{ fontFamily: F.medium }}>New group</T>
               </Pressable>
+              </>
             }
             contentContainerStyle={{ paddingHorizontal: 10, paddingBottom: 12, flexGrow: 1 }}
             ListEmptyComponent={chats.isLoading ? undefined : <Empty icon={<MessageSquare size={26} color={c.inkFaint} />} text="Search everything you and Impulse have said. Your group chats show here too." />}

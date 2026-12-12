@@ -47,6 +47,10 @@ export function Composer(p: {
   reply?: ReplyTo
   /** The colour of the person being replied to, as their quotes show it. */
   replyColour?: string
+  /** In place of who wrote it, what the strip says: "Reply in thread", or inside a thread its name. */
+  replyTitle?: string
+  /** What the strip's cross is called, when it does more than drop the reply (it closes a thread). */
+  replyClose?: string
   names: (from: string) => string
   onCancelReply: () => void
   /** `card` is the link card shown above the field: kept, or taken off with ✕ (`off`). */
@@ -322,10 +326,10 @@ export function Composer(p: {
         <div key={p.reply.id} className="-mx-2 -mt-1.5 mb-1 flex items-stretch gap-2 overflow-hidden bg-[var(--chat-bar)] pr-3" style={{ animation: 'chat-rise 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
           <span className="w-1 shrink-0 self-stretch" style={{ background: p.replyColour ?? 'var(--chat-ink)' }} />
           <span className="min-w-0 flex-1 self-center py-1.5">
-            <span className="block truncate text-[15px] font-semibold leading-[20px]" style={{ color: p.replyColour ?? 'var(--chat-ink)' }}>{p.names(p.reply.from)}</span>
-            <span className="block truncate text-[15px] leading-[20px] text-[var(--chat-ink)]">{p.reply.text}</span>
+            <span className="block truncate text-[15px] font-semibold leading-[20px]" style={{ color: p.replyColour ?? 'var(--chat-ink)' }}>{p.replyTitle ?? p.names(p.reply.from)}</span>
+            {p.reply.text ? <span className="block truncate text-[15px] leading-[20px] text-[var(--chat-ink)]">{p.reply.text}</span> : null}
           </span>
-          <button type="button" onClick={p.onCancelReply} className="relative flex size-[23px] shrink-0 items-center justify-center self-center rounded-full after:absolute after:-inset-3 text-[var(--chat-ink)]" aria-label="Cancel reply">
+          <button type="button" onClick={p.onCancelReply} className="relative flex size-[23px] shrink-0 items-center justify-center self-center rounded-full after:absolute after:-inset-3 text-[var(--chat-ink)]" aria-label={p.replyClose ?? 'Cancel reply'}>
             {/* WhatsApp's cross, measured on the owner's iPhone: a ring 23 across and 1.45 thick, a cross 9.6 across
                 with strokes of 1.7. Drawn, not a border, so its thickness is exact. */}
             <svg viewBox="0 0 23 23" width="23" height="23" aria-hidden className="shrink-0"><circle cx="11.5" cy="11.5" r="10.75" fill="none" stroke="currentColor" strokeWidth="1.45" /><path d="M7.5 7.5L15.5 15.5M15.5 7.5L7.5 15.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>

@@ -21,6 +21,7 @@ import { PROFILE, PROFILE_CHARS, profileOf } from '../memory/profile.ts'
 import { recentDays } from '../memory/day.ts'
 import { dayName, pastOrdersText, type Window } from '../orders/ledger.ts'
 import { q } from '../db/pool.ts'
+import { topicMessages, wakeTopic } from '../chat/topics.ts'
 
 /** Noted when the person's invite link is given to them (get_invite_link), so it is offered once only. */
 export const INVITE_OFFERED = 'invite_offered'
@@ -283,8 +284,15 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
     for (const m of recent) {
       const who = m.direction === 'in' ? 'Them' : 'You'
       const sent = ((m.meta as { attachments?: Array<{ url: string; mime: string; name?: string }> } | null)?.attachments ?? []).filter((a) => a.url.startsWith('r2:'))
-      lines.push(`[${localTime(m.createdAt, tz)}] ${who} (${lineName(m.channel, (m.meta as { service?: string } | null)?.service ?? service)}, id ${m.providerId ?? '-'}${m.replyTo ? `, reply to ${m.replyTo}` : ''})${unanswered.has(m) ? ' [NEW, not answered yet]' : ''}: ${(m.body ?? `[${m.kind}]`).slice(0, 1200)}${failed(m) ? ` [never reached them: ${m.channel} reported it failed, error ${failed(m)}]` : ''}${sent.length ? ` (files sent with this message: ${sent.map((a) => `${a.name ?? a.mime} ${a.url}`).join('; ')})` : ''}`)
+      lines.push(`[${localTime(m.createdAt, tz)}] ${who} (${lineName(m.channel, (m.meta as { service?: string } | null)?.service ?? service)}, id ${m.providerId ?? '-'}${m.replyTo ? `, reply to ${m.replyTo}` : ''}${m.topicId ? `, in thread ${m.topicId.slice(0, 8)}` : ''})${unanswered.has(m) ? ' [NEW, not answered yet]' : ''}: ${(m.body ?? `[${m.kind}]`).slice(0, 1200)}${failed(m) ? ` [never reached them: ${m.channel} reported it failed, error ${failed(m)}]` : ''}${sent.length ? ` (files sent with this message: ${sent.map((a) => `${a.name ?? a.mime} ${a.url}`).join('; ')})` : ''}`)
     }
+  }
+  // A wake in a thread is given the thread whole: what it is about may have started well before the recent lines.
+  const topic = reset ? undefined : await wakeTopic(user.id, evs)
+  if (topic) {
+    const said = await topicMessages(topic)
+    lines.push(`\n## This thread (thread ${topic.slice(0, 8)}, oldest first). They wrote in this thread of the app's chat, and what you send now goes in it. Keep to what the thread is about.`)
+    for (const m of said) lines.push(`[${localTime(m.createdAt, tz)}] ${m.direction === 'in' ? 'Them' : 'You'} (id ${m.providerId ?? '-'}): ${(m.body ?? `[${m.kind}]`).slice(0, 600)}`)
   }
   // The task's own latest note is all that is known of how it is going: without it, a question like "why is it
   // taking so long?" was answered with a guess ("still adding both items", when it had not managed to log in).

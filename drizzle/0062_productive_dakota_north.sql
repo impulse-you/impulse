@@ -1,0 +1,1 @@
+CREATE INDEX CONCURRENTLY "messages_topic_id_created_at" ON "messages" USING btree ("topic_id","created_at") WHERE topic_id IS NOT NULL;

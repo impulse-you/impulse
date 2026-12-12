@@ -358,6 +358,7 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = liveDeps): P
       threadId: e.threadId,
     },
     taskId: null,
+    topicId: e.topic ?? null,
   })
   // A text gets its reaction at first glance, without waiting for the reply to be thought through. It is
   // noted on the message once it has landed, so nothing later replaces it or counts the message as unseen.
@@ -405,6 +406,8 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = liveDeps): P
     kind: e.kind,
     text: bodyOf(e),
     ...(e.service ? { service: e.service } : {}),
+    // The thread it was sent in, so the answer goes there too (turn.ts).
+    ...(e.topic ? { topic: e.topic } : {}),
     ...((e.kind === 'text' || e.kind === 'voice_note') && e.replyTo ? { replyTo: e.replyTo } : {}),
     ...(e.kind === 'text' && e.attachments?.length ? { attachments: e.attachments } : {}),
     ...((await acked) ? { ack } : {}),

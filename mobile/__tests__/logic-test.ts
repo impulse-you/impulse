@@ -17,6 +17,7 @@ import { faceOf } from '@/chat/card-rules'
 import { MORE, MORE_PER_ROW, QUICK, actionsFor, alignTo, placeMenu } from '@/chat/menu-rules'
 import { level, MAX_SECONDS, MIN_SECONDS, shape, worthKeeping } from '@/chat/voice-shape'
 import { rowsOf } from '@/chat/rows'
+import { SWIPE_ARM, SWIPE_MAX, swipeArmed, swipeShift } from '@/chat/swipe-rules'
 import { pendingItem, statusOf } from '@/chat/status'
 
 const item = (o: Partial<ChatItem> & { id: string }): ChatItem => ({ at: '2026-12-11T10:00:00.000Z', from: 'impulse', channel: 'app', kind: 'text', text: 'Hello', ...o })
@@ -740,5 +741,50 @@ describe("what was said on a call, under the call's row", () => {
     // One long line wraps past three lines on a phone as well.
     expect(isLong('Impulse: ' + 'She is free on Saturday evening and likes Italian food. '.repeat(4))).toBe(true)
     expect(isLong('')).toBe(false)
+  })
+})
+
+describe('threads in the chat', () => {
+  const t = (id: string, count: number, name?: string) => ({ id, count, ...(name ? { name } : {}) })
+
+  test('the main chat shows a line under the last message of each run of a thread, and the thread itself shows none', () => {
+    const items = [
+      item({ id: 'a', from: 'me', text: 'Dinner Friday', topic: t('t1', 3) }),
+      item({ id: 'b', text: 'Which place', topic: t('t1', 3) }),
+      item({ id: 'c', from: 'me', text: 'Something else' }),
+      item({ id: 'd', from: 'me', text: 'Italian', topic: t('t1', 3) }),
+      item({ id: 'e', text: 'Flights', topic: t('t2', 4, 'Rome in May') }),
+    ]
+    const runs = (rows: ReturnType<typeof rowsOf>) => rows.flatMap((r) => (r.k === 'msg' && r.run ? [[r.item.id, r.run.words]] : []))
+    expect(runs(rowsOf(items, [], false, new Date('2026-12-11T12:00:00Z'), 'en-US', true))).toEqual([['b', '3 messages'], ['d', '3 messages'], ['e', 'Rome in May']])
+    expect(runs(rowsOf(items, [], false, new Date('2026-12-11T12:00:00Z'), 'en-US'))).toEqual([])
+  })
+
+  test('a thread of one message has no line', () => {
+    const rows = rowsOf([item({ id: 'a', text: 'Alone', topic: t('t1', 1) })], [], false, new Date('2026-12-11T12:00:00Z'), 'en-US', true)
+    expect(rows.some((r) => r.k === 'msg' && r.run)).toBe(false)
+  })
+
+  test('the person replies in a thread in their own chat, never inside a thread or on a mail, and with a quote in a group', () => {
+    const said = item({ id: 'm1', text: 'Dinner at 8' })
+    expect(actionsFor(said, 'chat')?.reply).toBe(true)
+    expect(actionsFor(said, 'topic')?.reply).toBe(false)
+    expect(actionsFor(said, 'group')?.reply).toBe(true)
+    expect(actionsFor(item({ id: 'm2', kind: 'email', text: 'Your receipt' }), 'chat')?.reply).toBe(false)
+  })
+
+  test("a notification of a reply in a thread opens the thread, in the app and from a link", () => {
+    expect(routeFor('/chat/topic/t-1')).toEqual({ screen: 'topic', id: 't-1' })
+    expect(appPath('https://app.impulse.you/chat/topic/t-1').to).toBe('/topic/t-1')
+  })
+
+  test('a swiped message follows the finger to the arming point, then is held back, and only past it replies', () => {
+    expect(swipeShift(-30)).toBe(0)
+    expect(swipeShift(30)).toBe(30)
+    expect(swipeShift(SWIPE_ARM)).toBe(SWIPE_ARM)
+    expect(swipeShift(SWIPE_ARM + 20)).toBeLessThan(SWIPE_ARM + 20)
+    expect(swipeShift(400)).toBe(SWIPE_MAX)
+    expect(swipeArmed(SWIPE_ARM - 1)).toBe(false)
+    expect(swipeArmed(SWIPE_ARM)).toBe(true)
   })
 })

@@ -13,15 +13,21 @@ export const MORE_PER_ROW = 6
 
 export interface Actions { react: boolean; reply: boolean; copy: boolean; share: boolean }
 
+/** Where a message is shown: the person's own chat with Impulse, one thread of it, or a group chat. */
+export type Where = 'chat' | 'topic' | 'group'
+
 /**
  * A message the server has stored can be answered and reacted to: both name it by its id there. One still being
  * sent has no such id yet. Words can be copied and shared. A call and a line of the chat's own (someone joined)
- * offer nothing.
+ * offer nothing. In the person's own chat, answering a message replies in a thread on it, which a mail never starts.
+ * Inside a thread everything sent is already in it, so there is nothing more to answer with. A group chat has no
+ * threads, and answers with a quoted line as before.
  */
-export function actionsFor(item: ChatItem): Actions | undefined {
+export function actionsFor(item: ChatItem, where: Where = 'chat'): Actions | undefined {
   if (item.kind === 'call' || item.kind === 'note') return undefined
   const stored = !item.id.startsWith('p:')
-  return { react: stored, reply: stored, copy: !!item.text, share: !!item.text }
+  const reply = stored && (where === 'group' || (where === 'chat' && item.kind !== 'email'))
+  return { react: stored, reply, copy: !!item.text, share: !!item.text }
 }
 
 export interface Rect { x: number; y: number; width: number; height: number }

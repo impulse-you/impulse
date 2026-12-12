@@ -125,7 +125,9 @@ export class AppChannel implements Channel {
     if (text) {
       const { groupAudience } = await import('../../groups/app.ts')
       const group = threadId.startsWith('g_')
-      const people = group ? await groupAudience(threadId) : [{ userId: threadId, title: 'Impulse', url: '/chat', thread: 'impulse' }]
+      // A message in a thread of their chat opens that thread (web/src/routes/chat.topic.$id.tsx, the app's topic/[id]).
+      const topic = (message.kind === 'text' || message.kind === 'voice_note') && message.topic ? `/chat/topic/${encodeURIComponent(message.topic)}` : undefined
+      const people = group ? await groupAudience(threadId) : [{ userId: threadId, title: 'Impulse', url: topic ?? '/chat', thread: 'impulse' }]
       // A group's notifications are tagged with its id (each member's thread here), as a member's message in it is.
       // The row this message becomes is stored just after this, so the badge's one more is this message.
       const [how] = await alertEach(people, group ? `Impulse: ${text}` : text, group ? (people[0]?.thread ?? threadId) : threadId)

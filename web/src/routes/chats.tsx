@@ -8,12 +8,12 @@ import { useShortcuts } from '@/lib/shortcuts'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Archive, ArrowLeft, Ellipsis, EllipsisVertical, MessageSquarePlus, Plus, Search, X } from 'lucide-react'
+import { Archive, ArrowLeft, Ellipsis, EllipsisVertical, MessageSquarePlus, MessagesSquare, Plus, Search, X } from 'lucide-react'
 import { api } from '@/lib/api'
 import { prefetch, readListCache, writeListCache } from '@/lib/chat-cache'
 import { usePinnedPage, useTopColour } from '@/lib/frame'
 import { toast } from '@/components/ui/toast'
-import { dayLabel } from '@/lib/chat'
+import { dayLabel, TOPIC_WORDS } from '@/lib/chat'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Field, Input } from '@/components/ui/input'
@@ -57,7 +57,9 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
   }, [ids])
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState('')
-  const [filter, setFilter] = useState<'all' | 'unread' | 'groups'>('all')
+  const [filter, setFilter] = useState<'all' | 'unread' | 'groups' | 'conversations'>('all')
+  // The threads Impulse has named, as Instinct lists conversations (issue #374). Asked for when their filter is on.
+  const topics = useQuery({ queryKey: ['topics'], queryFn: () => api<{ topics: Array<{ id: string; name: string; count: number; at: string }> }>('/topics'), enabled: filter === 'conversations' })
   const [archived, setArchived] = useState(false)
   const [held, setHeld] = useState<ChatRow>()
   // Android: the rows selected by a press and hold (more by a tap), with their actions in the bar over the list.
@@ -96,7 +98,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
         if (term) return c.name.toLowerCase().includes(term)
         if (archived) return c.archived
         if (c.archived) return false
-        return filter === 'unread' ? c.unread > 0 : filter === 'groups' ? c.isGroup : true
+        return filter === 'unread' ? c.unread > 0 : filter === 'groups' ? c.isGroup : filter === 'conversations' ? false : true
       }),
     [all, term, archived, filter],
   )
@@ -229,7 +231,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
               <div className="h-1.5" aria-hidden />
             ) : (
               <div className="mt-2.5 flex gap-2 pb-1" role="tablist" aria-label="Filter chats">
-                {(['all', 'unread', 'groups'] as const).map((f) => (
+                {(['all', 'unread', 'groups', 'conversations'] as const).map((f) => (
                   <button key={f} type="button" role="tab" aria-selected={filter === f} onClick={() => setFilter(f)} className={cn('rounded-full px-3.5 py-1.5 text-[14px] font-medium capitalize transition-colors', filter === f ? 'bg-[var(--chat-chip-on)] text-[var(--chat-chip-on-ink)] hover:bg-[color-mix(in_srgb,var(--chat-chip-on)_90%,transparent)]' : 'bg-[var(--chat-chip)] text-[var(--chat-ink-soft)] hover:bg-[color-mix(in_srgb,var(--chat-ink)_8%,var(--chat-chip))] hover:text-[var(--chat-ink)]')}>
                     {f}
                   </button>
@@ -266,7 +268,31 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
             />
           ))}
         </ul>
-        {!shown.length && !term ? <p className="px-8 py-10 text-center text-[15px] text-[var(--chat-meta)]">{archived ? 'No archived chats' : filter === 'unread' ? 'No unread chats' : filter === 'groups' ? 'No groups yet. Tap + to start one.' : ''}</p> : null}
+        {filter === 'conversations' && !term && !archived ? (
+          (topics.data?.topics ?? []).length ? (
+            <ul aria-label={TOPIC_WORDS.conversations} className="sm:flex sm:flex-col sm:gap-0.5">
+              {topics.data!.topics.map((t) => (
+                <li key={t.id}>
+                  <Link to="/chat/topic/$id" params={{ id: t.id }} className="flex items-center gap-3 px-4 py-3 active:bg-[var(--chat-press)] sm:mx-2 sm:rounded-[12px] sm:px-2 sm:hover:bg-[var(--chat-press)]">
+                    <span className="flex size-[52px] shrink-0 items-center justify-center rounded-full bg-[var(--chat-chip)] text-[var(--chat-ink-soft)]">
+                      <MessagesSquare className="size-5" aria-hidden />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[16px] font-medium text-[var(--chat-ink)]">{t.name}</span>
+                      <span className="block truncate text-[14px] text-[var(--chat-meta)]">{`${t.count} messages, ${dayLabel(t.at)}`}</span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : topics.isLoading ? null : (
+            <div className="px-8 py-10 text-center">
+              <p className="text-[15px] font-medium text-[var(--chat-ink)]">{TOPIC_WORDS.none}</p>
+              <p className="mt-1 text-[14px] text-[var(--chat-meta)]">{TOPIC_WORDS.noneMore}</p>
+            </div>
+          )
+        ) : null}
+        {!shown.length && !term && filter !== 'conversations' ? <p className="px-8 py-10 text-center text-[15px] text-[var(--chat-meta)]">{archived ? 'No archived chats' : filter === 'unread' ? 'No unread chats' : filter === 'groups' ? 'No groups yet. Tap + to start one.' : ''}</p> : null}
         {term.length > 1 ? (
           <div>
             <h2 className="bg-[var(--chat-sheet)] px-4 py-1.5 text-[13px] font-semibold uppercase tracking-wide text-[var(--chat-meta)]">Messages</h2>
@@ -384,6 +410,16 @@ export function GroupChatPage() {
   return (
     <ChatFrame active={id}>
       <Conversation key={id} thread={id} />
+    </ChatFrame>
+  )
+}
+
+/** One thread of the person's chat with Impulse: the chat's own page, showing only the thread. */
+export function TopicChatPage() {
+  const { id } = useParams({ strict: false }) as { id: string }
+  return (
+    <ChatFrame active="impulse">
+      <Conversation key={id} thread="impulse" topic={id} />
     </ChatFrame>
   )
 }
