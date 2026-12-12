@@ -156,6 +156,15 @@ Android opens an Impulse link in the app only when the site says the app is its 
 - `ANDROID_CERT_SHA256`, the SHA-256 fingerprints of the keys the app is signed with, separated by commas. Put both
   the upload key's and, once the app is in Google Play, Play's app signing key's (Play Console, App integrity).
 
+Google's checker keeps what it read for an hour, so a fingerprint added to an address it has already read shows up
+only after that. To see what it sees, and then what Android decided:
+
+```bash
+curl "https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://app.impulse.you&relation=delegate_permission/common.handle_all_urls"
+adb shell pm verify-app-links --re-verify you.impulse.app
+adb shell pm get-app-links you.impulse.app      # app.impulse.you: verified
+```
+
 `ANDROID_MIN_BUILD` is the oldest build the server still serves. A build older than that shows only "Update
 Impulse". Raise it when a change on the server needs the app to change with it.
 

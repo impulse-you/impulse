@@ -343,8 +343,10 @@ shot, the contacts question and sync, the vault kept out of a
 screenshot, the browser asking whose account it is before connecting one, and a web page opened signed in inside the
 app. The human check runs inside the app with Cloudflare's test keys and its token is taken by the server. With
 Impulse's address approved for the app by hand, a chat link and an invite link open the app and a link to any other
-page opens the browser. Android's own check of the address waits for production to serve the app's fingerprint. A
-release build signed through the Gradle properties carries that key's certificate, shown with a throwaway key.
+page opens the browser. Since the merge, production lists the upload key's fingerprint, Google's link checker
+reads it, and Android itself verifies the address for a release build signed with that key (2026-12-12): a chat
+link then opens the app with nothing approved by hand. A release build signed through the Gradle properties
+carries that key's certificate. The human check with the production key runs inside the app too.
 Notifications have not run anywhere: they need a Firebase project, and the owner chose on 2026-12-12 to merge
 without them proven and set Firebase up afterwards. How to run
 and release it is in `docs/android.md`.
