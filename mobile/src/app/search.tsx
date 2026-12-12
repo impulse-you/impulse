@@ -1,11 +1,10 @@
 // The pane that slides in from the left of the chat: the person's group chats, and a search over everything said
 // with Impulse and in those groups. The field sits at the bottom, by the thumb, with the way out beside it.
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { footRoom } from '@/chat/foot'
-import { useKeyboardUp } from '@/lib/keyboard'
 import { NewGroup } from '@/chat/NewGroup'
 import { useEffect, useState } from 'react'
-import { FlatList, KeyboardAvoidingView, Pressable, View } from 'react-native'
+import { FlatList, Pressable, View } from 'react-native'
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import { router } from 'expo-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { MessageSquare, Search as SearchIcon, Users, X, Plus } from 'lucide-react-native'
@@ -23,7 +22,6 @@ const openThread = (thread: string) => (thread === 'impulse' ? router.dismissTo(
 export default function Search() {
   const { c } = useTheme()
   const insets = useSafeAreaInsets()
-  const keyboardUp = useKeyboardUp()
   const [q, setQ] = useState('')
   const [asked, setAsked] = useState('')
   useEffect(() => {
@@ -39,7 +37,7 @@ export default function Search() {
 
   return (
     <Screen edges={['top']}>
-      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+      <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={-insets.bottom} style={{ flex: 1 }}>
         <T accessibilityRole="header" style={{ fontFamily: F.serif, fontSize: 30, lineHeight: 36, paddingHorizontal: 22, paddingTop: 14, paddingBottom: 10 }}>Impulse</T>
         {searching ? (
           <FlatList
@@ -96,8 +94,8 @@ export default function Search() {
             <X size={20} color={c.ink} />
           </Round>
         </View>
-        {/* The home bar's room under the search field, and none while the keyboard is up (chat/foot.ts). */}
-        <View style={{ height: footRoom(keyboardUp, insets.bottom) }} />
+        {/* The home bar's room under the search field. With the keyboard up it is taken out of what the view rises by. */}
+        <View style={{ height: insets.bottom }} />
       </KeyboardAvoidingView>
       <NewGroup
         open={making}

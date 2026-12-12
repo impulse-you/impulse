@@ -2,6 +2,7 @@
 // is always there and shows what fits the person: the welcome, the profile form, the waitlist, or their chat.
 // Every other screen is guarded: the sign-in screen only for someone signed out, the rest only for someone whose
 // account is open, so a screen that is not for this person cannot be reached by a link or by Back.
+import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { useEffect, useState } from 'react'
 import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
@@ -74,6 +75,8 @@ export default function Root() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
+        {/* Moves fields with the keyboard frame by frame, on both platforms (react-native-keyboard-controller). */}
+        <KeyboardProvider>
         <QueryClientProvider client={client}>
           <ThemeProvider>
             <SessionProvider>
@@ -81,6 +84,7 @@ export default function Root() {
             </SessionProvider>
           </ThemeProvider>
         </QueryClientProvider>
+        </KeyboardProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   )
