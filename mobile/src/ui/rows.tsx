@@ -61,12 +61,12 @@ export function Row({ icon, label, sub, value, right, danger, onPress, disabled 
   )
 }
 
-/** A switch in Impulse's look: a pill that is the "on" colour when on, with a white knob. */
+/** A switch in Impulse's look: a pill that is the ink when on, with a knob the colour of the paper. */
 export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange: (next: boolean) => void; label: string; disabled?: boolean }) {
   const { c } = useTheme()
   return (
-    <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: on, disabled: !!disabled }} aria-checked={on} disabled={disabled} onPress={() => onChange(!on)} hitSlop={10} style={{ width: 46, height: 28, borderRadius: 14, padding: 3, backgroundColor: on ? c.good : c.field, opacity: disabled ? 0.5 : 1, alignItems: on ? 'flex-end' : 'flex-start' }}>
-      <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: '#ffffff' }} />
+    <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: on, disabled: !!disabled }} aria-checked={on} disabled={disabled} onPress={() => onChange(!on)} hitSlop={10} style={{ width: 46, height: 28, borderRadius: 14, padding: 3, backgroundColor: on ? c.on : c.field, opacity: disabled ? 0.5 : 1, alignItems: on ? 'flex-end' : 'flex-start' }}>
+      <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: c.paper }} />
     </Pressable>
   )
 }

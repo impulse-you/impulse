@@ -1,11 +1,12 @@
 // Light or dark for the whole app: the phone's setting by default, or a choice made in Settings, kept on this
 // device as WhatsApp keeps its theme per phone. index.html applies it before the first paint; this keeps it
 // applied when the choice or the phone's setting changes. Every dark style keys off <html data-theme>.
+import { DARK, LIGHT } from '../../../shared/tokens.ts'
 import { useSyncExternalStore } from 'react'
 
 export type ThemeChoice = 'system' | 'light' | 'dark'
 const KEY = 'impulse:theme'
-const PAPER = { light: '#fbfbfa', dark: '#111214' }
+const PAPER = { light: LIGHT.paper, dark: DARK.paper }
 const listeners = new Set<() => void>()
 const media = () => window.matchMedia('(prefers-color-scheme: dark)')
 /** The choice made on this visit where the device would not keep it (private browsing): it applies until a reload. */

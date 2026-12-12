@@ -1,25 +1,9 @@
-// The two ways the chat shows Impulse is working: Impulse's picture at the top turns into a ring that spins, and
-// three dots sit in a small bubble where its next message will be.
+// How the chat shows Impulse is working: three dots sit in a small bubble where its next message will be. (Its
+// mark at the top is written again and again meanwhile: ui/Mark.tsx.)
 import { useEffect } from 'react'
 import { View } from 'react-native'
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated'
 import { useTheme } from '../theme'
-
-export function Ring({ size = 30 }: { size?: number }) {
-  const { c } = useTheme()
-  const turn = useSharedValue(0)
-  useEffect(() => {
-    turn.value = withRepeat(withTiming(1, { duration: 1100, easing: Easing.linear }), -1)
-    return () => cancelAnimation(turn)
-  }, [turn])
-  const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value * 360}deg` }] }))
-  return (
-    <Animated.View
-      accessibilityLabel="Impulse is working"
-      style={[{ width: size, height: size, borderRadius: size / 2, borderWidth: 3, borderColor: c.ink, borderTopColor: 'transparent' }, style]}
-    />
-  )
-}
 
 function Dot({ at }: { at: number }) {
   const { c } = useTheme()

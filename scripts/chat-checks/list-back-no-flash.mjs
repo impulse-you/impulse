@@ -73,9 +73,9 @@ for (const [name, eng, dev, ios] of [['iphone', webkit, devices['iPhone 15'], tr
   const p = await ctx.newPage()
   // A slow network: the list's own answer comes long after the chat is open.
   await p.route('**/api/chats', async (r) => { await new Promise((res) => setTimeout(res, 6000)); await r.continue().catch(() => {}) })
-  // The first open after a deploy: the pictures the rows show are fetched again, and take a while (the owner saw the
-  // list flash on the first swipe back after a deploy, 2026-12-05: its picture of the list had none drawn yet).
-  await p.route('**/brand/impulse-avatar-*', async (r) => { await new Promise((res) => setTimeout(res, 1500)); await r.continue().catch(() => {}) })
+  // Impulse's picture in a row is drawn in the page itself since issue #363, so it is there with the row and cannot
+  // arrive late. (It was a file once, fetched again after a deploy: the owner saw the list flash on the first swipe
+  // back, 2026-12-05, its picture of the list having none drawn yet.)
   await p.goto(base + '/chat', { waitUntil: 'load' }); await p.waitForTimeout(2500)
   if (ios) {
     // The edge swipe: the phone slides the screen itself, then steps back.

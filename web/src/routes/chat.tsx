@@ -12,7 +12,7 @@ import { longPress } from '@/lib/gesture'
 import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronsDown, MoreVertical, Phone, Search, UserPlus } from 'lucide-react'
 import { useChat, type Pending } from '@/lib/use-chat'
 import { dayLabel, merge, newId, placeAll, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
-import { Bubble, memberSlots, MyFace, SenderPicture, Tail, type Status } from '@/components/chat/bubble'
+import { Bubble, memberSlots, MyFace, SenderPicture, type Status } from '@/components/chat/bubble'
 import { Composer, type ReplyTo } from '@/components/chat/composer'
 import { AboutPanel, CallDetails, DockPanels, MediaPanel, MessageInfo } from '@/components/chat/sheets'
 import { SendMedia } from '@/components/chat/send-media'
@@ -871,7 +871,6 @@ export function Conversation({ thread }: { thread: string }) {
           // message arriving takes its place at once. On a computer as far in as the messages, 60 on a wide screen.
           <div className={cn('mt-2 flex', ios ? (isGroup ? 'pl-[45px]' : 'pl-4') : isGroup ? cn('pl-[48px] sm:pl-[52px]', habits() === 'web' && 'lg:pl-[96px]') : cn('pl-3 sm:pl-4', habits() === 'web' && 'lg:pl-[60px]'))} role="status" aria-label="Impulse is typing" style={typingRises.current ? { animation: 'chat-typing-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both' } : undefined}>
             <div className={cn('relative isolate flex h-[31px] w-[39px] items-center justify-center gap-[3px] rounded-[var(--br)] bg-[var(--chat-in)] text-[length:var(--chat-text)] shadow-[var(--chat-bshadow)]', ios ? '' : 'rounded-tl-none')}>
-              <Tail mine={false} foot={ios} corner={15.5} />
               {[0, 1, 2].map((n) => <span key={n} className="chat-typing-dot size-[5.3px] rounded-full bg-[var(--chat-meta)]" style={{ animationDelay: `${n * 0.2}s` }} aria-hidden />)}
             </div>
           </div>
@@ -889,7 +888,7 @@ export function Conversation({ thread }: { thread: string }) {
       ) : (
         <Composer
         reply={reply}
-        replyColour={reply ? (reply.from === 'me' ? 'var(--chat-tick-read)' : `var(--chat-sender-${isGroup ? slot(reply.from) : 2})`) : undefined}
+        replyColour={reply ? (reply.from === 'me' ? 'var(--chat-quote-me)' : `var(--chat-sender-${isGroup ? slot(reply.from) : 2})`) : undefined}
         names={names}
         draftKey={draftKey(thread)}
         onCancelReply={() => setReply(undefined)}

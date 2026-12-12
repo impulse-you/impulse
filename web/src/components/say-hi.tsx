@@ -2,6 +2,7 @@
 // until they have written to Impulse once. On a phone a button opens that app with "Hey Impulse!" typed; on a
 // computer it shows a QR code to scan. (It used to be its own step that jumped straight into the chat app, so
 // people never saw Settings and the connectors below.)
+import { LIGHT } from '../../../shared/tokens.ts'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { MessageCircle, Phone, Send } from 'lucide-react'
@@ -33,7 +34,7 @@ export function SayHi() {
       if (onPhone()) window.location.href = link
       else {
         const QRCode = (await import('qrcode')).default
-        setQr({ label: choice.label, link, image: await QRCode.toDataURL(link, { margin: 1, width: 220, color: { dark: '#16171a', light: '#ffffff' } }) })
+        setQr({ label: choice.label, link, image: await QRCode.toDataURL(link, { margin: 1, width: 220, color: { dark: LIGHT.ink, light: '#ffffff' } }) })
       }
     } catch (e) {
       setError(reason(e))

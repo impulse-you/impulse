@@ -12,6 +12,7 @@
 //    account it is and asks. Without that question, anyone could make such a link for their own account and lead
 //    another person's browser to it, and that person would then connect their Google account, or save a card,
 //    into a stranger's Impulse. A browser already signed in as the same person is not asked and keeps its sign-in.
+import { LIGHT } from '../../shared/tokens.ts'
 import type { ServerResponse } from 'node:http'
 import { body, json, route, sessionCookie } from '../server.ts'
 import { APP_PAGE_TTL_S, AuthError, signInFrom, startPageSession } from './auth.ts'
@@ -49,7 +50,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 /** A small page in Impulse's own look, for the two things said outside the workspace here. */
 function page(title: string, text: string, extra = ''): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)}</title>
-<style>body{margin:0;min-height:100dvh;display:flex;flex-direction:column;align-items:center;padding:12vh 1.25rem 2.5rem;box-sizing:border-box;background:#fbfbfa;color:#16171a;font:16px/1.5 ui-sans-serif,system-ui,sans-serif;text-align:center}img{height:2.5rem;margin-bottom:3rem}h1{font:400 2rem/1.2 ui-serif,Georgia,serif;margin:.75rem 0 0}p{margin:.75rem 0 0;color:#55575d;max-width:24rem}button{height:2.75rem;padding:0 1.75rem;margin-top:2rem;border:0;border-radius:999px;background:#16171a;color:#fbfbfa;font:500 .9rem ui-sans-serif,system-ui,sans-serif}</style></head>
+<style>body{margin:0;min-height:100dvh;display:flex;flex-direction:column;align-items:center;padding:12vh 1.25rem 2.5rem;box-sizing:border-box;background:${LIGHT.paper};color:${LIGHT.ink};font:16px/1.5 ui-sans-serif,system-ui,sans-serif;text-align:center}img{height:2.5rem;margin-bottom:3rem}h1{font:400 2rem/1.2 ui-serif,Georgia,serif;margin:.75rem 0 0}p{margin:.75rem 0 0;color:${LIGHT.inkSoft};max-width:24rem}button{height:2.75rem;padding:0 1.75rem;margin-top:2rem;border:0;border-radius:999px;background:${LIGHT.ink};color:${LIGHT.paper};font:500 .9rem ui-sans-serif,system-ui,sans-serif}</style></head>
 <body><img src="${appLink('/brand/impulse-logotype-ink.svg')}" alt="Impulse"><h1>${esc(title)}</h1><p>${esc(text)}</p>${extra}</body></html>`
 }
 function html(res: ServerResponse, status: number, doc: string) {

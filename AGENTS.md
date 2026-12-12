@@ -111,7 +111,9 @@ Impulse is built for millions of people. Every change holds these:
 
 ## Interface
 
-- **Keep Impulse's own look:** warm paper, ink, serif headings, white cards with a hairline ring, pill controls.
+- **Keep Impulse's own look:** warm paper, a soft brown-black ink (the Umber palette of `shared/tokens.ts`), serif
+  headings, white cards with a hairline ring, pill controls. Neutral throughout: no accent colour, and green and red
+  only where they say something (saved, failed, delete).
   Another product's screen is a reference for how much to show, not for how it looks.
 - **Each platform keeps its own habits** (`web/src/lib/habits.ts`): iPhone, Android and a computer place
   controls and gestures as people there expect.
@@ -154,7 +156,8 @@ Impulse is built for millions of people. Every change holds these:
   the palette, the wording of sign-in, the vault's forms). Never write a second copy. Where a fact must also be
   written in a stylesheet or in markup, a test holds the two equal (`tests/tokens.test.ts`, `tests/vaultforms.test.ts`).
 - **The app's chat follows Instinct's Android app, in Impulse's own look and words.** It does not copy WhatsApp.
-  The web chat keeps its WhatsApp habits.
+  The web chat keeps WhatsApp's habits (where controls sit, what gestures do), and its colours and message shapes
+  are Impulse's own, as the app's are: no green, no wallpaper, no tails on messages.
 - **The app's session is a bearer token.** A page it opens gets an hour-long session tied to it
   (`src/web/applink.ts`). In the phone's own browser the link asks whose account it is before it signs anyone in.
   Never make a link that signs a browser in without that question.

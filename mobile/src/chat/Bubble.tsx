@@ -2,6 +2,7 @@
 // the person's in an ink bubble on the right, with no tail, no ticks and no time on each. Everything Impulse can
 // send is drawn: words, pictures, files, a voice message, a place, an email, a call, a link's card, reactions and
 // the line a reply quotes.
+import { alpha } from '@shared/tokens'
 import { memo, type ReactNode } from 'react'
 import Svg, { Circle } from 'react-native-svg'
 import { Pressable, View } from 'react-native'
@@ -51,7 +52,7 @@ export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, lab
   const voice = item.kind === 'voice'
   const bg = voice ? c.surface : mine ? c.ink : c.mist
   const fg = voice ? c.ink : mine ? c.paper : c.ink
-  const soft = voice ? c.inkSoft : mine ? (dark ? 'rgba(17,18,20,0.65)' : 'rgba(251,251,250,0.72)') : c.inkSoft
+  const soft = voice ? c.inkSoft : mine ? alpha(c.paper, dark ? 0.65 : 0.72) : c.inkSoft
   const pictures = (item.files ?? []).filter((f) => !f.doc && (isImage(f) || isVideo(f)))
   const documents = (item.files ?? []).filter((f) => f.doc || (!isImage(f) && !isVideo(f)))
   const big = item.kind === 'text' && !item.files?.length && !item.reply && bigEmoji(item.text)
