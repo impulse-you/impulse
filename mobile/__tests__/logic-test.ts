@@ -602,20 +602,6 @@ describe('a group chat', () => {
   })
 })
 
-describe('calling Impulse from the top of the chat', () => {
-  const { callOf } = require('../src/lib/lines') as typeof import('../src/lib/lines')
-
-  test("it rings Impulse's own number through the phone", () => {
-    expect(callOf({ call: '+1 (202) 555-0142' })).toBe('tel:+12025550142')
-  })
-
-  test('with no number to call there is nothing to offer', () => {
-    expect(callOf({})).toBeUndefined()
-    expect(callOf({ whatsapp: '+12025550142' })).toBeUndefined()
-    expect(callOf(undefined)).toBeUndefined()
-  })
-})
-
 describe('a human check that fails or stays silent', () => {
   const { retryAfter, CHECK_SILENCE_MS } = require('../src/lib/check-rules') as typeof import('../src/lib/check-rules')
 

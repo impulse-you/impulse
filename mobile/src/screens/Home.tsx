@@ -1,16 +1,14 @@
 // Home: the person's one conversation with Impulse. Search is on the left, Settings behind Impulse's picture in
-// the middle, and on the right a call to Impulse's own number, through the phone. The people they trust are in
-// Settings (the owner's choice, 2026-12-12: Instinct's app keeps them here).
+// the middle, the people they trust on the right.
 import { useEffect } from 'react'
-import { AppState, Linking } from 'react-native'
+import { AppState } from 'react-native'
 import { router } from 'expo-router'
-import { Phone, Search } from 'lucide-react-native'
+import { Search, Users } from 'lucide-react-native'
 import { Conversation } from '@/chat/Conversation'
 import { ImpulseButton, TOP, TopBar } from '@/chat/TopBar'
 import { syncIfDue } from '@/lib/contacts'
 import { clearShown, listen, notifyState, onOpen, setUp } from '@/lib/notify'
 import { api } from '@/lib/api'
-import { callOf } from '@/lib/lines'
 import { kept, PERSON } from '@/lib/store'
 import { useSession } from '@/lib/session'
 import { Round } from '@/ui/kit'
@@ -27,9 +25,7 @@ async function sayOpened() {
 
 export default function Home() {
   const { c } = useTheme()
-  const { me } = useSession()
-  const country = me?.user.country ?? 'US'
-  const call = callOf(me?.numbers)
+  const country = useSession().me?.user.country ?? 'US'
   // Notifications: asked for once on arriving here, kept fresh after, and a tap on one opens its chat. What is on
   // the lock screen is cleared whenever the person is looking at the chat.
   useEffect(() => {
@@ -61,12 +57,9 @@ export default function Home() {
           }
           middle={<ImpulseButton busy={busy} onPress={() => router.push('/settings')} />}
           right={
-            // With no number to call, nothing is offered.
-            call ? (
-              <Round label="Call Impulse" onPress={() => void Linking.openURL(call).catch(() => undefined)}>
-                <Phone size={20} color={c.ink} />
-              </Round>
-            ) : undefined
+            <Round label="Trusted people" onPress={() => router.push('/people')}>
+              <Users size={20} color={c.ink} />
+            </Round>
           }
         />
       )}

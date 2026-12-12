@@ -11,4 +11,4 @@ appId: you.impulse.app
     visible: "Message"
     timeout: 30000
 - assertVisible: "Search"
-- assertVisible: "Settings.*"
+- assertVisible: "Trusted people"

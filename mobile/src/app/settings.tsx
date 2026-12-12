@@ -5,7 +5,7 @@ import { AppState, Linking, Modal, Pressable, ScrollView, View } from 'react-nat
 import { Image } from 'expo-image'
 import { router } from 'expo-router'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { Bell, Blocks, Check, ChevronDown, CircleHelp, FileText, KeyRound, LogOut, Mail, MessageCircle, MessageSquare, Phone, Send, ShieldCheck, Smartphone, UserRound, Users } from 'lucide-react-native'
+import { Bell, Blocks, Check, ChevronDown, CircleHelp, FileText, KeyRound, LogOut, Mail, MessageCircle, MessageSquare, Phone, Send, ShieldCheck, Smartphone, UserRound } from 'lucide-react-native'
 import { formatPhone } from '@shared/phone'
 import { api } from '@/lib/api'
 import { fileDate, linesOf } from '@/lib/lines'
@@ -63,9 +63,6 @@ export default function Settings() {
     email: <Mail size={20} color={c.ink} />,
   }
   const lines = me ? linesOf(me.numbers, me.user.agentEmail) : []
-  // How many people they trust, beside the row that opens them. The same answer the Trusted Network screen reads.
-  const network = useQuery({ queryKey: ['connections'], queryFn: () => api<{ contacts: unknown[] }>('/connections') })
-  const trusted = network.data?.contacts.length ?? 0
 
   return (
     <Screen edges={['top']}>
@@ -93,7 +90,6 @@ export default function Settings() {
         <Card>
           <Row icon={<UserRound size={20} color={c.ink} />} label="Your account" onPress={() => router.push('/account')} />
           <Row icon={<ShieldCheck size={20} color={c.ink} />} label="Privacy" onPress={() => router.push('/privacy')} />
-          <Row icon={<Users size={20} color={c.ink} />} label="Trusted Network" value={trusted ? String(trusted) : undefined} onPress={() => router.push('/people')} />
           <Row icon={<Blocks size={20} color={c.ink} />} label="Connectors" value={connected ? String(connected) : undefined} onPress={() => router.push('/connectors')} />
           <Row icon={<KeyRound size={20} color={c.ink} />} label="Vault" onPress={() => router.push('/vault')} />
         </Card>
