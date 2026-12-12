@@ -352,3 +352,32 @@ test('the app puts a photo and a file up as raw bytes with its bearer token, and
   assert.equal(stranger.status, 401)
   assert.equal((await put(new Uint8Array(0), 'image/jpeg', 'empty.jpg')).status, 400)
 })
+
+// ---- Files Impulse made, opened inside the app ----------------------------------------------------------------
+
+test("a file on Impulse's own files address opens inside the app signed in, and no other address does", opts, async () => {
+  // In production a file's link is on its own address (files.impulse.you), not the app's. The app must know that
+  // address to hold the page in its own web view, and the server sends the web view there with its hour of sign-in,
+  // so a private file, which the files address hands back to the app's address, opens too.
+  const { token } = await person()
+  const file = 'https://files.example.test/ab12cd34-a-weekend-in-the-hills'
+  process.env.FILES_URL = 'https://files.example.test'
+  try {
+    assert.equal((await api('/api/config', { headers: APP })).data.filesUrl, 'https://files.example.test')
+    const r = await api(`/api/session/web?to=${encodeURIComponent(file)}`, { headers: bearer(token) })
+    assert.equal(r.status, 302)
+    assert.equal(r.headers.get('location'), file)
+    assert.ok(cookieOf(r.headers), 'with the hour of sign-in for the page')
+    // Only that address, exactly: not one that starts or ends like it, not it over plain http, not it as a user name.
+    for (const to of ['https://files.example.test.evil.example/x', 'https://evil.example/https://files.example.test/x', 'http://files.example.test/x', 'https://files.example.test@evil.example/x', 'https://files.example.test:8443/x']) {
+      assert.equal((await api(`/api/session/web?to=${encodeURIComponent(to)}`, { headers: bearer(token) })).status, 400, to)
+    }
+    // The link for the phone's own browser stays on this site.
+    assert.equal((await api('/api/session/link', { body: { to: file }, headers: bearer(token) })).status, 400)
+  } finally {
+    delete process.env.FILES_URL
+  }
+  // With no files address set up, files are on this site and nothing off it opens.
+  assert.equal((await api('/api/config', { headers: APP })).data.filesUrl, null)
+  assert.equal((await api(`/api/session/web?to=${encodeURIComponent(file)}`, { headers: bearer(token) })).status, 400)
+})

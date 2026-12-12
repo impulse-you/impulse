@@ -11,6 +11,8 @@ import { currentToken } from '@/lib/api'
 import { API } from '@/lib/config'
 import { Round, Screen, T } from '@/ui/kit'
 import { FRAMES, Web, type WebHandle } from '@/ui/Web'
+import { filePlace } from '@/lib/links'
+import { filesUrl } from '@/lib/places'
 import { F, useTheme } from '@/theme'
 
 export default function WebPage() {
@@ -48,6 +50,8 @@ export default function WebPage() {
             // one of those pages is the page's own business (an iPhone asks about each): it loads where it is.
             if (req.isTopFrame === false) return true
             if (req.url.startsWith(`${origin}/`) || req.url === origin || req.url.startsWith('about:')) return true
+            // A file Impulse made is on Impulse's files address, which is Impulse's own too.
+            if (filePlace(req.url, filesUrl())) return true
             void Linking.openURL(req.url).catch(() => undefined)
             return false
           }}

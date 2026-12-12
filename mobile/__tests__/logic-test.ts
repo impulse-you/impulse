@@ -541,3 +541,39 @@ describe('the human check on the sign-in screen', () => {
     expect(answerFor(false, 'stale')).toBe('')
   })
 })
+
+describe('a link to a file Impulse made', () => {
+  const { filePlace } = require('../src/lib/links') as typeof import('../src/lib/links')
+  const files = 'https://files.example.test'
+
+  test("on Impulse's files address it is Impulse's own, to open inside the app", () => {
+    expect(filePlace('https://files.example.test/ab12cd34-a-weekend-in-the-hills', files)).toBe('https://files.example.test/ab12cd34-a-weekend-in-the-hills')
+    expect(filePlace('https://files.example.test/ab12cd34?x=1', files)).toBe('https://files.example.test/ab12cd34?x=1')
+  })
+
+  test('any other address is not, however alike it looks', () => {
+    for (const url of ['https://files.example.test.evil.example/x', 'https://evil.example/files.example.test', 'http://files.example.test/x', 'https://files.example.test@evil.example/x', 'not a link']) expect(filePlace(url, files)).toBeUndefined()
+  })
+
+  test('with no files address known, nothing is taken for one', () => {
+    expect(filePlace('https://files.example.test/ab12cd34', undefined)).toBeUndefined()
+    expect(filePlace('https://files.example.test/ab12cd34', '')).toBeUndefined()
+  })
+})
+
+describe('the accounts that can be connected', () => {
+  const { ready, soonLabel } = require('@shared/connectors') as typeof import('@shared/connectors')
+
+  test('one that is set up, or already connected, is offered. The rest are coming soon', () => {
+    expect(ready({ connected: false, available: true })).toBe(true)
+    expect(ready({ connected: true, available: false })).toBe(true)
+    expect(ready({ connected: false, available: false })).toBe(false)
+    // An older server said nothing of it: nothing is offered that may not work.
+    expect(ready({ connected: false })).toBe(false)
+  })
+
+  test('one still being tried out says so', () => {
+    expect(soonLabel({ beta: false })).toBe('Coming soon')
+    expect(soonLabel({ beta: true })).toBe('Beta, coming soon')
+  })
+})

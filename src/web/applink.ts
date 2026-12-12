@@ -22,6 +22,7 @@ import { allow, ceilings, windows } from '../safety/limits.ts'
 import { users } from '../db/repo.ts'
 import { config } from '../config.ts'
 import { catalog } from '../connect/catalog.ts'
+import { filesBase } from './hosts.ts'
 
 /**
  * A path on this site to open signed in, or nothing. The app names the page it wants, so what it names is held to
@@ -111,9 +112,28 @@ route('GET', '/app/done', async (_req, res, ctx) => {
 // ---- A page opened from the app, signed in ------------------------------------------------------------------
 
 /** In the app's own web view: the bearer token on this first request is the proof, and the page gets its hour. */
+/**
+ * Where the app's own web view may be sent, signed in: a path on this site, or a page on Impulse's own files
+ * address, where the links to files Impulse made are (web/hosts.ts). That address is matched whole, as the server
+ * has it set, never by how an address begins or ends. It holds no sign-in of its own: a private file is handed back
+ * from there to this site, where the web view by then has its hour.
+ */
+function ownPlace(v: unknown): string | undefined {
+  const path = samePath(v)
+  if (path) return path
+  const files = filesBase()
+  if (!files || typeof v !== 'string' || v.length > 1024) return undefined
+  try {
+    const u = new URL(v)
+    return u.origin === new URL(files).origin && !u.username && !u.password ? u.origin + u.pathname + u.search : undefined
+  } catch {
+    return undefined
+  }
+}
+
 route('GET', '/api/session/web', async (req, res, ctx) => {
   const app = theApp(ctx)
-  const to = samePath(ctx.url.searchParams.get('to'))
+  const to = ownPlace(ctx.url.searchParams.get('to'))
   if (!to) throw new AuthError('Bad request.')
   await counted(app.userId)
   const token = await startPageSession(ctx.user!, app.session, signInFrom(req.headers, req.socket.remoteAddress))

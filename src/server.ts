@@ -22,7 +22,7 @@ import { identities, users, type User } from './db/repo.ts'
 import { AuthError, normalisePhone, saveProfile, sendCode, session, SESSION_TTL_S, signInFrom, signOut, verifyCode, verifyTurnstile } from './web/auth.ts'
 import { pages, reachOf, render, type PageRow } from './pages/pages.ts'
 import { DATA_PATH, enteredFor, openToAll } from './pages/store.ts'
-import { hostOf, inviteBase, pageIdsIn } from './web/hosts.ts'
+import { filesBase, hostOf, inviteBase, pageIdsIn } from './web/hosts.ts'
 import { appLink } from './agent/outbox.ts'
 import { headObject, openObject } from './storage/r2.ts'
 import { Readable } from 'node:stream'
@@ -240,7 +240,7 @@ route('GET', '/api/config', async (req, res) => {
   // A page keeps its device in a cookie no script can read. The app has no such place, so it is handed the value
   // and sends it back in a header.
   const app = fromApp(req)
-  json(res, 200, { turnstileSiteKey: config.turnstile.siteKey ?? null, numbers: n, country: String(req.headers['cf-ipcountry'] ?? '') || null, siteUrl: config.siteUrl, ...(app && fresh ? { device: fresh } : {}) }, fresh && !app ? { 'set-cookie': deviceCookie(fresh) } : {})
+  json(res, 200, { turnstileSiteKey: config.turnstile.siteKey ?? null, numbers: n, country: String(req.headers['cf-ipcountry'] ?? '') || null, siteUrl: config.siteUrl, filesUrl: filesBase() ?? null, ...(app && fresh ? { device: fresh } : {}) }, fresh && !app ? { 'set-cookie': deviceCookie(fresh) } : {})
 })
 
 route('POST', '/api/auth/code', async (req, res, ctx) => {

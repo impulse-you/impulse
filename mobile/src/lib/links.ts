@@ -12,6 +12,20 @@ export function ownPath(url: string): string | undefined {
   }
 }
 
+/**
+ * A link to a file Impulse made, when it is on Impulse's own files address (the server says which that is): the
+ * link itself, to open inside the app. That address is matched whole, never by how a link begins or ends.
+ */
+export function filePlace(url: string, files: string | undefined | null): string | undefined {
+  if (!files) return undefined
+  try {
+    const u = new URL(url)
+    return u.origin === new URL(files).origin && !u.username && !u.password ? url : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** Where one of Impulse's own paths opens inside the app: a screen of the app, or the signed-in web view. */
 /** The web's pages that have a screen of their own in the app, and that screen. */
 const SCREENS: Record<string, '/settings' | '/privacy' | '/export' | '/account' | '/people' | '/vault' | '/connectors'> = {
@@ -40,7 +54,7 @@ export function routeFor(path: string): Route {
   // phone's browser, through a link that works once (lib/connect.ts).
   if (p.startsWith('/api/connect/')) return { screen: 'connect', to: path }
   if (SCREENS[p]) return { screen: 'app', to: SCREENS[p] }
-  // Media is signed and needs no sign-in: the phone's own viewer or browser shows it best.
+  // Media is signed and needs no sign-in: a browser sheet over the app shows it (lib/open.ts).
   if (p.startsWith('/m/')) return { screen: 'browser' }
   return { screen: 'web', to: path }
 }
