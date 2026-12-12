@@ -3,6 +3,7 @@
 // public, and what its link's card shows. A page is edited in place: same
 // link, new version. The look is put on when the page is opened, so every
 // page, old or new, gets the current design.
+import { LIGHT, alpha } from '../../shared/tokens.ts'
 import { createHash, randomBytes } from 'node:crypto'
 import { and, desc, eq, lt, sql } from 'drizzle-orm'
 import jpeg from 'jpeg-js'
@@ -50,11 +51,11 @@ export function bodyOf(stored: string): { body: string; whole: boolean } {
 const CSS = (fonts: string) => `
 @font-face{font-family:Geist;src:url(${fonts}/geist.woff2) format("woff2");font-weight:100 900;font-display:swap}
 @font-face{font-family:Newsreader;src:url(${fonts}/newsreader.woff2) format("woff2");font-weight:200 800;font-display:swap}
-:root{--ink:#16171a;--soft:#55575d;--faint:#8b8d93;--paper:#fbfbfa;--mist:#f2f2f0;--line:#e6e6e4;--sans:Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;--serif:Newsreader,ui-serif,Georgia,serif}
+:root{--ink:${LIGHT.ink};--soft:${LIGHT.inkSoft};--faint:${LIGHT.inkFaint};--paper:${LIGHT.paper};--mist:${LIGHT.mist};--line:${LIGHT.line};--sans:Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;--serif:Newsreader,ui-serif,Georgia,serif}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 var(--sans);overflow-wrap:break-word}
 .top>div,main,body>footer{max-width:720px;margin:0 auto;padding-left:22px;padding-right:22px}
-.top{position:sticky;top:0;z-index:5;background:rgba(251,251,250,.9);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);color:var(--soft);font-size:13px}
+.top{position:sticky;top:0;z-index:5;background:${alpha(LIGHT.paper, 0.9)};-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);color:var(--soft);font-size:13px}
 .top>div{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:14px;padding-bottom:13px}
 .top img{height:20px;display:block;border-radius:0}
 .top span{display:flex;align-items:center;gap:12px}.top .share{color:var(--ink);font-weight:500;text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:5px 14px;background:#fff}
@@ -130,7 +131,7 @@ function firstWords(body: string): string {
 /** What a chat app reads to draw the link's card: title, one line, picture. */
 function cardTags(page: PageRow, body: string): string {
   const about = (page.summary ?? '').trim() || firstWords(body)
-  const picture = page.imageKey ? mediaUrl(page.imageKey) : appLink('/brand/page-card.png')
+  const picture = page.imageKey ? mediaUrl(page.imageKey) : appLink('/brand/page-card.png?v=2')
   const size = page.imageKey ? '' : '<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">'
   return `<meta property="og:type" content="article"><meta property="og:site_name" content="Impulse"><meta property="og:title" content="${esc(page.title)}">`
     + (about ? `<meta name="description" content="${esc(about)}"><meta property="og:description" content="${esc(about)}">` : '')
@@ -223,7 +224,7 @@ function shell(page: PageRow, body: string, about: string, o: RenderOptions, ext
   const changed = page.version > 1 && day(page.updatedAt, o.timeZone) !== made ? `, updated ${day(page.updatedAt, o.timeZone)}` : ''
   const who = [page.madeFor ? `Made for ${esc(page.madeFor)}` : '', day(page.createdAt, o.timeZone, false)].filter(Boolean).join(' · ')
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(page.title)}</title><meta name="robots" content="noindex"><link rel="icon" href="${appLink('/brand/impulse-icon-light.svg')}" type="image/svg+xml">${cardTags(page, about)}
+<title>${esc(page.title)}</title><meta name="robots" content="noindex"><link rel="icon" href="${appLink('/brand/impulse-tab.svg')}" type="image/svg+xml">${cardTags(page, about)}
 <style>${CSS(appLink('/fonts'))}${extra.css ?? ''}</style>${extra.head ?? ''}</head><body>
 <header class="top"><div><a href="${config.siteUrl}"><img src="${appLink('/brand/impulse-logotype-ink.svg')}" alt="Impulse"></a><span>${who}${o.owner ? `<a class="share" href="/p/${page.id}/share">Share</a>` : o.signIn ? `<a class="share" href="${esc(o.signIn)}">Sign in</a>` : ''}</span></div></header>
 <main>${body}</main>

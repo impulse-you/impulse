@@ -410,109 +410,8 @@ function LinkCard({ p, mine, bleed }: { p: NonNullable<ChatItem['preview']>; min
   )
 }
 
-/**
- * A message's tail, as WhatsApp draws it (the owner's screenshots, 2026-12-04), in the bubble's own colour on the
- * corner it squares off: on an iPhone at the foot of the last message of a run, elsewhere at the top of the first.
- */
-// An iPhone's tail, traced from the owner's screenshots of WhatsApp (2026-12-04), in points: u out past the bubble's side,
-// v up from its foot. The outer edge flares from the side 12.6 up to the tip 5.85 out; the underside curves from the
-// tip back up into the bubble's round corner, 7 in and 4 up, leaving WhatsApp's curl under it.
-// Fewer of the traced points than were measured, joined by one smooth curve (the measured ones carried a pixel's
-// jitter, and straight pieces between them showed as a wobble under the hairline, the owner, 2026-12-05).
-const HOOK_EDGE: Array<[number, number]> = [[0, 12.6], [0.3, 10.7], [1.04, 8], [2, 6], [3.05, 4], [4.49, 2], [5.4, 0.9], [5.85, 0.35], [5.75, 0.08], [5.3, 0], [4, 0.02], [2, 0.33], [0, 0.67], [-2, 1.31], [-4, 2], [-5.5, 2.95], [-7, 3.97]]
-/**
- * A smooth curve through points (Catmull-Rom, drawn as cubic Béziers), in an SVG's own units. `before` and `after` are
- * the points the ends lead from and to, so a curve can leave a straight side along it.
- */
-function smoothThrough(pts: Array<[number, number]>, before = pts[0]!, after = pts[pts.length - 1]!): string {
-  const at = (n: number) => (n < 0 ? before : n >= pts.length ? after : pts[n]!)
-  let d = ''
-  for (let n = 0; n < pts.length - 1; n++) {
-    const p0 = at(n - 1), p1 = at(n), p2 = at(n + 1), p3 = at(n + 2)
-    const f = (v: number) => v.toFixed(2)
-    d += `C${f(p1[0] + (p2[0] - p0[0]) / 6)} ${f(p1[1] + (p2[1] - p0[1]) / 6)} ${f(p2[0] - (p3[0] - p1[0]) / 6)} ${f(p2[1] - (p3[1] - p1[1]) / 6)} ${f(p2[0])} ${f(p2[1])}`
-  }
-  return d
-}
-// The hook in the SVG's units (x = 6 - u, y = top - v): down the side to 12.6 up, then the smooth curve round the tip
-// and back under to the corner. The curve leaves the side straight down.
-const hookPath = (top: number, start: Array<[number, number]>) => {
-  const xy = (p: [number, number]): [number, number] => [6 - p[0], top - p[1]]
-  const pts = HOOK_EDGE.map(xy)
-  return start.map(xy).map(([x, y], n) => `${n ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(2)}`).join('') + `L${pts[0]![0].toFixed(2)} ${pts[0]![1].toFixed(2)}` + smoothThrough(pts, xy([0, 14]))
-}
-
-export function Tail({ mine, foot, corner = 19 }: { mine: boolean; foot: boolean; corner?: number }) {
-  const clip = 'hook' + useId().replace(/[^a-zA-Z0-9]/g, '')
-  if (habits() === 'android') return <AndroidTail mine={mine} />
-  if (habits() === 'web') return <WebTail mine={mine} />
-  // On an iPhone, at the foot: a hook laid over the bubble's corner, which stays round. Its straight side starts where
-  // the bubble's own side is straight, `corner` up (19 on a message; 15.5 on the typing bubble, only 31 tall, whose
-  // side curves in above that, so a hook started at 19 stood out there in a step). It reaches 8 into the corner, under
-  // the time and ticks there (the bubble isolates).
-  if (foot) {
-    const top = Math.min(19, corner)
-    const edge = hookPath(top, [[0, top]])
-    const fill = hookPath(top, [[-8, top], [0, top]]) + `L${(6 + 8).toFixed(2)} ${(top - 5).toFixed(2)}Z`
-    // The hairline stops where the bubble's own (its 0.5 ring) takes over: nowhere inside the ring's outer edge round the
-    // corner, a circle of the corner's radius and a half. Drawn there as well, the two showed darker where they met on the
-    // side, and the line ran on into the bubble past the notch under the hook instead of ending in its point (the owner,
-    // 2026-12-05).
-    const r = corner + 0.5, cx = 6 + corner, cy = top - corner
-    const outside = `M-20 -20H${cx + 40}V${top + 20}H-20Z M${cx + r} ${cy}A${r} ${r} 0 1 0 ${cx - r} ${cy}A${r} ${r} 0 1 0 ${cx + r} ${cy}Z`
-    return (
-      <svg viewBox={`0 0 14 ${top}`} width="14" height={top} aria-hidden className={cn('absolute bottom-0 -z-[1] overflow-visible fill-current', mine ? '-right-[6px] -scale-x-100 text-[var(--chat-out)]' : '-left-[6px] text-[var(--chat-in)]')}>
-        <clipPath id={clip}>
-          <path d={outside} clipRule="evenodd" />
-        </clipPath>
-        {/* WhatsApp's hairline round the hook's outside, as round the bubble: drawn first, so the fill covers its inner half. */}
-        <path d={edge} fill="none" stroke="rgb(0 0 0 / 0.05)" strokeWidth="1" strokeLinejoin="round" clipPath={`url(#${clip})`} />
-        <path d={fill} />
-      </svg>
-    )
-  }
-  const d = 'M0 0H8V10C6.4 6.2 3.6 2.6 0 0Z'
-  const h = 13
-  return (
-    <svg viewBox={`0 0 8 ${h}`} width="8" height={h} aria-hidden className={cn('absolute fill-current', foot ? 'bottom-0' : 'top-0', mine ? '-right-[7px] -scale-x-100 text-[var(--chat-out)]' : '-left-[7px] text-[var(--chat-in)]')}>
-      <path d={d} />
-    </svg>
-  )
-}
-
-/**
- * Android's tail, traced from the owner's screenshot of WhatsApp (2026-12-04): flat along the bubble's top, a rounded
- * tip 6.85 out (an arc of 2.4), then an edge falling back into the bubble's side 11.4 down. A sharp wedge 6 out and 7
- * down before, which read as a different bubble. One unit is one pixel; the first unit overlaps the bubble.
- */
-// Android's in its SVG's units (x = 8 - out past the side, y = down from the top): flat along the top, round the tip
-// (an arc of 2.4 about 4.45 out), then the edge falling back into the side, through fewer of the traced points, smooth.
-const ANDROID_EDGE: Array<[number, number]> = [[3.55, 0], [2.35, 0.32], [1.47, 1.2], [1.15, 2.4], [1.47, 3.04], [2, 3.81], [2.81, 4.57], [3.42, 5.33], [4.02, 6.09], [4.64, 6.85], [5.21, 7.61], [5.89, 8.37], [6.66, 9.13], [7.25, 9.89], [7.71, 10.66], [8, 11.4]]
-const ANDROID_TAIL = `M9 0L3.55 0${smoothThrough(ANDROID_EDGE, [4.55, 0], [8.3, 12])}L9 11.4Z`
-// Its shadow: the same shape stopping at the bubble's side, drawn 1 lower. Drawn as a shape, not a blurred filter,
-// whose blur showed as a faint seam where the tail meets the bubble.
-const ANDROID_TAIL_SHADOW = `M8 0L3.55 0${smoothThrough(ANDROID_EDGE, [4.55, 0], [8.3, 12])}Z`
-function AndroidTail({ mine }: { mine: boolean }) {
-  return (
-    <svg viewBox="0 0 9 11.4" width="9" height="11.4" aria-hidden className={cn('absolute top-0 overflow-visible fill-current', mine ? '-right-[8px] -scale-x-100 text-[var(--chat-out)]' : '-left-[8px] text-[var(--chat-in)]')}>
-      <path d={ANDROID_TAIL_SHADOW} transform="translate(0 1)" fill="#000" opacity=".05" />
-      <path d={ANDROID_TAIL} />
-    </svg>
-  )
-}
-
-/**
- * WhatsApp Web's tail, read from its page (2026-12-04): 8 by 13 beside the bubble's squared corner, its outer end
- * rounded, with a copy 1 lower in black at 13% as its shadow, matching the bubble's own.
- */
-function WebTail({ mine }: { mine: boolean }) {
-  return (
-    <svg viewBox="0 0 8 13" width="8" height="13" aria-hidden className={cn('absolute top-0', mine ? '-right-[8px] -scale-x-100 text-[var(--chat-out)]' : '-left-[8px] text-[var(--chat-in)]')}>
-      <path d="M1.533 3.568L8 12.193V1H2.812C1.042 1 .474 2.156 1.533 3.568z" fill="#000" opacity=".13" />
-      <path d="M1.533 2.568L8 11.193V0H2.812C1.042 0 .474 1.156 1.533 2.568z" fill="currentColor" />
-    </svg>
-  )
-}
+// A bubble has no tail (issue #363): it is a rounded shape on the paper, as in the Android app. WhatsApp's tails,
+// traced here from the owner's screenshots, went with WhatsApp's colours.
 
 /** The share shortcut's arrow on an iPhone: a filled arrow turning up and to the right, as WhatsApp's. */
 function ShareArrow() {
@@ -644,7 +543,7 @@ function CallRow({ item, onOpen, first, group }: { item: ChatItem; onOpen?: (i: 
       {mine || !group ? null : <span className="w-[28px] shrink-0" aria-hidden />}
       {/* A bubble with a panel a shade darker inside it, 4px in: a light circle with the call's arrow, the kind of
           call in bold, how it went, and the time at the bottom right. */}
-      <button type="button" onClick={() => onOpen?.(item)} className={cn('chat-hover-ring min-w-[15rem] rounded-[var(--br)] p-1 text-left shadow-[var(--chat-bshadow)]', mine ? 'bg-[var(--chat-out)] text-[var(--chat-out-ink)] [--chat-link:var(--chat-link-out)]' : 'bg-[var(--chat-in)] text-[var(--chat-in-ink)]')}>
+      <button type="button" onClick={() => onOpen?.(item)} className={cn('chat-hover-ring min-w-[15rem] rounded-[var(--br)] p-1 text-left shadow-[var(--chat-bshadow)]', mine ? 'chat-mine bg-[var(--chat-out)] text-[var(--chat-out-ink)] [--chat-link:var(--chat-link-out)]' : 'bg-[var(--chat-in)] text-[var(--chat-in-ink)]')}>
         <span className={cn('flex items-center gap-3 py-2.5 pl-2.5 pr-3', habits() === 'ios' ? 'rounded-[calc(var(--br)_-_4px)]' : 'rounded-[7px]', mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-black/[0.05] dark:bg-white/[0.06]')}>
           <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-full', missed ? 'bg-[color-mix(in_srgb,var(--color-danger)_14%,transparent)] text-bad' : mine ? 'bg-white/15' : 'bg-[var(--chat-surface)] text-[var(--chat-ink)]')}>
             <Icon className="size-[18px]" strokeWidth={2.2} aria-hidden />
@@ -844,8 +743,6 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   ) : null
   // Theirs get a picture beside their run, on the side each platform puts it: at its foot on an iPhone, at its top
   // elsewhere. Mine have none.
-  // The tail: on an iPhone at the foot of a run's last message, elsewhere at the top of its first.
-  const tail = ios ? !!p.last : first
   // Only in a group, as WhatsApp: in a chat with one other, theirs start at the edge as mine do (the owner, 2026-12-04).
   const picture = !mine && p.group ? (
     // WhatsApp's on an iPhone (the owner's group screenshots, 2026-12-04): 28 across, 8 from the screen's edge, the
@@ -890,13 +787,11 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
               'relative isolate px-[var(--bx)] pt-[var(--by)] pb-[var(--bb)] shadow-[var(--chat-bshadow)]',
               // On a computer WhatsApp Web's: corners of 7.5, the words 9 in and 6 down, a one-line message 34 tall.
               ios ? 'rounded-[var(--br)] [--bx:13px] [--by:6.5px] [--bb:10px]' : web ? 'rounded-[var(--br)] [--bx:9px] [--by:6px] [--bb:8px]' : 'rounded-[var(--br)] [--bx:10.5px] [--mx:10.2px] [--mb:5.2px] [--by:6.6px] [--bb:7.5px]',
-              tail && !ios ? (mine ? 'rounded-tr-none' : 'rounded-tl-none') : '',
-              mine ? 'bg-[var(--chat-out)] text-[var(--chat-out-ink)] [--chat-link:var(--chat-link-out)]' : 'bg-[var(--chat-in)] text-[var(--chat-in-ink)]',
+              mine ? 'chat-mine bg-[var(--chat-out)] text-[var(--chat-out-ink)] [--chat-link:var(--chat-link-out)]' : 'bg-[var(--chat-in)] text-[var(--chat-in-ink)]',
               status === 'failed' ? 'chat-wiggle opacity-60 outline-dashed outline-1 outline-offset-2 outline-[var(--color-danger)]' : '',
               p.highlighted ? 'chat-found' : '',
             )}
           >
-            {tail ? <Tail mine={mine} foot={ios} /> : null}
             {arrow}
             {body}
             {pills}

@@ -9,7 +9,7 @@ import * as SplashScreen from 'expo-splash-screen'
 import { useFonts } from 'expo-font'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { Geist_400Regular } from '@expo-google-fonts/geist/400Regular'
 import { Geist_500Medium } from '@expo-google-fonts/geist/500Medium'
 import { Geist_600SemiBold } from '@expo-google-fonts/geist/600SemiBold'
@@ -17,6 +17,7 @@ import { Newsreader_400Regular } from '@expo-google-fonts/newsreader/400Regular'
 import { Newsreader_500Medium } from '@expo-google-fonts/newsreader/500Medium'
 import { ApiError } from '@/lib/api'
 import { SessionProvider, standing, useSession } from '@/lib/session'
+import { loadConfig } from '@/lib/device'
 import { ThemeProvider, useTheme } from '@/theme'
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined)
@@ -24,6 +25,9 @@ void SplashScreen.preventAutoHideAsync().catch(() => undefined)
 function Screens({ fonts }: { fonts: boolean }) {
   const { c, dark } = useTheme()
   const { status, me } = useSession()
+  // What the server says of itself is asked for as the app opens: the sign-in screen's human check is then ready
+  // sooner, and a signed-in person's links to Impulse's files are known for what they are.
+  useQuery({ queryKey: ['config'], queryFn: loadConfig, staleTime: Infinity })
   const ready = fonts && status !== 'loading'
   useEffect(() => {
     if (ready) void SplashScreen.hideAsync().catch(() => undefined)
@@ -44,6 +48,7 @@ function Screens({ fonts }: { fonts: boolean }) {
           <Stack.Screen name="search" options={{ animation: 'slide_from_left' }} />
           <Stack.Screen name="settings" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="people" options={{ animation: 'slide_from_bottom' }} />
+          <Stack.Screen name="call" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="web" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="join/[code]" options={{ animation: 'fade' }} />
           <Stack.Screen name="contacts" />

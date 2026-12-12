@@ -4,6 +4,7 @@
 // pops the entry, and the thing closes.
 //
 // Also here: which way the screen should move between the chat list and a chat, for the slide between them.
+import { PHONE } from '@/lib/width'
 import { useEffect, useRef } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { REOPEN_KEY } from '@/lib/keys'
@@ -171,6 +172,44 @@ export function keepSwipePictures(router: { history: { push: (path: string, stat
   restoring(!framed(h.location.pathname))
 }
 
+/**
+ * Who made the last step in the history: the page (a row tapped, its own Back arrow), or not the page. On an
+ * iPhone a step the page did not ask for can only be the phone's swipe from an edge, which moves the screen itself.
+ *
+ * Watching for a finger at the edge (below) is not enough to know a swipe. The finger that stops a list still
+ * moving from a flick is never shown to the page, so a swipe back made while the chat was scrolling was not seen,
+ * and the chat slid out a second time over the list the phone had just shown (the owner's recording, 2026-12-12).
+ * What the page always knows is what it asked for itself, so that is the rule, and the edge watch is kept only for
+ * the moments it does see.
+ */
+let lastStep: 'page' | 'other' = 'page'
+let asked = false
+let iphone = false
+let stepsWatched = false
+/** The page's own step back, from its Back arrow. Nothing has moved the screen for it, so the slide plays. */
+export function backByArrow(history: { back(): void }): void {
+  asked = true
+  history.back()
+}
+/**
+ * Notes each step through the history as the page's or not. `onIphone` says whether the phone moves the screen for
+ * its own. Call it as the router is made, before the page is drawn: the router itself starts listening to its
+ * history only once it is on screen, and listeners are told in the order they came, so this one is told first and
+ * the router then works out how the screen should move from what is noted here. (A listener for the browser's own
+ * popstate event comes too late: the router has decided by then.)
+ */
+export function watchSteps(router: { history: { subscribe(f: (e: { action: { type: string } }) => void): unknown } }, onIphone: boolean): void {
+  iphone = onIphone
+  if (stepsWatched) return
+  stepsWatched = true
+  router.history.subscribe(({ action }) => {
+    // A new step, or the page replaced: only the page does those.
+    if (action.type === 'PUSH' || action.type === 'REPLACE') return void (lastStep = 'page')
+    lastStep = asked ? 'page' : 'other'
+    asked = false
+  })
+}
+
 let edgeTouchAt = 0
 let edgeTouching = false
 /**
@@ -209,13 +248,14 @@ export function watchEdgeSwipes(): void {
 /**
  * How the screen should move for a change of page: a chat slides in over the list and back out. Anything else
  * changes at once. When iOS has just moved the screen itself for an edge swipe, ours is skipped: it would
- * play a second time.
+ * play a second time. On an iPhone that is every step the page did not ask for (watchSteps).
  */
 export function navTypes(i: { fromLocation?: { pathname: string }; toLocation: { pathname: string }; pathChanged: boolean }): string[] | false {
   const from = i.fromLocation?.pathname
   const to = i.toLocation.pathname
-  if (!i.pathChanged || !from || typeof matchMedia === 'undefined' || !matchMedia('(max-width: 639px)').matches) return false
+  if (!i.pathChanged || !from || typeof matchMedia === 'undefined' || !matchMedia(PHONE).matches) return false
   if (edgeTouching || Date.now() - edgeTouchAt < 900) return false
+  if (iphone && lastStep === 'other') return false
   if (from === '/chats' && chatPath(to)) return ['chat-in']
   if (chatPath(from) && to === '/chats') return ['chat-out']
   return false
@@ -270,7 +310,7 @@ export function watchAndroidBack(router: { history: { location: { pathname: stri
   // A chat on a phone, at the first step of the app's history: nothing beneath it to go back to.
   const alone = () => {
     const at = router.history.location
-    return /^\/chat(\/(?!join\/)|$)/.test(at.pathname) && matchMedia('(max-width: 639px)').matches && !((at.state as { __TSR_index?: number } | null)?.__TSR_index ?? 0)
+    return /^\/chat(\/(?!join\/)|$)/.test(at.pathname) && matchMedia(PHONE).matches && !((at.state as { __TSR_index?: number } | null)?.__TSR_index ?? 0)
   }
   const arm = () => {
     if (w) return

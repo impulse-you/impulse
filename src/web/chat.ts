@@ -1,8 +1,10 @@
 // Chat in the Impulse app (issue #172): the whole conversation with Impulse, from every app, and a way to
 // write into it. The screen asks for news every few seconds while it is on screen (a poll needs no signal
 // between the server's copies, and corrects itself); an answer that has not changed costs a 304.
+import { namedTranscript } from '../voice/contact.ts'
+import { theirImpulse } from '../../shared/trusted.ts'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { and, asc, desc, eq, gte, inArray, isNull, lt, notInArray, sql, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, isNull, lt, notInArray, or, sql, type SQL } from 'drizzle-orm'
 import { route, json, body, RAW_BODY, type Ctx } from '../server.ts'
 import { Readable } from 'node:stream'
 import { AuthError } from './auth.ts'
@@ -65,7 +67,7 @@ export const channelLabel = (channel: string) => (channel === 'imessage' || chan
 export type { ChatFile, ChatItem, Preview }
 
 type Row = typeof t.messages.$inferSelect
-type CallRow = Pick<typeof t.calls.$inferSelect, 'id' | 'medium' | 'direction' | 'status' | 'summary' | 'startedAt' | 'endedAt' | 'purpose'>
+type CallRow = Pick<typeof t.calls.$inferSelect, 'id' | 'medium' | 'direction' | 'status' | 'summary' | 'startedAt' | 'endedAt' | 'purpose'> & { userId?: string | null; calleeId?: string | null; otherName?: string | null }
 
 /** A tiny blurred preview kept with a picture: a JPEG of about a kilobyte, as a data address. */
 const THUMB = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]{20,2800}$/
@@ -145,22 +147,32 @@ function previewOf(p: Record<string, unknown>): ChatItem['preview'] {
 }
 
 /** A call with Impulse as a row in the conversation. Calls Impulse made to a business are not here: it reports those in a message. */
-export function callItem(c: CallRow, now = new Date()): ChatItem {
+export function callItem(c: CallRow, now = new Date(), viewer?: string): ChatItem {
   // A call still going runs to now: while it is live its ended_at is only its last heartbeat (voice/calls.ts).
   const end = c.status === 'connected' ? now : (c.endedAt ?? c.startedAt)
   const answered = ['connected', 'ended', 'done'].includes(c.status)
+  // A call to someone else's Impulse: who the other person is, and whether this person made it or their Impulse took it.
+  const other = c.calleeId ? { name: c.otherName?.split(' ')[0] || 'Someone you trust', theirs: c.calleeId !== viewer } : undefined
   return {
     id: `call:${c.id}`,
     at: c.startedAt.toISOString(),
-    from: c.direction === 'in' ? 'me' : 'impulse',
+    // A call someone else made to this person's Impulse sits on Impulse's side: the person was not on it.
+    from: c.calleeId && c.calleeId === viewer ? 'impulse' : c.direction === 'in' ? 'me' : 'impulse',
     channel: 'call',
     kind: 'call',
     text: '',
-    call: { medium: c.medium === 'whatsapp' ? 'whatsapp' : c.medium === 'app' ? 'app' : 'phone', theyCalled: c.direction === 'in', seconds: answered ? Math.max(0, Math.round((end.getTime() - c.startedAt.getTime()) / 1000)) : 0, answered, transcript: (c.summary ?? '').trim() },
+    call: { medium: c.medium === 'whatsapp' ? 'whatsapp' : c.medium === 'app' ? 'app' : 'phone', theyCalled: c.direction === 'in', seconds: answered ? Math.max(0, Math.round((end.getTime() - c.startedAt.getTime()) / 1000)) : 0, answered, transcript: other ? namedTranscript((c.summary ?? '').trim(), other.theirs ? 'You' : other.name, other.theirs ? theirImpulse(other.name) : 'Your Impulse') : (c.summary ?? '').trim(), ...(other ? { other } : {}) },
   }
 }
 
 /** Calls with the person themself: the ones they rang, and the ones Impulse rang them about something urgent. */
+/**
+ * The calls in a person's conversation: the ones they made or took (calls_user_id_started_at), and the ones other
+ * people made to their Impulse that connected (calls_callee_id_started_at). One that only rang is the caller's alone.
+ */
+const mineOrToMine = (userId: string) => or(eq(t.calls.userId, userId), and(eq(t.calls.calleeId, userId), inArray(t.calls.status, ['connected', 'ended', 'done'])))
+/** The other person on a call to someone's Impulse: its owner for the caller, the caller for its owner. */
+const otherName = (userId: string) => sql<string | null>`(select w.name from users w where w.id = case when ${t.calls.userId} = ${userId} then ${t.calls.calleeId} else ${t.calls.userId} end and ${t.calls.calleeId} is not null)`
 const personCall = sql`(${t.calls.direction} = 'in' or ${t.calls.purpose} like '{"person":true%')`
 
 /**
@@ -187,8 +199,8 @@ export async function history(userId: string, o: { before?: Date; now?: Date; gr
     // Reactions on these messages, and reactions stored without their target (put on the message they answered).
     orm().select().from(t.messages).where(and(scope, eq(t.messages.kind, 'reaction'),
       sql`(${t.messages.meta}->>'target' in (${ids.length ? sql.join(ids.map((i) => sql`${i}`), sql`, `) : sql`NULL`}) or (${t.messages.meta}->>'target' is null and ${inSpan(t.messages.createdAt) ?? sql`true`}))`)).orderBy(asc(t.messages.createdAt)) as Promise<Row[]>,
-    o.group ? Promise.resolve([] as CallRow[]) : orm().select({ id: t.calls.id, medium: t.calls.medium, direction: t.calls.direction, status: t.calls.status, summary: t.calls.summary, startedAt: t.calls.startedAt, endedAt: t.calls.endedAt, purpose: t.calls.purpose }).from(t.calls)
-      .where(and(eq(t.calls.userId, userId), inArray(t.calls.medium, ['pstn', 'whatsapp', 'app']), personCall, inSpan(t.calls.startedAt))).orderBy(asc(t.calls.startedAt)),
+    o.group ? Promise.resolve([] as CallRow[]) : orm().select({ id: t.calls.id, medium: t.calls.medium, direction: t.calls.direction, status: t.calls.status, summary: t.calls.summary, startedAt: t.calls.startedAt, endedAt: t.calls.endedAt, purpose: t.calls.purpose, userId: t.calls.userId, calleeId: t.calls.calleeId, otherName: otherName(userId) }).from(t.calls)
+      .where(and(mineOrToMine(userId), inArray(t.calls.medium, ['pstn', 'whatsapp', 'app']), personCall, inSpan(t.calls.startedAt))).orderBy(asc(t.calls.startedAt)),
   ])
   // The messages these answer, for the quoted line (looked up within this conversation only).
   const replyIds = [...new Set(rows.map((r) => r.replyTo).filter((r): r is string => !!r))]
@@ -235,7 +247,7 @@ export async function history(userId: string, o: { before?: Date; now?: Date; gr
   const mine = await messageStates(userId, items.map((i) => i.id))
   const kept = items.filter((i) => !mine.get(i.id)?.hidden)
   for (const i of kept) if (mine.get(i.id)?.starred) i.starred = true
-  for (const c of calls) kept.push(callItem(c, now))
+  for (const c of calls) kept.push(callItem(c, now, userId))
   kept.sort((a, b) => a.at.localeCompare(b.at))
   return { items: kept, more }
 }

@@ -10,6 +10,7 @@ import { stateOf } from '@/lib/notify-state'
 import { batches, dueForSync, initials, prepare } from '@/lib/phonebook-rules'
 import { readEvents } from '@/lib/sse'
 import { tooOld } from '@/lib/version'
+import { NO_MICROPHONE, callLine, callStep, onCall, type CallAt, type CallEvent } from '@/call/steps'
 import { bars } from '@/chat/bars'
 import { faceOf } from '@/chat/card-rules'
 import { actionsFor, QUICK } from '@/chat/menu-rules'
@@ -520,5 +521,167 @@ describe('what may be attached to one message', () => {
     expect(sentAsIs('image/svg+xml')).toBe(true)
     expect(sentAsIs('image/jpeg')).toBe(false)
     expect(sentAsIs('image/heic')).toBe(false)
+  })
+})
+
+describe('the human check on the sign-in screen', () => {
+  const { answerFor } = require('../src/lib/check-rules') as typeof import('../src/lib/check-rules')
+
+  test('until the server has said whether a check is set up, there is no answer to send, so Send code waits', () => {
+    expect(answerFor(undefined, undefined)).toBeUndefined()
+    expect(answerFor(undefined, 'tok')).toBeUndefined()
+  })
+
+  test('where a check is set up, the answer is the one it gave, and there is none until it has', () => {
+    expect(answerFor(true, undefined)).toBeUndefined()
+    expect(answerFor(true, 'tok-123')).toBe('tok-123')
+  })
+
+  test("where none is set up (a developer's machine) the empty answer goes at once", () => {
+    expect(answerFor(false, undefined)).toBe('')
+    expect(answerFor(false, 'stale')).toBe('')
+  })
+})
+
+describe('a link to a file Impulse made', () => {
+  const { filePlace } = require('../src/lib/links') as typeof import('../src/lib/links')
+  const files = 'https://files.example.test'
+
+  test("on Impulse's files address it is Impulse's own, to open inside the app", () => {
+    expect(filePlace('https://files.example.test/ab12cd34-a-weekend-in-the-hills', files)).toBe('https://files.example.test/ab12cd34-a-weekend-in-the-hills')
+    expect(filePlace('https://files.example.test/ab12cd34?x=1', files)).toBe('https://files.example.test/ab12cd34?x=1')
+  })
+
+  test('any other address is not, however alike it looks', () => {
+    for (const url of ['https://files.example.test.evil.example/x', 'https://evil.example/files.example.test', 'http://files.example.test/x', 'https://files.example.test@evil.example/x', 'not a link']) expect(filePlace(url, files)).toBeUndefined()
+  })
+
+  test('with no files address known, nothing is taken for one', () => {
+    expect(filePlace('https://files.example.test/ab12cd34', undefined)).toBeUndefined()
+    expect(filePlace('https://files.example.test/ab12cd34', '')).toBeUndefined()
+  })
+})
+
+describe('the accounts that can be connected', () => {
+  const { ready, soonLabel } = require('@shared/connectors') as typeof import('@shared/connectors')
+
+  test('one that is set up, or already connected, is offered. The rest are coming soon', () => {
+    expect(ready({ connected: false, available: true })).toBe(true)
+    expect(ready({ connected: true, available: false })).toBe(true)
+    expect(ready({ connected: false, available: false })).toBe(false)
+    // An older server said nothing of it: nothing is offered that may not work.
+    expect(ready({ connected: false })).toBe(false)
+  })
+
+  test('one still being tried out says so', () => {
+    expect(soonLabel({ beta: false })).toBe('Coming soon')
+    expect(soonLabel({ beta: true })).toBe('Beta, coming soon')
+  })
+})
+
+describe('a group chat', () => {
+  const { exitWords, groupName, GROUP_NAME_MAX } = require('@shared/groups') as typeof import('@shared/groups')
+
+  test('its name is kept tidy, and a name of spaces is no name', () => {
+    expect(groupName('  Weekend   trip ')).toBe('Weekend trip')
+    expect(groupName('   ')).toBe('')
+    expect(groupName('x'.repeat(GROUP_NAME_MAX + 9))).toHaveLength(GROUP_NAME_MAX)
+  })
+
+  test('exiting one with others in it is an exit, and they are told they can come back', () => {
+    const w = exitWords('Weekend trip', false)
+    expect(w.title).toBe('Exit "Weekend trip"?')
+    expect(w.button).toBe('Exit group')
+    expect(w.text).toMatch(/come back with its invite link/)
+  })
+
+  test('exiting one alone deletes it, and the person is told so before', () => {
+    const w = exitWords('Weekend trip', true)
+    expect(w.title).toBe('Delete "Weekend trip"?')
+    expect(w.button).toBe('Delete group')
+    expect(w.text).toMatch(/deletes the group and everything said in it/)
+  })
+})
+
+describe('a human check that fails or stays silent', () => {
+  const { retryAfter, CHECK_SILENCE_MS } = require('../src/lib/check-rules') as typeof import('../src/lib/check-rules')
+
+  test('is asked again by itself a few times, each wait longer than the last', () => {
+    expect(retryAfter(0)).toBe(2000)
+    expect(retryAfter(1)).toBe(4000)
+    expect(retryAfter(2)).toBe(8000)
+  })
+
+  test('and then the app stops and says so, for the person to try again', () => {
+    expect(retryAfter(3)).toBeUndefined()
+    expect(retryAfter(9)).toBeUndefined()
+  })
+
+  test('silence is given time before it counts as a failure', () => {
+    expect(CHECK_SILENCE_MS).toBeGreaterThanOrEqual(15000)
+  })
+})
+
+describe('a call inside the app', () => {
+  const walk = (events: CallEvent[], from: CallAt = 'idle') => events.reduce<{ at: CallAt; did: string[] }>((s, e) => {
+    const next = callStep(s.at, e)
+    return { at: next.at, did: next.do ? [...s.did, next.do] : s.did }
+  }, { at: from, did: [] })
+
+  it('asks for the microphone, rings, is live from the first sound, and ends', () => {
+    expect(walk(['start'])).toEqual({ at: 'asking', did: ['ask'] })
+    expect(walk(['start', 'allowed'])).toEqual({ at: 'ringing', did: ['ask', 'ring'] })
+    expect(walk(['start', 'allowed', 'answered'])).toEqual({ at: 'live', did: ['ask', 'ring'] })
+    expect(walk(['start', 'allowed', 'answered', 'hangup'])).toEqual({ at: 'ended', did: ['ask', 'ring', 'stop'] })
+    // Impulse saying goodbye closes the socket: that is the call ending, not a failure.
+    expect(walk(['start', 'allowed', 'answered', 'dropped'])).toEqual({ at: 'ended', did: ['ask', 'ring', 'stop'] })
+    expect(walk(['start', 'allowed', 'answered', 'error']).at).toBe('ended')
+  })
+
+  it('fails without the microphone, and when it never gets through', () => {
+    expect(walk(['start', 'refused'])).toEqual({ at: 'failed', did: ['ask'] })
+    expect(walk(['start', 'error']).at).toBe('failed')
+    expect(walk(['start', 'allowed', 'dropped'])).toEqual({ at: 'failed', did: ['ask', 'ring', 'stop'] })
+    expect(walk(['start', 'allowed', 'error'])).toEqual({ at: 'failed', did: ['ask', 'ring', 'stop'] })
+  })
+
+  it('can be ended while it is still asking or ringing', () => {
+    expect(walk(['start', 'hangup'])).toEqual({ at: 'ended', did: ['ask'] })
+    expect(walk(['start', 'allowed', 'hangup'])).toEqual({ at: 'ended', did: ['ask', 'ring', 'stop'] })
+  })
+
+  it('never starts a second call over one that is going on, and stops only once', () => {
+    for (const at of ['asking', 'ringing', 'live'] as const) expect(callStep(at, 'start')).toEqual({ at })
+    for (const at of ['ended', 'failed', 'idle'] as const) {
+      expect(callStep(at, 'hangup')).toEqual({ at })
+      expect(callStep(at, 'dropped')).toEqual({ at })
+      expect(callStep(at, 'answered')).toEqual({ at })
+    }
+    // Sound that arrives late, after the answer, changes nothing.
+    expect(callStep('live', 'answered')).toEqual({ at: 'live' })
+    expect(callStep('asking', 'answered')).toEqual({ at: 'asking' })
+    expect(callStep('ringing', 'allowed')).toEqual({ at: 'ringing' })
+  })
+
+  it('is forgotten when its screen is left, and can be made again', () => {
+    expect(callStep('ended', 'done')).toEqual({ at: 'idle' })
+    expect(callStep('failed', 'done')).toEqual({ at: 'idle' })
+    expect(callStep('live', 'done')).toEqual({ at: 'live' })
+    expect(callStep('ended', 'start')).toEqual({ at: 'asking', do: 'ask' })
+    expect(callStep('failed', 'start')).toEqual({ at: 'asking', do: 'ask' })
+  })
+
+  it('says where the call is, in whole sentences with no colon but the clock', () => {
+    expect(onCall('asking') && onCall('ringing') && onCall('live')).toBe(true)
+    expect(onCall('idle') || onCall('ended') || onCall('failed')).toBe(false)
+    expect(callLine('asking', 0)).toBe('Asking for the microphone')
+    expect(callLine('ringing', 0)).toBe('Calling')
+    expect(callLine('live', 0)).toBe('0:00')
+    expect(callLine('live', 605)).toBe('10:05')
+    expect(callLine('ended', 30)).toBe('Call ended')
+    expect(callLine('failed', 0)).toBe('The call did not connect. Please try again.')
+    expect(callLine('failed', 0, NO_MICROPHONE)).toBe(NO_MICROPHONE)
+    expect(callLine('idle', 0)).toBe('')
+    expect(NO_MICROPHONE).not.toMatch(/[:;\u2014]/)
   })
 })

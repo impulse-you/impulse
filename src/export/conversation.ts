@@ -8,6 +8,7 @@
 // last message on each channel) and lists the files to add, which build.ts adds newest first under the size cap.
 // A file's line in the conversation is written once it is known whether the file went in: until then it is a
 // placeholder holding a NUL character, which Postgres never stores in text, so no message can forge one.
+import { namedTranscript } from '../voice/contact.ts'
 import { createHash } from 'node:crypto'
 import { and, asc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
@@ -208,7 +209,24 @@ export class Conversation {
     return lines.join('\n')
   }
 
+  /** A call between this person and someone else's Impulse, either way. The other person's first name is looked up once. */
+  private others = new Map<string, string>()
+  private contactCall(k: typeof t.calls.$inferSelect): string {
+    const theirs = k.userId === this.u.id
+    const name = inline(this.others.get((theirs ? k.calleeId : k.userId) ?? '') ?? 'someone you trust')
+    const mins = k.endedAt ? Math.max(0, Math.round((k.endedAt.getTime() - k.startedAt.getTime()) / 60_000)) : undefined
+    const length = mins !== undefined ? `, for ${mins} ${mins === 1 ? 'minute' : 'minutes'}` : ''
+    const line = theirs
+      ? (['failed', 'ringing'].includes(k.status) ? `You tried to call ${name}'s Impulse, and the call did not connect.` : `You called ${name}'s Impulse${length}.`)
+      : `${name[0]!.toUpperCase()}${name.slice(1)} called your Impulse${length}. You were not on the call.`
+    const lines = ['---', `**${this.c.stamp(k.startedAt)}** · **${theirs ? 'You' : 'Impulse'}** · ${CHANNEL_WORDS.voice}`, '', `*${line}*`]
+    if (k.summary) lines.push('', `> Transcript · ${inline(hideBankCodes(namedTranscript(k.summary, theirs ? 'You' : name, theirs ? `${name}'s Impulse` : 'Your Impulse')))}`)
+    lines.push('')
+    return lines.join('\n')
+  }
+
   private call(k: typeof t.calls.$inferSelect): string {
+    if (k.calleeId) return this.contactCall(k)
     const p = (() => {
       try {
         return JSON.parse(k.purpose ?? '{}') as { purpose?: string; person?: boolean; reason?: string }
@@ -237,8 +255,14 @@ export class Conversation {
   async history(beat: () => Promise<void>): Promise<string> {
     const u = this.u
     const out: string[] = ['# Your conversation with Impulse', '', '## Direct conversation', '']
-    const calls = await orm().select().from(t.calls).where(eq(t.calls.userId, u.id)).orderBy(asc(t.calls.startedAt))
+    // Their own calls, and the calls other people made to their Impulse that connected: what was said on those is
+    // about them, so it is theirs to have as well.
+    const calls = await orm().select().from(t.calls).where(or(eq(t.calls.userId, u.id), and(eq(t.calls.calleeId, u.id), inArray(t.calls.status, ['connected', 'ended', 'done'])))).orderBy(asc(t.calls.startedAt))
+    const otherIds = [...new Set(calls.filter((k) => k.calleeId).map((k) => (k.userId === u.id ? k.calleeId! : k.userId!)).filter(Boolean))]
+    if (otherIds.length) for (const w of await orm().select({ id: t.users.id, name: t.users.name }).from(t.users).where(inArray(t.users.id, otherIds))) if (w.name) this.others.set(w.id, w.name.split(' ')[0]!)
     for (const k of calls) {
+      // A call someone else made to their Impulse took none of their own time, and is not one of their calls.
+      if (k.calleeId === u.id) continue
       const month = this.c.month(k.startedAt)
       tally(this.monthly, month, 'calls', this.c.ymd(k.startedAt))
       // Time on calls counts the calls that connected: one that never did took no one's time.

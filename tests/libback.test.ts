@@ -5,6 +5,7 @@
 // asks for happens only when the test delivers its popstate, as a browser delivers it later. So "one step at a
 // time" is something the page has to do, not something the stand-in does for it. back.ts listens on the first
 // window and router it meets, so the whole file shares one of each.
+import { PHONE } from '../web/src/lib/width.ts'
 import { after, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { clock, finger, media, noStorage, put, settle, storage, touch, win, lib } from './helpers/browser.ts'
@@ -42,7 +43,7 @@ const w = win({
     forward: () => void log.push('window forward'),
   },
 })
-const screen: Record<string, boolean> = { '(max-width: 639px)': true }
+const screen: Record<string, boolean> = { [PHONE]: true }
 let frames: Array<() => void> = []
 after(put({ window: w, matchMedia: media(screen), requestAnimationFrame: (f: () => void) => frames.push(f) }))
 beforeEach(() => {
@@ -50,7 +51,7 @@ beforeEach(() => {
   entries = [page('/chat')]
   at = 0
   frames = []
-  screen['(max-width: 639px)'] = true
+  screen[PHONE] = true
 })
 
 /** The history moving one entry, as the browser reports it: TanStack's listener first, then popstate. */
@@ -327,9 +328,9 @@ test('the slide between the list and a chat: only on a phone, and never over an 
   assert.equal(nav('/chat/a', '/chat/b'), false)
   assert.equal(nav('/chats', '/chat/abc', false), false, 'the same page')
   assert.equal(nav(undefined, '/chat/abc'), false, 'the first page')
-  screen['(max-width: 639px)'] = false
+  screen[PHONE] = false
   assert.equal(nav('/chats', '/chat/abc'), false, 'a computer changes at once')
-  screen['(max-width: 639px)'] = true
+  screen[PHONE] = true
   const undo = put({ matchMedia: undefined })
   assert.equal(nav('/chats', '/chat/abc'), false)
   undo()
@@ -370,6 +371,50 @@ test('the slide between the list and a chat: only on a phone, and never over an 
   w.dispatchEvent(touch('touchstart', []))
   w.dispatchEvent(touch('touchmove', []))
   assert.deepEqual(nav('/chats', '/chat/a'), ['chat-in'])
+})
+
+test('on an iPhone a step through the history the app did not ask for is the phone’s own swipe, and never slides', () => {
+  // The owner's recording, 2026-12-12: swiping back while the chat was still scrolling from a flick. The finger that
+  // stops a moving scroll is never shown to the page, so no edge touch was seen, and the page slid the chat out
+  // again after the phone had already done it. What the page always knows is whether its own arrow asked.
+  const nav = (from: string, to: string) => back.navTypes({ fromLocation: { pathname: from }, toLocation: { pathname: to }, pathChanged: true })
+  // The router's history, as it tells its listeners of each step.
+  const told: Array<(e: { action: { type: string } }) => void> = []
+  const asked: string[] = []
+  const h = { subscribe: (f: (typeof told)[number]) => void told.push(f), back: () => void asked.push('back') }
+  const tell = (type: string) => told.forEach((f) => f({ action: { type } }))
+  back.watchSteps({ history: h }, true)
+  assert.equal(told.length, 1)
+  const step = (type = 'BACK') => tell(type)
+
+  // A row tapped: a new step, with no finger at the edge. It slides in.
+  tell('PUSH')
+  assert.deepEqual(nav('/chats', '/chat/a'), ['chat-in'])
+  // A step back nobody on the page asked for, and no touch seen at the edge: the phone's swipe. No slide.
+  step()
+  assert.equal(nav('/chat/a', '/chats'), false)
+  // The swipe forward again, the same.
+  step('FORWARD')
+  assert.equal(nav('/chats', '/chat/a'), false)
+  // The arrow at the top of the chat: the page's own step, which the phone has not moved. It slides out.
+  back.backByArrow(h)
+  assert.deepEqual(asked, ['back'])
+  step()
+  assert.deepEqual(nav('/chat/a', '/chats'), ['chat-out'])
+  // Asking is used up by the step it asked for: the next step back is the phone's again.
+  tell('PUSH')
+  step('GO')
+  assert.equal(nav('/chat/a', '/chats'), false)
+  // A step that replaces the page (the arrow on a chat with no list beneath) is the page's own too.
+  tell('REPLACE')
+  assert.deepEqual(nav('/chat/a', '/chats'), ['chat-out'])
+
+  // Anywhere else every Back may be a button's, with nothing moving the screen, so it slides as before.
+  back.watchSteps({ history: h }, false)
+  assert.equal(told.length, 1, 'still one listener')
+  tell('PUSH')
+  step()
+  assert.deepEqual(nav('/chat/a', '/chats'), ['chat-out'])
 })
 
 test('the list is beneath a chat only when the chat was opened from it', () => {
@@ -440,10 +485,10 @@ test('Android’s Back is taken only on a chat with nothing beneath it, and goes
     assert.equal(Watcher.made[2]!.gone, true, 'let go off the chat')
     at('/chat/join/xyz', 0)
     assert.equal(Watcher.made.length, 3, 'an invite page is not a chat')
-    screen['(max-width: 639px)'] = false
+    screen[PHONE] = false
     at('/chat/b', 0)
     assert.equal(Watcher.made.length, 3, 'a computer is not armed')
-    screen['(max-width: 639px)'] = true
+    screen[PHONE] = true
 
     // Back fired after the page had already left the chat does nothing.
     at('/chat/b', 0)

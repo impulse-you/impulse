@@ -9,6 +9,7 @@
 //
 // The map is Leaflet (BSD licence), drawn from tiles our own server fetches and keeps (/api/chat/tile), so the
 // phone never contacts the map provider. It is loaded only when one of these screens opens.
+import { LIGHT } from '../../../../shared/tokens.ts'
 import { useEffect, useRef, useState } from 'react'
 import type { Map as LMap, CircleMarker, Circle } from 'leaflet'
 import { ArrowLeft, Building2, Coffee, Copy, Cross, ExternalLink, MapPin, Navigation, RotateCw, Search, Share2, Store, TrainFront, X } from 'lucide-react'
@@ -26,7 +27,7 @@ import { mapApps, metres, type Place } from '@/lib/map'
  * The map's own marks. A map is drawn light in either theme, so its marks keep fixed colours: where you are in
  * Impulse's ink on a white edge, and a dropped pin in the red people know from maps.
  */
-const MAP = { here: '#16171a', edge: '#ffffff', pin: '#d93025', pinEdge: '#a5281d' }
+const MAP = { here: LIGHT.ink, edge: '#ffffff', pin: '#d93025', pinEdge: '#a5281d' }
 
 export type { Place }
 

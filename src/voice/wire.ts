@@ -74,21 +74,48 @@ route('POST', `${STATUS_PATH}/:id`, async (req, res, { raw, params }) => {
  * Calling Impulse from the app (issue #172, part 5). The signed-in person is the caller, so they are trusted
  * as one the phone network vouches for. The same limits as a phone call apply; the answer is the id the
  * app's socket names in its first message, as a phone provider's stream does.
+ *
+ * With `to`, the call is to a trusted person's Impulse (issue #359). The two must trust each other now, with
+ * neither paused, and the other account open. The minutes are the caller's own. A pair has a day's ceiling on
+ * calls, and so has what one person's Impulse takes from everyone: nobody is rung without end by one contact.
  */
 route('POST', '/api/call', async (_req, res, ctx) => {
   const u = ctx.user
   if (!u) return json(res, 401, { error: 'Please sign in.' })
   if (u.status !== 'active') return json(res, 403, { error: 'Calls open when your spot on the waitlist does.' })
+  const to = (() => {
+    try {
+      const v = (JSON.parse(ctx.raw || '{}') as { to?: unknown }).to
+      return typeof v === 'string' && v ? v : undefined
+    } catch {
+      return undefined
+    }
+  })()
+  let other: User | undefined
+  if (to !== undefined) {
+    if (to === u.id) return json(res, 400, { error: 'To call your own Impulse, call it without naming anyone.' })
+    const { canTalk } = await import('../people/people.ts')
+    other = await users.byId(to)
+    // One answer whatever the reason, so it says nothing about who is on Impulse or who paused what.
+    if (!other || other.status !== 'active' || !(await canTalk(u, other))) return json(res, 403, { error: 'You can call the Impulse of someone only while you trust each other and neither of you has paused trusted people.' })
+  }
+  const whose = other ? `${other.name?.split(' ')[0] ?? 'their'}${other.name ? "'s" : ''} Impulse` : 'Impulse'
   const time = await callTime(u)
-  if (time.over) return json(res, 429, { error: `You have used today's ${time.allowance} minutes of calls with Impulse. They reset at ${resetTime(time.resetsAt, u.timeZone)}. You can still message.` })
-  // One call in the app at a time. A call that never connected stops counting after a minute (its socket claims
-  // it within a second or two); one left open, after the call ceiling.
+  if (time.over) return json(res, 429, { error: `You have used today's ${time.allowance} minutes of calls. They reset at ${resetTime(time.resetsAt, u.timeZone)}. You can still message.` })
+  // One call in the app at a time, whoever's Impulse it is to. A call that never connected stops counting after a
+  // minute (its socket claims it within a second or two); one left open, after the call ceiling.
   const now = Date.now()
   const [open] = await orm().select({ id: calls.id }).from(calls).where(and(eq(calls.userId, u.id), eq(calls.medium, 'app'),
     or(and(eq(calls.status, 'ringing'), gt(calls.startedAt, new Date(now - 60_000))), and(eq(calls.status, 'connected'), gt(calls.startedAt, new Date(now - ceilings.callMinutes() * 60_000)))))).limit(1)
-  if (open) return json(res, 409, { error: 'You are already on a call with Impulse.' })
+  if (open) return json(res, 409, { error: 'You are already on a call.' })
+  if (other) {
+    if (!(await allow(`call:contact:${u.id}:${other.id}`, ceilings.contactCallsPerPairPerDay(), windows.DAY))) return json(res, 429, { error: `You have reached today's limit of calls to ${whose}. You can still message your own Impulse.` })
+    if (!(await allow(`call:contact:in:${other.id}`, ceilings.contactCallsInPerPersonPerDay(), windows.DAY))) return json(res, 429, { error: `${whose[0]!.toUpperCase()}${whose.slice(1)} has taken all the calls it can today. Try again tomorrow.` })
+    // It says whose Impulse the call is to, so a client can tell a server that did not understand the question.
+    return json(res, 200, { id: await ringing(u, u.id, true, 'app', other.id), to: other.id })
+  }
   if (!(await allow(`call:in:${u.id}`, ceilings.callsInPerPersonPerDay(), windows.DAY))) return json(res, 429, { error: "You have reached today's limit of calls with Impulse. You can still message." })
-  json(res, 200, { id: await ringing(u, u.id, true, 'app') })
+  json(res, 200, { id: await ringing(u, u.id, true, 'app'), to: null })
 })
 
 // Calls whose copy died mid-call are closed about two minutes after their last heartbeat (calls.ts).

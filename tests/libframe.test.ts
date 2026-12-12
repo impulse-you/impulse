@@ -2,6 +2,8 @@
 // two pages pinning at once never leave it pinned), the conversation kept at its bottom as its box changes, the
 // floating date shown only while scrolling, and the colour behind the status bar. The phone's visual viewport,
 // observers and layout are stand-ins; what is asserted is what frame.ts sets and when.
+import { DARK, LIGHT } from '../shared/tokens.ts'
+import { PHONE } from '../web/src/lib/width.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { El, clock, media, noStorage, put, storage, win } from './helpers/browser.ts'
@@ -48,7 +50,7 @@ function withRef<T>(use: (r: { current: never }) => T, current: unknown) {
 /** A phone (or a computer) with a visual viewport, a page to pin, and observers that run when told. */
 function phone(t: TestContext, o: { phone?: boolean; coarse?: boolean; viewport?: boolean; store?: Storage } = {}) {
   const time = clocks.get(t) ?? clocks.set(t, clock(t)).get(t)!
-  const flags: Record<string, boolean> = { '(max-width: 639px)': o.phone ?? true, '(pointer: coarse)': o.coarse ?? true }
+  const flags: Record<string, boolean> = { [PHONE]: o.phone ?? true, '(pointer: coarse)': o.coarse ?? true }
   const vv = Object.assign(new EventTarget(), { height: 852, offsetTop: 0 })
   const root = new Box('html')
   const body = new Box('body')
@@ -399,16 +401,16 @@ test('the status bar takes the colour at the top of the page, follows light and 
   assert.deepEqual(p.mutated[0]!.options, { attributes: true, attributeFilter: ['data-theme'] })
   on = false
   h.redraw()
-  assert.deepEqual([meta.content, p.root.style.backgroundColor], ['#fbfbfa', ''])
+  assert.deepEqual([meta.content, p.root.style.backgroundColor], [LIGHT.paper, ''])
   p.root.dataset.theme = 'dark'
   on = true
   h.redraw()
   assert.equal(p.head.children.length, 1, 'the page’s own tag is used again')
   h.unmount()
-  assert.equal(meta.content, '#111214')
+  assert.equal(meta.content, DARK.paper)
   page.style['--chat-top'] = ''
   const empty = withRef((r) => frame.useTopColour(r, '--chat-top'), page)
-  assert.equal(meta.content, '#111214', 'no colour: nothing set')
+  assert.equal(meta.content, DARK.paper, 'no colour: nothing set')
   empty.unmount()
   withRef((r) => frame.useTopColour(r, '--chat-top'), null).unmount()
 })

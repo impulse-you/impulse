@@ -4,9 +4,10 @@
 // element (no redraw of the conversation), and the page behind it is locked so nothing else can scroll or
 // bounce. A conversation inside it keeps its newest message in place as the frame grows and shrinks, as
 // WhatsApp does when the keyboard opens.
+import { DARK, LIGHT } from '../../../shared/tokens.ts'
+import { PHONE } from './width.ts'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 
-const PHONE = '(max-width: 639px)'
 /** The iPhone keyboard's own pace, near enough: about a third of a second, fast at first and settling. */
 const GLIDE = 'height 300ms cubic-bezier(0.22, 0.8, 0.26, 1)'
 const KB = 'impulse:keyboard-height'
@@ -298,7 +299,7 @@ export function useTopColour(el: RefObject<HTMLElement | null>, variable: string
     return () => {
       watch.disconnect()
       document.documentElement.style.backgroundColor = ''
-      meta!.content = document.documentElement.dataset.theme === 'dark' ? '#111214' : '#fbfbfa'
+      meta!.content = document.documentElement.dataset.theme === 'dark' ? DARK.paper : LIGHT.paper
     }
   }, [el, variable, on])
 }

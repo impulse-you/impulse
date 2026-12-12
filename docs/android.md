@@ -20,10 +20,12 @@ npx expo start
 
 Scan the code it prints with Expo Go. The app opens, and each change shows as it is saved.
 
-Two things cannot work inside Expo Go, and the app leaves them out there:
+Three things cannot work inside Expo Go, and the app leaves them out there:
 
 - **Notifications from the server.** Settings says they are not available on this phone.
 - **Impulse links opening the app.** A link tapped elsewhere opens the browser, as before.
+- **Calls inside the app.** The sound of a call needs a native library Expo Go does not carry, so Trusted Network
+  shows no call buttons there. They are in the app's own build.
 
 Everything else runs: sign-in, the chat, voice notes, search, Settings, Trusted Network, contacts, the vault.
 
@@ -91,9 +93,18 @@ cd mobile
 npx expo run:android --device
 ```
 
-The app's icon, its splash and Impulse's own picture are in `mobile/assets/brand/`, made from the brand files in
-`web/public/brand/` by `bash mobile/scripts/brand.sh`. They are kept in the repository. Run the script again when
-a brand file changes, and commit what it makes.
+Impulse's mark is drawn once, in `shared/mark.ts`, and its colours are written once, in `shared/tokens.ts`. Inside
+the app the mark is drawn from that drawing (`src/ui/Mark.tsx`). What Android itself shows is a picture: the app's
+icon, its one-colour icons and its splash, in `mobile/assets/brand/`. After changing the drawing or a colour, run
+these three in order and commit what they make:
+
+```bash
+node scripts/brand-mark.ts       # the mark's SVG files, from the drawing and the palette
+bash scripts/brand-icons.sh      # the web app's home screen icons
+bash mobile/scripts/brand.sh     # the app's pictures
+```
+
+`tests/mark.test.ts` fails when a file is not what the drawing makes.
 
 The `android/` folder is generated each time. Never edit it by hand: native settings are in `app.json`,
 `app.config.js` and the plugins in `mobile/plugins/`.
@@ -109,6 +120,23 @@ they need Firebase and a model that answers.
 
 The six that need no Firebase pass on an emulator (Android 16, 2026-12-12). The three notification flows have
 not been run.
+
+### A call, without a model
+
+`mobile/scripts/call-standin.mjs` stands in for the voice on a call, so the app's call can be tried with nothing
+spent. It sits in front of the server on this machine, passes everything through, and answers only the call's
+socket: it plays a tone, counts the sound the app sends, and prints a line a second. Its first lines say how to
+start it. Point the app at its port (3112) in place of the server's.
+
+`mobile/flows/11-call.yaml` then calls the person's own Impulse and a trusted person's from Trusted Network. It
+runs with `CALLS=1 scripts/phone-flows.sh`, and needs the signed-in person to have one trusted person named Ravi.
+
+On an emulator (Android 16, 2026-12-12) the flow passes, and with a call going on the app keeps sending fifty
+frames a second and playing what arrives with the screen locked and with the app left. An emulator has no
+earpiece and no real microphone, so these wait for a phone: the earpiece and the speaker, echo, and whether the
+microphone still hears with the screen locked. In two of four calls on the emulator its made-up microphone read
+as silence from some point on, and in the two tried step by step it did not, through a lock, a wake and leaving
+the app. The cause was not found. The screen does not turn off at the ear yet.
 
 ### Attaching, by hand
 
@@ -155,6 +183,15 @@ Android opens an Impulse link in the app only when the site says the app is its 
 - `ANDROID_APP_ID`, the package (`you.impulse.app`),
 - `ANDROID_CERT_SHA256`, the SHA-256 fingerprints of the keys the app is signed with, separated by commas. Put both
   the upload key's and, once the app is in Google Play, Play's app signing key's (Play Console, App integrity).
+
+Google's checker keeps what it read for an hour, so a fingerprint added to an address it has already read shows up
+only after that. To see what it sees, and then what Android decided:
+
+```bash
+curl "https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://app.impulse.you&relation=delegate_permission/common.handle_all_urls"
+adb shell pm verify-app-links --re-verify you.impulse.app
+adb shell pm get-app-links you.impulse.app      # app.impulse.you: verified
+```
 
 `ANDROID_MIN_BUILD` is the oldest build the server still serves. A build older than that shows only "Update
 Impulse". Raise it when a change on the server needs the app to change with it.
@@ -244,7 +281,23 @@ asks for a declaration in Play Console. Read the live policy before answering, s
 If Google Play refuses the declaration, the fallback is the system contact picker for inviting, without the list of
 people already on Impulse.
 
+### The microphone service declaration
+
+A call keeps the microphone open with the screen locked, which Android allows only to a foreground service of the
+`microphone` type. Google Play asks what each foreground service type is for, in Play Console under App content,
+with a short video of it in use. Read the live policy before answering.
+
+- **Type.** `microphone` (`FOREGROUND_SERVICE_MICROPHONE`). No other type is used: `mediaPlayback` stays blocked
+  in `app.json`.
+- **What it is for.** A voice call the person starts with their own Impulse or with the Impulse of someone they
+  trust. The call goes on when they lock the phone or open another app, as a phone call does.
+- **How it starts and stops.** Only from the person's tap on a call button, while the app is on screen. A
+  notification shows for as long as it runs. It stops when the call ends, and with the app.
+- **The video.** Trusted Network, a tap on "Call Impulse", the call's screen, the phone locked with the
+  notification showing, and End.
+
 ## Not in the app yet
 
-Outside issue #348: location, calls, passkeys, starred and forwarded messages, and the iPhone app. Importing from
+Outside issue #348: location, passkeys, starred and forwarded messages, and the iPhone app. Impulse does not ring
+the app (an urgent call goes to the phone number), and the screen stays on during a call held at the ear. Importing from
 Instinct opens the web page signed in.

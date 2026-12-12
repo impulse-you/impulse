@@ -1,4 +1,5 @@
 // Impulse on the home screen: what a phone needs to offer it as an app, and who is shown how to add it.
+import { LIGHT } from '../shared/tokens.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
@@ -12,7 +13,7 @@ const read = (p: string) => readFileSync(new URL(p.replace(/^\//, ''), pub))
 test('the manifest makes it an app: standalone, its own icons for every shape, and shortcuts', () => {
   const m = JSON.parse(read('manifest.webmanifest').toString())
   assert.deepEqual([m.name, m.short_name, m.display, m.start_url, m.scope, m.id], ['Impulse', 'Impulse', 'standalone', '/', '/', '/'])
-  assert.deepEqual([m.background_color, m.theme_color], ['#fbfbfa', '#fbfbfa'], 'the splash screen and the status bar match the page')
+  assert.deepEqual([m.background_color, m.theme_color], [LIGHT.paper, LIGHT.paper], 'the splash screen and the status bar match the page')
   const icons = m.icons as Array<{ src: string; sizes: string; purpose: string; type: string }>
   assert.deepEqual(icons.map((i) => `${i.sizes} ${i.purpose}`).sort(), ['192x192 any', '192x192 maskable', '512x512 any', '512x512 maskable'])
   for (const i of icons) {
@@ -22,8 +23,9 @@ test('the manifest makes it an app: standalone, its own icons for every shape, a
       // Android cuts these to a circle or a rounded square: the corners must be background, not transparent,
       // and the mark must sit inside the middle of the image.
       const at = (x: number, y: number) => [...png.data.subarray((y * png.width + x) * 4, (y * png.width + x) * 4 + 4)]
-      assert.deepEqual(at(0, 0), [255, 255, 255, 255], `${i.src} is filled to the corner`)
-      assert.deepEqual(at(png.width - 1, png.height - 1), [255, 255, 255, 255])
+      const paper = [1, 3, 5].map((n) => parseInt(LIGHT.paper.slice(n, n + 2), 16))
+      assert.deepEqual(at(0, 0), [...paper, 255], `${i.src} is the paper to the corner`)
+      assert.deepEqual(at(png.width - 1, png.height - 1), [...paper, 255])
       const dark: Array<[number, number]> = []
       for (let y = 0; y < png.height; y++) for (let x = 0; x < png.width; x++) if (png.data[(y * png.width + x) * 4]! < 128) dark.push([x, y])
       const r = Math.max(...dark.map(([x, y]) => Math.hypot(x - png.width / 2, y - png.height / 2)))
@@ -35,8 +37,8 @@ test('the manifest makes it an app: standalone, its own icons for every shape, a
 
 test('the page tells an iPhone it is an app, with an opaque icon', () => {
   const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8')
-  for (const must of [/<link rel="manifest" href="\/manifest\.webmanifest"/, /name="apple-mobile-web-app-capable" content="yes"/, /name="mobile-web-app-capable" content="yes"/, /name="apple-mobile-web-app-title" content="Impulse"/, /name="apple-mobile-web-app-status-bar-style" content="default"/, /rel="apple-touch-icon" href="\/brand\/apple-touch-icon\.png"/, /viewport-fit=cover/]) assert.match(html, must)
-  const touch = PNG.sync.read(read('brand/apple-touch-icon.png'))
+  for (const must of [/<link rel="manifest" href="\/manifest\.webmanifest"/, /name="apple-mobile-web-app-capable" content="yes"/, /name="mobile-web-app-capable" content="yes"/, /name="apple-mobile-web-app-title" content="Impulse"/, /name="apple-mobile-web-app-status-bar-style" content="default"/, /rel="apple-touch-icon" href="\/brand\/app-touch\.png"/, /viewport-fit=cover/]) assert.match(html, must)
+  const touch = PNG.sync.read(read('brand/app-touch.png'))
   assert.equal(`${touch.width}x${touch.height}`, '180x180')
   assert.equal(touch.data[3], 255, 'an iPhone shows a transparent corner as black')
 })

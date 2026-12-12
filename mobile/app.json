@@ -11,7 +11,7 @@
       "package": "you.impulse.app",
       "versionCode": 1,
       "adaptiveIcon": {
-        "backgroundColor": "#fbfbfa",
+        "backgroundColor": "#fbfaf7",
         "foregroundImage": "./assets/brand/adaptive-foreground.png",
         "monochromeImage": "./assets/brand/adaptive-monochrome.png"
       },
@@ -46,7 +46,6 @@
       "blockedPermissions": [
         "android.permission.WRITE_CONTACTS",
         "android.permission.SYSTEM_ALERT_WINDOW",
-        "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
@@ -60,11 +59,11 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#fbfbfa",
+          "backgroundColor": "#fbfaf7",
           "image": "./assets/brand/splash.png",
           "imageWidth": 96,
           "dark": {
-            "backgroundColor": "#111214",
+            "backgroundColor": "#191615",
             "image": "./assets/brand/splash-dark.png"
           }
         }
@@ -78,7 +77,7 @@
         "expo-notifications",
         {
           "icon": "./assets/brand/notification-icon.png",
-          "color": "#16171a",
+          "color": "#3d312d",
           "defaultChannel": "messages"
         }
       ],
@@ -92,6 +91,22 @@
         "expo-image-picker",
         {
           "cameraPermission": "Impulse uses the camera when you take a photo to send."
+        }
+      ],
+      [
+        "react-native-audio-api",
+        {
+          "iosBackgroundMode": false,
+          "androidPermissions": [
+            "android.permission.FOREGROUND_SERVICE",
+            "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+            "android.permission.MODIFY_AUDIO_SETTINGS"
+          ],
+          "androidForegroundService": true,
+          "androidFSTypes": [
+            "microphone"
+          ],
+          "androidFSStopWithTask": true
         }
       ],
       "./plugins/release-signing"

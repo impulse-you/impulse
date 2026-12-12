@@ -24,6 +24,15 @@
  */
 export const MAIL_WORTH_RAISING = 'Mail is worth raising unasked only when a real person wrote to them and needs a reply or an action by a date soon (a customer waiting on an answer, a colleague or friend asking something), or a bill, payment or deadline is due within a few days, or a notice, automated or not, says something of theirs (a domain, an account, a service, a subscription, a policy, a document) will be suspended, cancelled, closed, charged a penalty or lost unless they act by a date. Never raise other automated mail on your own: security alerts, sign-in codes, password resets, new-device notices, shipping and delivery updates, newsletters, promotions, cold outreach and recruiter mail, or likely phishing. Those stay as notes, for when they ask. Never raise again something you already told them about that they did not take up, unless it has a deadline that is now today or tomorrow: then once the day before and once on the day itself, never twice on one day, and never after.'
 
+/**
+ * What makes a mail likely phishing, wherever one is judged: the reading of their mail (connect/observe.ts), and the
+ * agent when they ask whether a mail is real. The reading used to be told it is "a sender that is not the service it
+ * claims to be", which is true of every company that sends through a platform it uses. An employer's sign-in code,
+ * sent from its hiring platform's address, was noted as phishing on that alone, and the person was warned off a code
+ * they had just asked for (2026-12-11).
+ */
+export const LIKELY_PHISHING = "A mail is likely phishing only when it asks them for something that could hurt them (a password, a code, card or bank details, a payment, a file to open, details to enter at a link) and its sender's address imitates the service it names or is plainly not a company's (a misspelt or look-alike name, a free mail address). A sender on another company's address is no sign of it by itself: companies send through the platforms they use for hiring, billing, support and mail. A mail that only gives them a code, or only tells them something (an application received or turned down, a receipt), asks for nothing and is never phishing."
+
 /** Added to a task the assistant started by itself, ahead of a deadline. The task worker and the monitor read it. */
 /** How something the person added to work already under way is written into that task's notes. */
 export const ADDED = '[the person added]'

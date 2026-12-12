@@ -227,7 +227,8 @@ export async function eraseAccount(userId: string, o: { pages?: string[]; shared
   await db.delete(t.connectLinks).where(eq(t.connectLinks.userId, userId))
   await db.delete(t.invites).where(eq(t.invites.ownerId, userId))
   // The rest kept per person. The tombstone is updated, not deleted, so the tables that cascade from it do not.
-  await db.delete(t.calls).where(eq(t.calls.userId, userId))
+  // Their calls, and the calls other people made to their Impulse: what was said on those is theirs as well.
+  await db.delete(t.calls).where(or(eq(t.calls.userId, userId), eq(t.calls.calleeId, userId)))
   await db.delete(t.usage).where(eq(t.usage.userId, userId))
   await db.delete(t.featureAccess).where(eq(t.featureAccess.userId, userId))
   await db.delete(t.cvvHolders).where(eq(t.cvvHolders.userId, userId))

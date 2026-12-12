@@ -1,5 +1,6 @@
 // Home: the person's one conversation with Impulse. Search is on the left, Settings behind Impulse's picture in
 // the middle, the people they trust on the right.
+import { CallBar } from '@/call/CallBar'
 import { useEffect } from 'react'
 import { AppState } from 'react-native'
 import { router } from 'expo-router'
@@ -49,6 +50,7 @@ export default function Home() {
       thread="impulse"
       topHeight={TOP}
       top={({ busy }) => (
+        <>
         <TopBar
           left={
             <Round label="Search" onPress={() => router.push('/search')}>
@@ -62,6 +64,8 @@ export default function Home() {
             </Round>
           }
         />
+        <CallBar floating={TOP} />
+        </>
       )}
     />
   )
