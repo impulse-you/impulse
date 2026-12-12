@@ -272,7 +272,7 @@ function Gallery({ files, onOpen, meta, sending, top, bottom, flush }: { files: 
           type="button"
           data-media={f.url}
           onClick={(e) => (e.stopPropagation(), onOpen(f))}
-          className={cn('relative block overflow-hidden bg-[var(--chat-press-strong)] bg-cover bg-center', one ? 'w-full' : 'aspect-square w-full', one && !ratio ? 'aspect-[4/5]' : '', files.length === 3 && i === 0 ? 'col-span-2 aspect-[2/1]' : '')}
+          className={cn('relative block overflow-hidden bg-cover bg-center', one ? 'w-full' : 'aspect-square w-full', one && !ratio ? 'aspect-[4/5]' : '', files.length === 3 && i === 0 ? 'col-span-2 aspect-[2/1]' : '')}
           style={{ ...(one && ratio ? { aspectRatio: String(ratio) } : {}), ...(f.thumb ? { backgroundImage: `url(${f.thumb})` } : {}) }}
           aria-label={isVideo(f) ? 'Play video' : 'Open photo'}
         >
@@ -395,7 +395,7 @@ function LinkCard({ p, mine, bleed }: { p: NonNullable<ChatItem['preview']>; min
           {...drawn(p.image)}
           draggable={false}
           onLoad={(e) => setRatio(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight || undefined)}
-          className="block w-full bg-white object-cover"
+          className="block w-full object-cover"
           // Its own shape, never taller than square nor wider than a link card's usual 1.91 to 1.
           style={{ aspectRatio: String(Math.min(1.91, Math.max(1, ratio ?? (shape === 'wide' ? 1.91 : 1)))) }}
         />
@@ -407,9 +407,12 @@ function LinkCard({ p, mine, bleed }: { p: NonNullable<ChatItem['preview']>; min
       </a>
     )
   return (
-    <a {...open} className={cn('-mx-[calc(var(--bx)_-_var(--qi))] mb-1 flex overflow-hidden', cardCorners(bleed), bleed ? '-mt-[calc(var(--by)_-_var(--qi))]' : 'mt-0.5', panel)}>
-      {p.image ? <img src={p.image} alt="" {...drawn(p.image)} draggable={false} className="block size-[107px] shrink-0 self-start bg-white object-cover" /> : null}
-      <span className="block min-h-[107px] min-w-0 flex-1 pb-[10px] pl-2 pr-2.5 pt-[9px] text-[13px]">
+    // Nothing coloured lies under the picture: at the card's round corner the browser smooths the edge of each thing
+    // drawn there, and a colour beneath the picture shows through as a thin light line (the owner's screenshot,
+    // 2026-12-13). The card's tint is the words' side alone, and the picture fills its whole side.
+    <a {...open} className={cn('-mx-[calc(var(--bx)_-_var(--qi))] mb-1 flex overflow-hidden', cardCorners(bleed), bleed ? '-mt-[calc(var(--by)_-_var(--qi))]' : 'mt-0.5', p.image ? '' : panel)}>
+      {p.image ? <img src={p.image} alt="" {...drawn(p.image)} draggable={false} className="block min-h-[107px] w-[107px] shrink-0 self-stretch object-cover" /> : null}
+      <span className={cn('block min-h-[107px] min-w-0 flex-1 pb-[10px] pl-2 pr-2.5 pt-[9px] text-[13px]', p.image ? panel : '')}>
         <span className={cn('line-clamp-2 text-[12.5px] font-semibold leading-[17px]', ink)}>{p.title}</span>
         {p.description ? <span className={cn('mt-[2.5px] line-clamp-2 leading-[18.5px]', soft)}>{p.description}</span> : null}
         <span className="mt-[13.5px] block">{site(false)}</span>

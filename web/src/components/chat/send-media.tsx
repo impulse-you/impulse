@@ -128,7 +128,7 @@ export function SendMedia({ files, document: asDocument, to, onSend, onClose }: 
         <div className="mx-auto flex w-fit max-w-full gap-1.5 overflow-x-auto px-3 pb-3 pt-3" aria-label="Chosen items">
           {list.length > 1 || !asDocument
             ? list.map((x, n) => (
-                <button key={urls[n]} type="button" onClick={() => setAt(n)} className={cn('size-11 shrink-0 overflow-hidden rounded-[6px] bg-white/10 transition-opacity', n === index ? 'outline outline-2 -outline-offset-2 outline-white' : 'opacity-60 hover:opacity-90')} aria-label={`Show ${x.name}`} aria-current={n === index}>
+                <button key={urls[n]} type="button" onClick={() => setAt(n)} className={cn('size-11 shrink-0 overflow-hidden rounded-[6px] transition-opacity', !asDocument && (isPhoto(x) || isVideo(x)) ? '' : 'bg-white/10', n === index ? 'outline outline-2 -outline-offset-2 outline-white' : 'opacity-60 hover:opacity-90')} aria-label={`Show ${x.name}`} aria-current={n === index}>
                   {!asDocument && isPhoto(x) ? <img src={urls[n]} alt="" className="size-full object-cover" /> : !asDocument && isVideo(x) ? <video src={`${urls[n]}#t=0.1`} muted preload="metadata" className="size-full object-cover" /> : <FileText className="m-auto size-6" aria-hidden />}
                 </button>
               ))

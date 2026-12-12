@@ -114,3 +114,24 @@ test("nothing behind Impulse's mark on the web has a colour of its own, which wo
     }
   }
 })
+
+test('nothing coloured lies under a picture in the web client, which would show round its edge', () => {
+  // At a round corner the browser smooths the edge of each thing drawn there, so a colour under a picture shows
+  // through as a thin line along the curve: the white under a link card's picture did (the owner's screenshot,
+  // 2026-12-13). A picture has no background of its own, and a message's picture tile no colour under it.
+  const all: string[] = []
+  const walk = (d: string) => {
+    for (const f of readdirSync(d)) {
+      const p = d + f
+      if (statSync(p).isDirectory()) walk(p + '/')
+      else if (p.endsWith('.tsx')) all.push(p)
+    }
+  }
+  walk(root + 'web/src/components/chat/')
+  for (const p of all) {
+    const src = readFileSync(p, 'utf8')
+    for (const m of src.matchAll(/<img\b[^>]*className="([^"]*)"/g)) assert.doesNotMatch(m[1]!, /(^|\s)bg-(?!cover|center)/, `${p}: a picture with a background, ${m[1]}`)
+  }
+  const bubble = readFileSync(root + 'web/src/components/chat/bubble.tsx', 'utf8')
+  assert.doesNotMatch(bubble, /overflow-hidden bg-\[var\(--chat-press-strong\)\] bg-cover/, "a message's picture tile has no colour under the picture")
+})
