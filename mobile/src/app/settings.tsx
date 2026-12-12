@@ -1,8 +1,8 @@
 // Settings, behind Impulse's picture: the lines Impulse answers on, the account's pages, notifications and the
 // look, the files Impulse has made, help, and signing out. One screen that slides up over the chat.
+import { Mark } from '@/ui/Mark'
 import { useEffect, useState } from 'react'
 import { AppState, Linking, Modal, Pressable, ScrollView, View } from 'react-native'
-import { Image } from 'expo-image'
 import { router } from 'expo-router'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Bell, Blocks, Check, ChevronDown, CircleHelp, FileText, KeyRound, LogOut, Mail, MessageCircle, MessageSquare, Phone, Send, ShieldCheck, Smartphone, UserRound } from 'lucide-react-native'
@@ -74,7 +74,7 @@ export default function Settings() {
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, gap: 16 }}>
         <View style={{ alignItems: 'center', gap: 12, paddingTop: 14, paddingBottom: 8 }}>
           <View style={[{ width: 84, height: 84, borderRadius: 42, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center' }, ring(c, dark)]}>
-            <Image source={dark ? require('../../assets/brand/avatar-dark.png') : require('../../assets/brand/avatar-light.png')} style={{ width: 84, height: 84, borderRadius: 42 }} />
+            <Mark size={84} />
           </View>
           <T accessibilityRole="header" style={{ fontFamily: F.semi, fontSize: 24, lineHeight: 30 }}>Impulse</T>
         </View>

@@ -2,6 +2,7 @@
 // link and a trusted-people link are made to be pasted into a chat: without
 // these tags the card said only "Impulse" and described the workspace, which
 // tells the person receiving it nothing about what the link is.
+import { LIGHT } from '../../shared/tokens.ts'
 import { eq } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import { invites, users } from '../db/schema.ts'
@@ -19,14 +20,14 @@ export async function linkCard(pathname: string): Promise<Card | undefined> {
   if (invite) {
     const [row] = await orm().select({ name: users.name }).from(invites).leftJoin(users, eq(users.id, invites.ownerId)).where(eq(invites.code, invite[1]!))
     const from = first(row?.name)
-    return { title: from ? `${from} invited you to Impulse` : 'You’re invited to Impulse', text: 'An assistant you text. It gets things done. Sign up with your phone number to get started.', image: '/brand/invite-card.png' }
+    return { title: from ? `${from} invited you to Impulse` : 'You’re invited to Impulse', text: 'An assistant you text. It gets things done. Sign up with your phone number to get started.', image: '/brand/invite-card.png?v=2' }
   }
   const trusted = /^\/c\/([^/]+)\/?$/.exec(pathname)
   if (trusted) {
     const who = first((await linkOwner(trusted[1]!))?.name)
     // The picture is drawn by scripts/brand-cards.ts. Its address changes with it (?v=), so chat apps and the
     // edge, which keep a picture by its address, show the new one.
-    return { title: who ? `Join as ${who}’s trusted contact on Impulse` : 'Join as my trusted contact on Impulse', text: `So your Impulse and ${who ? `${who}’s` : 'theirs'} can sort things out between you. They find times, share plans and pass messages. Open the link to send a request.`, image: '/brand/trusted-card.png?v=2', url: trustedLink(trusted[1]!) }
+    return { title: who ? `Join as ${who}’s trusted contact on Impulse` : 'Join as my trusted contact on Impulse', text: `So your Impulse and ${who ? `${who}’s` : 'theirs'} can sort things out between you. They find times, share plans and pass messages. Open the link to send a request.`, image: '/brand/trusted-card.png?v=3', url: trustedLink(trusted[1]!) }
   }
   return undefined
 }
@@ -49,5 +50,5 @@ export function withCard(html: string, card: Card, pathname: string): string {
 export async function invitePage(token: string, url: string): Promise<string> {
   const card = (await linkCard(`/c/${token}`))!
   const to = appLink(`/c/${encodeURIComponent(token)}`)
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(card.title)}</title>${cardTags(card, url)}<meta http-equiv="refresh" content="0;url=${esc(to)}"><style>body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#fbfbfa;color:#16171a;font:16px/1.5 ui-sans-serif,system-ui,sans-serif}a{color:inherit}</style></head><body><a href="${esc(to)}">Continue to Impulse</a></body></html>`
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(card.title)}</title>${cardTags(card, url)}<meta http-equiv="refresh" content="0;url=${esc(to)}"><style>body{margin:0;min-height:100dvh;display:grid;place-items:center;background:${LIGHT.paper};color:${LIGHT.ink};font:16px/1.5 ui-sans-serif,system-ui,sans-serif}a{color:inherit}</style></head><body><a href="${esc(to)}">Continue to Impulse</a></body></html>`
 }

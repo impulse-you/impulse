@@ -5,6 +5,7 @@
 // sent, puts the options in order and numbers them, and draws the page. What must not rest on the task is the
 // server's: pictures are only our own copies, every price carries the time it was read, and an option's number
 // is the same on its card, its pin, its Book link and in read_guide.
+import { LIGHT } from '../../shared/tokens.ts'
 import { chatLink } from '../gateway/numbers.ts'
 import { metresBetween } from '../place/osm.ts'
 import { placed } from './staticmap.ts'
@@ -353,7 +354,7 @@ export const GUIDE_CSS = `
 .stay .ph .num{position:absolute;left:12px;top:12px}
 .stay .tags{position:absolute;right:12px;top:12px;display:flex;gap:6px}
 .tag{display:inline-block;border-radius:999px;padding:5px 11px;background:#fff;color:var(--ink);font-size:12px;font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.18)}
-.tag.pick{background:#1f6f4a;color:#fff}
+.tag.pick{background:${LIGHT.good};color:#fff}
 .stay .in{padding:16px 18px 18px}
 .stay .in>.num{float:right;margin-left:10px}
 .stay h3{margin:0 0 2px}
@@ -373,7 +374,7 @@ export const GUIDE_CSS = `
 .map{margin:0 0 24px}.map .frame{position:relative;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--mist)}
 .map .frame img{display:block;width:100%;height:auto;border-radius:0}
 .map .pin{position:absolute;transform:translate(-50%,-50%);border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35)}
-.map .pin.pick{background:#1f6f4a}.map .spot{background:#b4461f;font-size:13px}
+.map .pin.pick{background:${LIGHT.good}}.map .spot{background:${LIGHT.bad};font-size:13px}
 @media(max-width:600px){.map .pin{min-width:22px;height:22px;padding:0 6px;font-size:12px}}
 .map figcaption{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;font-size:12px;color:var(--faint);margin-top:8px}
 .map figcaption a{color:inherit}

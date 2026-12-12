@@ -49,7 +49,7 @@ function Tile({ label, value, note }: { label: string; value: ReactNode; note?: 
 
 const LEVEL = {
   critical: { label: 'Act now', className: 'bg-danger text-white' },
-  warn: { label: 'Filling up', className: 'bg-[#f4c96b] text-[#16171a]' },
+  warn: { label: 'Filling up', className: 'bg-[#f4c96b] text-neutral-900' },
   unknown: { label: 'Not read', className: 'bg-mist text-ink-soft' },
   ok: { label: 'Fine', className: 'bg-[#dcefe3] text-[#1f7a4d]' },
 } as const
@@ -223,7 +223,7 @@ function Retention({ cohorts }: { cohorts: Metrics['cohorts'] }) {
                 const v = c.weeks[w]
                 if (v === undefined) return <td key={w} />
                 const step = Math.min(RAMP.length - 1, Math.floor(v / (100 / RAMP.length)))
-                return <td key={w} className={cn('rounded px-2 py-1.5 text-center', step >= 3 ? 'text-white' : 'text-[#16171a]')} style={{ background: v === 0 ? 'var(--color-mist)' : RAMP[step] }} title={`${v}% of ${c.size} wrote in week +${w}`}>{v}%</td>
+                return <td key={w} className={cn('rounded px-2 py-1.5 text-center', step >= 3 ? 'text-white' : 'text-neutral-900')} style={{ background: v === 0 ? 'var(--color-mist)' : RAMP[step] }} title={`${v}% of ${c.size} wrote in week +${w}`}>{v}%</td>
               })}
             </tr>
           ))}

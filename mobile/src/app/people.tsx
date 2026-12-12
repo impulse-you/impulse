@@ -153,7 +153,8 @@ export default function People() {
               <Card>
                 {trusted.map((p) => (
                   <Person key={p.connectionId} name={p.name} phone={p.phone}>
-                    {calls ? <Small label={CALL_THEIR} strong onPress={() => call({ userId: p.userId, name: p.name })} /> : null}
+                    {/* A round call button, not words: two worded buttons left no room for the person's name. */}
+                    {calls ? <Round label={CALL_THEIR} size={38} onPress={() => call({ userId: p.userId, name: p.name })}><Phone size={18} color={c.ink} /></Round> : null}
                     <Small label="Remove" busy={working === `r${p.userId}`} onPress={() => void act(`r${p.userId}`, `/connections/${p.connectionId}/remove`, { userId: p.userId })} />
                   </Person>
                 ))}

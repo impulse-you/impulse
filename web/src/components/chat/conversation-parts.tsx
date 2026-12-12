@@ -16,7 +16,7 @@ import { GroupFace, ImpulseAvatar, SymbolArrowDownRounded, SymbolDoubleDown } fr
  * `pill` is an iPhone's: the name in a glass pill over the wallpaper. Otherwise it fills the header's bar.
  */
 export function ChatTitle({ pill, title, isGroup, picture, members, busy, onOpen }: { pill: boolean; title: string; isGroup: boolean; picture?: string; members?: Array<{ id: string; name: string }>; busy: boolean; onOpen: () => void }) {
-  const face = isGroup ? <GroupFace picture={picture} size="sm" /> : <ImpulseAvatar className="size-full" />
+  const face = isGroup ? <GroupFace picture={picture} size="sm" /> : <ImpulseAvatar className="size-full" working={busy} />
   const under = isGroup ? (busy ? 'Impulse is typing…' : (members?.map((m) => m.name).join(', ') ?? '')) : presence(busy)
   if (pill)
     return (
