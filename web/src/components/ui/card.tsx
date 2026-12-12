@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
  * 2026-12-03).
  */
 export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('rounded-2xl bg-surface [&>:first-child]:rounded-t-2xl [&>:last-child]:rounded-b-2xl shadow-[0_0_0_1px_rgb(22_23_26/0.07),0_1px_2px_rgb(22_23_26/0.04)] dark:shadow-[0_0_0_1px_var(--color-line)]', className)} {...props} />
+  return <div className={cn('rounded-2xl bg-surface [&>:first-child]:rounded-t-2xl [&>:last-child]:rounded-b-2xl card-ring', className)} {...props} />
 }
 
 /** A titled group of rows. The group is named by its heading. */

@@ -189,7 +189,7 @@ export function RowsSkeleton({ rows = 3, bare }: { rows?: number; bare?: boolean
   ))
   // `bare` is for inside a card that is already drawn.
   if (bare) return <div role="status" aria-busy="true" className="divide-y divide-line"><span className="sr-only">Loading</span>{lines}</div>
-  return <div className="divide-y divide-line/70 rounded-2xl bg-surface shadow-[0_0_0_1px_rgb(22_23_26/0.07),0_1px_2px_rgb(22_23_26/0.04)] dark:shadow-[0_0_0_1px_var(--color-line)]" aria-hidden>{lines}</div>
+  return <div className="divide-y divide-line/70 rounded-2xl bg-surface card-ring" aria-hidden>{lines}</div>
 }
 
 /** The signed-in workspace: Vault, Connections, Settings and the Invites popup, plus the account menu. */
