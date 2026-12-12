@@ -75,7 +75,8 @@ export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChang
 export function SheetTop({ title, onClose, right, back }: { title?: string; onClose: () => void; right?: ReactNode; back?: ReactNode }) {
   const { c } = useTheme()
   return (
-    <View style={{ height: 64, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16 }}>
+    // Its empty space lets touches through: floating over a page (Settings), it covered the top of what lay beneath.
+    <View pointerEvents="box-none" style={{ height: 64, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16 }}>
       <Round label={back ? 'Back' : 'Close'} onPress={onClose}>
         {back ?? <X size={20} color={c.ink} />}
       </Round>
