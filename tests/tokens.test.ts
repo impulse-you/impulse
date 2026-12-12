@@ -90,8 +90,9 @@ function files(dir: string, keep: RegExp): string[] {
 }
 
 test('nothing keeps a copy of the old colours', () => {
-  // The near black and off-white Impulse had before, in every way they were written.
-  const old = /#16171a|#111214|#fbfbfa|#55575d|#696b71|#8e9095|#f2f2f0|#e6e6e4|#ededee|#a6a8ad|#8b8d93|#6f7177|#1d1e21|#2c2d31|#18191c|#111111|#e4e4e2|#2c2e33|#9a9ca1|#dcdcd9|rgba?\(\s*22,\s*23,\s*26|rgba?\(\s*17,\s*18,\s*20|rgba?\(\s*251,\s*251,\s*250/i
+  // The near black and off-white Impulse had before, in every way they were written: as hex, and as three numbers
+  // with commas, spaces or the underscores a Tailwind class uses (a card's ring kept the old ink that way).
+  const old = /#16171a|#111214|#fbfbfa|#55575d|#696b71|#8e9095|#f2f2f0|#e6e6e4|#ededee|#a6a8ad|#8b8d93|#6f7177|#1d1e21|#2c2d31|#18191c|#111111|#e4e4e2|#2c2e33|#9a9ca1|#dcdcd9|\b22[,_ ]+\s*23[,_ ]+\s*26\b|\b17[,_ ]+\s*18[,_ ]+\s*20\b|\b251[,_ ]+\s*251[,_ ]+\s*250\b/i
   const where = [
     ...files('src', /\.ts$/), ...files('web/src', /\.(ts|tsx|css)$/), ...files('mobile/src', /\.(ts|tsx)$/), ...files('shared', /\.ts$/),
     ...files('web/public/brand', /\.svg$/), ...files('scripts', /\.(ts|mjs|html)$/), ...files('mobile/scripts', /\.(sh|mjs)$/),

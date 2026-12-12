@@ -598,6 +598,11 @@ html[data-theme='dark'] .chat { --chat-tick-read: #2f7fc2; --chat-blue: #2f7fc2;
   --chat-sender-4: var(--mine-fg); --chat-sender-5: var(--mine-fg); --chat-sender-6: var(--mine-fg); --chat-sender-7: var(--mine-fg);
 }
 
+/* A card's edge: a hairline ring and the faintest shadow, both the ink thinned out, so they follow the palette. In
+   dark the ring is the line colour and there is no shadow. One class, used by every card (components/ui/card.tsx,
+   components/shell.tsx). */
+.card-ring { box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-ink) 7%, transparent), 0 1px 2px color-mix(in srgb, var(--color-ink) 4%, transparent); }
+html[data-theme='dark'] .card-ring { box-shadow: 0 0 0 1px var(--color-line); }
 /* Impulse's mark (components/chat/wa-icons.tsx): its colours follow the theme, and while Impulse works the pen
    writes it again and again. The stroke's length is counted as 100 in the markup, so the dash is the whole stroke. */
 .impulse-mark { display: block; --m-disc: var(--color-surface); --m-ink: var(--color-ink); --m-line: var(--color-line); }
