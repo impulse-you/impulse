@@ -9,7 +9,7 @@ import { calleeName, closeCall, endCall, setMuted, setSpeaker, startCall, useCal
 import { callLine, closesBySelf, onCall } from '@/call/steps'
 import { ENDED_SHOWN_MS } from '@shared/call'
 import { Round, Screen, T } from '@/ui/kit'
-import { F, useTheme } from '@/theme'
+import { useTheme } from '@/theme'
 
 export default function Call() {
   const { c } = useTheme()
@@ -38,7 +38,9 @@ export default function Call() {
         </Round>
       </View>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 24 }}>
-        <T accessibilityRole="header" style={{ fontFamily: F.serif, fontSize: 30, textAlign: 'center' }}>{calleeName(call.to)}</T>
+        {/* The app's title, whose line height leaves room for the serif's tall letters: set by hand without one, the tops
+            of V, I and k were cut off on Android (the owner's screenshot, 2026-12-13). */}
+        <T v="title" accessibilityRole="header" style={{ textAlign: 'center' }}>{calleeName(call.to)}</T>
         <T tone={call.at === 'failed' ? 'bad' : 'soft'} accessibilityLiveRegion="polite" style={{ textAlign: 'center', fontSize: 17 }}>{callLine(call.at, seconds, call.why)}</T>
       </View>
       <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 28, paddingBottom: 36 }}>
