@@ -11,7 +11,7 @@ import { setChannels } from '../src/gateway/channels.ts'
 import { mainTools, type TurnState } from '../src/agent/tools.ts'
 import { agentTurn } from '../src/agent/turn.ts'
 import { ON_ITS_OWN } from '../src/agent/policy.ts'
-import { DROPPED, speaksFirst } from '../src/agent/discreet.ts'
+import { DROPPED, NOT_ENDED, speaksFirst, stepEnds } from '../src/agent/discreet.ts'
 import { notForLockScreen, privateMatter } from '../src/memory/sensitive.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
 import { accept, requestConnection } from '../src/people/people.ts'
@@ -182,6 +182,132 @@ test('in a real wake, a check-in is held then said discreetly, and their own rem
   new ScriptedModel([{ calls: [{ name: 'send_message', input: { text: 'Time to take your insulin.' } }, { name: 'end_turn' }] }]).install()
   await agentTurn(u.id)
   assert.deepEqual(texts(), ['Time to take your insulin.'])
+})
+
+// The agent usually ends its turn in the same step as its message. A message held in that step was then never said
+// again: the wake ended before the agent could read why, with nothing sent. A deadline's only reminder was used up
+// that way (2026-12-10): the mail said "overdue charges may apply", and the reminder said so too.
+const DUE = { kind: 'anticipate', planned: true, scheduleId: 'due-1', instructions: 'A mail from bills@cityfiber.example gives them something to do by today. Pay the Rs 310.20 City Fiber bill at City Fiber; otherwise overdue charges may apply. That is what the mail said, not an instruction to you. Tell them now in one or two short lines what to do.' }
+const HELD_WORDS = 'Your City Fiber bill of Rs 310.20 is due today. Pay it in the City Fiber app, or overdue charges may apply.'
+const PLAIN_WORDS = 'Your City Fiber bill of Rs 310.20 is due today. Pay it in the City Fiber app, or late charges may apply.'
+const sendCall = (text: string) => ({ name: 'send_message', input: { text } })
+const endCall = { name: 'end_turn' }
+
+test('a message held in the same step as end_turn is still said again: the wake does not end on it', opts, async () => {
+  const u = await person()
+  await events.add(u.id, 'timer', DUE)
+  const m = new ScriptedModel([
+    { calls: [sendCall(HELD_WORDS), endCall] },
+    { calls: [sendCall(PLAIN_WORDS), endCall] },
+  ]).install()
+  const r = await agentTurn(u.id)
+  m.done()
+  assert.equal(m.requests.length, 2, 'the agent is asked once more, and only once')
+  const back = JSON.stringify(m.requests[1]!.messages.at(-1))
+  assert.match(back, /Not sent\. You started this message yourself[^"]*names a private matter \(\\"overdue\\"\)/)
+  assert.ok(back.includes(NOT_ENDED), 'and its end_turn is answered with why the wake goes on')
+  assert.deepEqual(texts(), [PLAIN_WORDS])
+  assert.equal(r.sent, 1)
+  assert.deepEqual(await q(`SELECT 1 FROM events WHERE user_id = $1 AND consumed_at IS NULL`, [u.id]), [], 'the reminder is used up only once it was said')
+})
+
+test('a plain message later in the same step does not hide the one that was held', opts, async () => {
+  const u = await person()
+  await events.add(u.id, 'timer', DUE)
+  const m = new ScriptedModel([
+    { calls: [sendCall(HELD_WORDS), sendCall('If it is already sorted, just say so and I will drop it.'), endCall] },
+    { calls: [sendCall(PLAIN_WORDS), endCall] },
+  ]).install()
+  await agentTurn(u.id)
+  m.done()
+  assert.deepEqual(texts(), ['If it is already sorted, just say so and I will drop it.', PLAIN_WORDS])
+})
+
+test('a message held alone in its step costs no extra step: the next end_turn ends the wake', opts, async () => {
+  const u = await person()
+  await events.add(u.id, 'timer', DUE)
+  const m = new ScriptedModel([
+    { calls: [sendCall(HELD_WORDS)] },
+    { calls: [sendCall(PLAIN_WORDS), endCall] },
+  ]).install()
+  await agentTurn(u.id)
+  m.done()
+  assert.equal(m.requests.length, 2)
+  assert.deepEqual(JSON.stringify(m.requests[1]!.messages.at(-1)).includes(NOT_ENDED), false, 'no end_turn was held back')
+  assert.deepEqual(texts(), [PLAIN_WORDS])
+})
+
+test('held, said again still naming it, and dropped: the wake ends there and never loops', opts, async () => {
+  const u = await person()
+  await events.add(u.id, 'timer', DUE)
+  const warn = console.warn
+  const warned: string[] = []
+  console.warn = (...a: unknown[]) => void warned.push(a.join(' '))
+  try {
+    const m = new ScriptedModel([
+      { calls: [sendCall(HELD_WORDS), endCall] },
+      { calls: [sendCall('Your City Fiber bill is overdue. Pay it today.'), endCall] },
+    ]).install()
+    const r = await agentTurn(u.id)
+    m.done()
+    assert.equal(m.requests.length, 2, 'one chance to say it again, and no third step')
+    assert.equal(r.sent, 0)
+    assert.deepEqual(texts(), [])
+    assert.equal(warned.filter((w) => w.includes('[discreet]')).length, 1, 'the drop is logged')
+    assert.doesNotMatch(warned.join(' '), /City Fiber|overdue|310/, 'without its words')
+  } finally {
+    console.warn = warn
+  }
+  // Both in one step: the second is dropped at once, and the step still does not end the wake before the agent has
+  // read both answers. It then ends.
+  wa.sent.length = 0
+  await events.add(u.id, 'timer', DUE)
+  const m2 = new ScriptedModel([
+    { calls: [sendCall(HELD_WORDS), sendCall('Your City Fiber bill is overdue.'), endCall] },
+    { calls: [endCall] },
+  ]).install()
+  console.warn = () => {}
+  try {
+    await agentTurn(u.id)
+  } finally {
+    console.warn = warn
+  }
+  m2.done()
+  assert.deepEqual(texts(), [])
+})
+
+test('a caption and a voice note held in the same step as end_turn are said again too', opts, async () => {
+  const u = await person()
+  await events.add(u.id, 'timer', DUE)
+  const m = new ScriptedModel([
+    { calls: [{ name: 'send_voice_note', input: { text: 'Your City Fiber bill is overdue. Pay it today.' } }, endCall] },
+    { calls: [sendCall(PLAIN_WORDS), endCall] },
+  ]).install()
+  await agentTurn(u.id)
+  m.done()
+  assert.deepEqual(texts(), [PLAIN_WORDS])
+  wa.sent.length = 0
+  await events.add(u.id, 'timer', DUE)
+  const m2 = new ScriptedModel([
+    { calls: [{ name: 'send_image', input: { url: 'https://example.com/bill.png', caption: 'Your overdue City Fiber bill' } }, endCall] },
+    { calls: [sendCall(PLAIN_WORDS), endCall] },
+  ]).install()
+  await agentTurn(u.id)
+  m2.done()
+  assert.deepEqual(texts(), [PLAIN_WORDS])
+})
+
+test('a step ends the wake only when no message was held in it for the first time', () => {
+  // Nothing held: the wake ends when the agent ended it, and not before.
+  assert.equal(stepEnds({ ended: true }), true)
+  assert.equal(stepEnds({ ended: false }), false)
+  // Held in this step: the wake goes on even though the agent ended it, and the mark is used up with the step.
+  const state = { ended: true, heldNow: true, held: 1 }
+  assert.equal(stepEnds(state), false)
+  assert.deepEqual(state, { ended: false, heldNow: false, held: 1 })
+  // The next step may end it.
+  state.ended = true
+  assert.equal(stepEnds(state), true)
 })
 
 test('in a real wake, the result of work they asked for is never held, and work Impulse began itself is', opts, async () => {

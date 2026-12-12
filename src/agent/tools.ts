@@ -32,7 +32,7 @@ import { inventory } from '../memory/inventory.ts'
 import { markProfileDue } from '../memory/profile.ts'
 import { forgetNote } from '../memory/forget.ts'
 import { AHEAD, aheadTool, bindAhead } from './ahead.ts'
-import { holdIfPrivate, type Discretion } from './discreet.ts'
+import { holdIfPrivate, NOT_ENDED, type Discretion } from './discreet.ts'
 import { AFTER_YES, askYes, PUBLIC_PHOTO, SHARE_FILE, yesFor } from '../connect/consent.ts'
 
 export interface TurnState extends Discretion {
@@ -677,6 +677,8 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       description: 'Finish this turn. Call it after your messages, or alone when nothing is worth saying.',
       input_schema: { type: 'object', properties: {}, additionalProperties: false },
       async run() {
+        // A message held earlier in this step has not been said again yet (discreet.ts stepEnds).
+        if (state.heldNow) return NOT_ENDED
         state.ended = true
         return 'ok'
       },
