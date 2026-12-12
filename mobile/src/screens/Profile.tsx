@@ -1,7 +1,8 @@
 // The one form after the first code: name, email, date of birth, gender. Impulse is for people 18 and over, and
 // the server checks that (src/web/auth.ts saveProfile). The same form as the web client's (web/src/routes/profile.tsx).
 import { useRef, useState } from 'react'
-import { KeyboardAvoidingView, Pressable, ScrollView, View, type TextInputInstance } from 'react-native'
+import { Pressable, ScrollView, View, type TextInputInstance } from 'react-native'
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import { AGE_HINT, GENDERS } from '@shared/signin'
 import { api, reason } from '@/lib/api'
 import { birthDate } from '@/lib/birth'
