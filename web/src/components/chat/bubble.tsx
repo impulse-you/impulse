@@ -399,7 +399,7 @@ function LinkCard({ p, mine, bleed }: { p: NonNullable<ChatItem['preview']>; min
       </a>
     )
   return (
-    <a {...open} className={cn('-mx-[calc(var(--bx)_-_var(--qi))] mb-1 flex overflow-hidden', habits() === 'ios' ? 'rounded-[calc(var(--br)_-_var(--qi))]' : 'rounded-[7px]', bleed ? '-mt-[calc(var(--by)_-_var(--qi))]' : 'mt-0.5', panel)}>
+    <a {...open} className={cn('-mx-[calc(var(--bx)_-_var(--qi))] mb-1 flex overflow-hidden', 'rounded-[calc(var(--br)_-_var(--qi))]', bleed ? '-mt-[calc(var(--by)_-_var(--qi))]' : 'mt-0.5', panel)}>
       {p.image ? <img src={p.image} alt="" {...drawn(p.image)} draggable={false} className="block size-[107px] shrink-0 self-start bg-white object-cover" /> : null}
       <span className="block min-h-[107px] min-w-0 flex-1 pb-[10px] pl-2 pr-2.5 pt-[9px] text-[13px]">
         <span className={cn('line-clamp-2 text-[12.5px] font-semibold leading-[17px]', ink)}>{p.title}</span>
@@ -474,7 +474,7 @@ function Quote({ r, onJump, names, group, slot, mine, top }: { r: NonNullable<Ch
     // On an iPhone, WhatsApp's measured on the owner's screenshots (2026-12-04): corners of 10, 8.5 below a sender's
     // name, the name's capitals 13 inside the top, the words 14 on lines of 18 (three at most) in a dark grey, 10 at
     // the foot, and 7 to the message's own words.
-    <button type="button" onClick={(e) => (e.stopPropagation(), onJump(r.id))} className={cn('-mx-[calc(var(--bx)_-_var(--qi))] flex w-[calc(100%_+_2*var(--bx)_-_2*var(--qi))] overflow-hidden text-left', ios ? 'mb-[7px] rounded-[calc(var(--br)_-_var(--qi))]' : 'mb-1.5 rounded-[7px]', top ? '-mt-[calc(var(--by)_-_var(--qi))]' : ios ? 'mt-[8.5px]' : 'mt-0.5', mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-black/[0.04] dark:bg-white/[0.06]')}>
+    <button type="button" onClick={(e) => (e.stopPropagation(), onJump(r.id))} className={cn('-mx-[calc(var(--bx)_-_var(--qi))] flex w-[calc(100%_+_2*var(--bx)_-_2*var(--qi))] overflow-hidden text-left', ios ? 'mb-[7px] rounded-[calc(var(--br)_-_var(--qi))]' : 'mb-1.5 rounded-[calc(var(--br)_-_var(--qi))]', top ? '-mt-[calc(var(--by)_-_var(--qi))]' : ios ? 'mt-[8.5px]' : 'mt-0.5', mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-black/[0.04] dark:bg-white/[0.06]')}>
       <span className="w-1 shrink-0" style={{ background: colour }} />
       <span className={cn('min-w-0', ios ? 'pb-[10px] pl-[11px] pr-2.5 pt-[8.5px]' : 'px-2.5 py-1.5')}>
         <span className={cn('block font-semibold', ios ? 'text-[15px] leading-[20px]' : 'text-[13px] leading-[1.35]')} style={{ color: colour }}>{names(r.from)}</span>
@@ -544,7 +544,7 @@ function CallRow({ item, onOpen, first, group }: { item: ChatItem; onOpen?: (i: 
       {/* A bubble with a panel a shade darker inside it, 4px in: a light circle with the call's arrow, the kind of
           call in bold, how it went, and the time at the bottom right. */}
       <button type="button" onClick={() => onOpen?.(item)} className={cn('chat-hover-ring min-w-[15rem] rounded-[var(--br)] p-1 text-left shadow-[var(--chat-bshadow)]', mine ? 'chat-mine bg-[var(--chat-out)] text-[var(--chat-out-ink)] [--chat-link:var(--chat-link-out)]' : 'bg-[var(--chat-in)] text-[var(--chat-in-ink)]')}>
-        <span className={cn('flex items-center gap-3 py-2.5 pl-2.5 pr-3', habits() === 'ios' ? 'rounded-[calc(var(--br)_-_4px)]' : 'rounded-[7px]', mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-black/[0.05] dark:bg-white/[0.06]')}>
+        <span className={cn('flex items-center gap-3 py-2.5 pl-2.5 pr-3', 'rounded-[calc(var(--br)_-_4px)]', mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-black/[0.05] dark:bg-white/[0.06]')}>
           <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-full', missed ? 'bg-[color-mix(in_srgb,var(--color-danger)_14%,transparent)] text-bad' : mine ? 'bg-white/15' : 'bg-[var(--chat-surface)] text-[var(--chat-ink)]')}>
             <Icon className="size-[18px]" strokeWidth={2.2} aria-hidden />
           </span>
