@@ -77,6 +77,14 @@ const Dated = createContext<DatedText | null>(null)
  * piece may redraw alone) counts nothing twice (review of PR #243).
  */
 interface DatedText { sent: Date; text: string; whens: () => When[]; used: Map<string, number>; given: Map<string, number> }
+
+/**
+ * A card's corners inside a message: the message's own less the inset where the card meets the message's corner (at
+ * its top, at its foot), and the small card corner (--qr) where it does not, so no big curve sits in the middle of a
+ * message, with words beside or below it (the owner's screenshot of a link's card, 2026-12-13).
+ */
+const cardCorners = (top?: boolean, bottom?: boolean) => cn('rounded-[var(--qr)]', top ? 'rounded-t-[calc(var(--br)_-_var(--qi))]' : '', bottom ? 'rounded-b-[calc(var(--br)_-_var(--qi))]' : '')
+
 function datedText(text: string, sent: Date): DatedText {
   let whens: When[] | undefined
   return { sent, text, whens: () => (whens ??= findWhens(text, sent)), used: new Map(), given: new Map() }
@@ -257,7 +265,7 @@ function Gallery({ files, onOpen, meta, sending, top, bottom, flush }: { files: 
   return (
     // A card's inset inside the bubble's edge (--qi): the bubble a thin rim around it. Flush, it runs to the edges
     // and is rounded only where it meets the bubble's own corners.
-    <div className={cn('relative overflow-hidden', flush ? cn('-mx-[var(--bx)]', top ? '-mt-[var(--by)] rounded-t-[var(--br)]' : '', bottom ? '-mb-[var(--bb)] rounded-b-[var(--br)]' : '') : cn('-mx-[calc(var(--bx)_-_var(--qi))] rounded-[calc(var(--br)_-_var(--qi))]', top ? '-mt-[calc(var(--by)_-_var(--qi))]' : '', bottom ? '-mb-[calc(var(--bb)_-_var(--qi))]' : ''), one ? '' : 'grid grid-cols-2 gap-0.5')}>
+    <div className={cn('relative overflow-hidden', flush ? cn('-mx-[var(--bx)]', top ? '-mt-[var(--by)] rounded-t-[var(--br)]' : '', bottom ? '-mb-[var(--bb)] rounded-b-[var(--br)]' : '') : cn('-mx-[calc(var(--bx)_-_var(--qi))]', cardCorners(top, bottom), top ? '-mt-[calc(var(--by)_-_var(--qi))]' : '', bottom ? '-mb-[calc(var(--bb)_-_var(--qi))]' : ''), one ? '' : 'grid grid-cols-2 gap-0.5')}>
       {shown.map((f, i) => (
         <button
           key={f.url}
@@ -399,7 +407,7 @@ function LinkCard({ p, mine, bleed }: { p: NonNullable<ChatItem['preview']>; min
       </a>
     )
   return (
-    <a {...open} className={cn('-mx-[calc(var(--bx)_-_var(--qi))] mb-1 flex overflow-hidden', 'rounded-[calc(var(--br)_-_var(--qi))]', bleed ? '-mt-[calc(var(--by)_-_var(--qi))]' : 'mt-0.5', panel)}>
+    <a {...open} className={cn('-mx-[calc(var(--bx)_-_var(--qi))] mb-1 flex overflow-hidden', cardCorners(bleed), bleed ? '-mt-[calc(var(--by)_-_var(--qi))]' : 'mt-0.5', panel)}>
       {p.image ? <img src={p.image} alt="" {...drawn(p.image)} draggable={false} className="block size-[107px] shrink-0 self-start bg-white object-cover" /> : null}
       <span className="block min-h-[107px] min-w-0 flex-1 pb-[10px] pl-2 pr-2.5 pt-[9px] text-[13px]">
         <span className={cn('line-clamp-2 text-[12.5px] font-semibold leading-[17px]', ink)}>{p.title}</span>
@@ -474,7 +482,7 @@ function Quote({ r, onJump, names, group, slot, mine, top }: { r: NonNullable<Ch
     // On an iPhone, WhatsApp's measured on the owner's screenshots (2026-12-04): corners of 10, 8.5 below a sender's
     // name, the name's capitals 13 inside the top, the words 14 on lines of 18 (three at most) in a dark grey, 10 at
     // the foot, and 7 to the message's own words.
-    <button type="button" onClick={(e) => (e.stopPropagation(), onJump(r.id))} className={cn('-mx-[calc(var(--bx)_-_var(--qi))] flex w-[calc(100%_+_2*var(--bx)_-_2*var(--qi))] overflow-hidden text-left', ios ? 'mb-[7px] rounded-[calc(var(--br)_-_var(--qi))]' : 'mb-1.5 rounded-[calc(var(--br)_-_var(--qi))]', top ? '-mt-[calc(var(--by)_-_var(--qi))]' : ios ? 'mt-[8.5px]' : 'mt-0.5', mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-black/[0.04] dark:bg-white/[0.06]')}>
+    <button type="button" onClick={(e) => (e.stopPropagation(), onJump(r.id))} className={cn('-mx-[calc(var(--bx)_-_var(--qi))] flex w-[calc(100%_+_2*var(--bx)_-_2*var(--qi))] overflow-hidden text-left', ios ? 'mb-[7px]' : 'mb-1.5', cardCorners(top), top ? '-mt-[calc(var(--by)_-_var(--qi))]' : ios ? 'mt-[8.5px]' : 'mt-0.5', mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-black/[0.04] dark:bg-white/[0.06]')}>
       <span className="w-1 shrink-0" style={{ background: colour }} />
       <span className={cn('min-w-0', ios ? 'pb-[10px] pl-[11px] pr-2.5 pt-[8.5px]' : 'px-2.5 py-1.5')}>
         <span className={cn('block font-semibold', ios ? 'text-[15px] leading-[20px]' : 'text-[13px] leading-[1.35]')} style={{ color: colour }}>{names(r.from)}</span>
@@ -544,7 +552,7 @@ function CallRow({ item, onOpen, first, group }: { item: ChatItem; onOpen?: (i: 
       {/* A bubble with a panel a shade darker inside it, a card's inset in: a light circle with the call's arrow, the kind of
           call in bold, how it went, and the time at the bottom right. */}
       <button type="button" onClick={() => onOpen?.(item)} className={cn('chat-hover-ring min-w-[15rem] rounded-[var(--br)] p-[var(--qi)] text-left shadow-[var(--chat-bshadow)]', mine ? 'chat-mine bg-[var(--chat-out)] text-[var(--chat-out-ink)] [--chat-link:var(--chat-link-out)]' : 'bg-[var(--chat-in)] text-[var(--chat-in-ink)]')}>
-        <span className={cn('flex items-center gap-3 py-2.5 pl-2.5 pr-3', 'rounded-[calc(var(--br)_-_var(--qi))]', mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-black/[0.05] dark:bg-white/[0.06]')}>
+        <span className={cn('flex items-center gap-3 py-2.5 pl-2.5 pr-3', cardCorners(true, true), mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-black/[0.05] dark:bg-white/[0.06]')}>
           <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-full', missed ? 'bg-[color-mix(in_srgb,var(--color-danger)_14%,transparent)] text-bad' : mine ? 'bg-white/15' : 'bg-[var(--chat-surface)] text-[var(--chat-ink)]')}>
             <Icon className="size-[18px]" strokeWidth={2.2} aria-hidden />
           </span>
@@ -654,7 +662,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
         {name}
         {/* A tap opens it full screen. The button lies over the map rather than around it, so the map's credit line
             is not part of its name. */}
-        <div className={cn('relative -mx-[calc(var(--bx)_-_var(--qi))] overflow-hidden rounded-[calc(var(--br)_-_var(--qi))]', name ? 'mt-0.5' : '-mt-[calc(var(--by)_-_var(--qi))]')}>
+        <div className={cn('relative -mx-[calc(var(--bx)_-_var(--qi))] overflow-hidden', cardCorners(!name), name ? 'mt-0.5' : '-mt-[calc(var(--by)_-_var(--qi))]')}>
           {l ? <MapThumb lat={l.lat} lon={l.lon} width={256} height={140} /> : <div className="h-[140px] bg-[var(--chat-press)]" />}
           <button type="button" onClick={(e) => (e.stopPropagation(), l && p.onOpenLocation?.(item))} className="absolute inset-0" aria-label={named ? `Open ${l!.label}` : 'Open location'} />
         </div>

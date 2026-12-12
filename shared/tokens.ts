@@ -68,7 +68,9 @@ export function alpha(hex: string, a: number): string {
  * card inside it (a call, a quote, a link's card, a picture or map) sits in from its edge, and how far its words sit
  * in from its sides and from its top and foot, so they keep clear of the round corners (the owner, 2026-12-13: on
  * the web they nearly touched them). A card's corners are the radius less its inset, so the two curves run side by
- * side. web/src/styles.css writes these again as --br, --qi, --bx, --by and --bb, and tests/tokens.test.ts holds them
+ * side. Where such a card does not meet the message's corner (its foot, with words below it) its corners are `card`,
+ * small and the same everywhere, so no big curve sits in the middle of a message (the owner, 2026-12-13).
+ * web/src/styles.css writes these again as --br, --qi, --bx, --by, --bb and --qr, and tests/tokens.test.ts holds them
  * equal.
  */
-export const BUBBLE = { radius: 22, inset: 4, padX: 16, padY: 11 } as const
+export const BUBBLE = { radius: 22, inset: 4, padX: 16, padY: 11, card: 14 } as const
