@@ -1,5 +1,5 @@
 // How the chat shows Impulse is working: three dots sit in a small bubble where its next message will be. (Its
-// mark at the top is written again and again meanwhile: ui/Mark.tsx.)
+// mark at the top has ink flowing through it meanwhile: ui/Mark.tsx.)
 import { useEffect } from 'react'
 import { View } from 'react-native'
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated'

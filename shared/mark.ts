@@ -56,9 +56,16 @@ export function markLength(): number {
 /** How heavy the line is for a mark drawn `size` points across: heavier when small, so it stays a line. */
 export const markWeight = (size: number): number => (size >= 72 ? 2.4 : size >= 40 ? 2.8 : size >= 28 ? 3.4 : size >= 20 ? 4.4 : 5.6)
 
-/** How long one writing of the mark takes while Impulse works, and how much of that it rests written. */
-export const MARK_WRITE_MS = 1800
-export const MARK_WRITE_REST = 0.3
+/**
+ * While Impulse works, ink flows through the mark from the i to the end of the m, without stopping: a stretch of the
+ * stroke in full ink travels along a faint whole one, and as it leaves at one end it comes in at the other. This is
+ * how much of the stroke that stretch is, and how long it takes to travel the stroke once. The stretch and the gap
+ * behind it are the whole stroke together, so the motion has no seam and never starts over.
+ */
+export const MARK_FLOW_PART = 0.62
+export const MARK_FLOW_MS = 1600
+/** How strongly the whole mark shows under the flowing ink. */
+export const MARK_FLOW_UNDER = 0.26
 
 export interface MarkPicture {
   /** The picture's size in pixels. */

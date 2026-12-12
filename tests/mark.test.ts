@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { MARK_BOX, MARK_CURVES, MARK_DOT, MARK_START, markLength, markPath, markPoints, markSvg, markWeight } from '../shared/mark.ts'
+import { MARK_BOX, MARK_CURVES, MARK_DOT, MARK_FLOW_MS, MARK_FLOW_PART, MARK_START, markLength, markPath, markPoints, markSvg, markWeight } from '../shared/mark.ts'
 import { DARK, LIGHT } from '../shared/tokens.ts'
 import { MARK_FILES } from '../scripts/brand-mark.ts'
 
@@ -62,4 +62,22 @@ test('the printed "im" is gone: no old avatar or icon file is left or named', ()
   for (const p of ['web/index.html', 'src/pages/pages.ts', 'web/src/components/chat/wa-icons.tsx', 'mobile/scripts/brand.sh']) {
     assert.ok(!/impulse-(avatar|icon)-(light|dark)/.test(readFileSync(root + p, 'utf8')), p)
   }
+})
+
+test('while Impulse works the ink flows through the mark without a break, at one pace on the web and in the app', () => {
+  // The owner, 2026-12-12: the stroke was drawn, wiped and drawn again, which read as starting over each time. Now a
+  // stretch of ink travels along a faint whole "im", entering at one end as it leaves the other.
+  assert.ok(MARK_FLOW_PART > 0.4 && MARK_FLOW_PART < 0.8, 'a stretch of the stroke, not all of it and not a dot')
+  assert.ok(MARK_FLOW_MS >= 1200 && MARK_FLOW_MS <= 2400)
+  const css = readFileSync(root + 'web/src/styles.css', 'utf8')
+  // On the web the stroke counts as 100 long. The ink and the gap after it add up to the whole stroke, so when the
+  // pattern has moved by one stroke it is where it began, and the loop has no seam.
+  const ink = Math.round(MARK_FLOW_PART * 100)
+  assert.ok(css.includes(`stroke-dasharray: ${ink} ${100 - ink};`), `the web's dash is ${ink} of ink and ${100 - ink} of gap`)
+  assert.ok(css.includes(`animation: impulse-flow ${MARK_FLOW_MS}ms linear infinite;`), 'at the shared pace, never easing in or out')
+  assert.match(css, /@keyframes impulse-flow \{ from \{ stroke-dashoffset: 100; \} to \{ stroke-dashoffset: 0; \} \}/)
+  assert.ok(!css.includes('impulse-write'), 'the motion that started over is gone')
+  // The app moves the same pattern by the stroke's own length.
+  const app = readFileSync(root + 'mobile/src/ui/Mark.tsx', 'utf8')
+  assert.ok(app.includes('MARK_FLOW_PART') && app.includes('MARK_FLOW_MS') && app.includes('Easing.linear') && !app.includes('withSequence'))
 })

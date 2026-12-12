@@ -1,12 +1,13 @@
 // Impulse's mark in the app: "im" written by hand in one stroke, with a dot (shared/mark.ts, issue #363). It is drawn
 // from the same numbers as the web client's and the pictures Android shows, so there is one mark everywhere.
 //
-// While Impulse works the pen writes the mark again and again: the stroke is drawn from its start to its end, rests,
-// and starts over. With "reduce motion" on in the phone's settings it stays still.
+// While Impulse works, ink flows through the mark from one end to the other without stopping: a stretch of the stroke
+// in full ink travels along a faint whole one, and as it leaves at one end it comes in at the other. With "reduce
+// motion" on in the phone's settings the mark stays whole and still.
 import { useEffect } from 'react'
-import Animated, { cancelAnimation, Easing, useAnimatedProps, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated'
+import Animated, { cancelAnimation, Easing, useAnimatedProps, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated'
 import Svg, { Circle, G, Path } from 'react-native-svg'
-import { MARK_BOX, MARK_DOT, MARK_WRITE_MS, MARK_WRITE_REST, markLength, markPath, markWeight } from '@shared/mark'
+import { MARK_BOX, MARK_DOT, MARK_FLOW_MS, MARK_FLOW_PART, MARK_FLOW_UNDER, markLength, markPath, markWeight } from '@shared/mark'
 import { useTheme } from '../theme'
 
 const Stroke = Animated.createAnimatedComponent(Path)
@@ -23,17 +24,20 @@ export function Mark({ size, working = false, disc = true }: { size: number; wor
   const { c } = useTheme()
   const still = useReducedMotion()
   const offset = useSharedValue(0)
+  const flowing = working && !still
   useEffect(() => {
-    if (working && !still) {
+    if (flowing) {
+      // The pattern of ink and gap is one stroke long, so moving it by one stroke brings it back to where it began:
+      // each round starts exactly where the last one ended, and nothing is seen to start over.
       offset.value = LENGTH
-      offset.value = withRepeat(withSequence(withTiming(0, { duration: MARK_WRITE_MS * (1 - MARK_WRITE_REST), easing: Easing.inOut(Easing.ease) }), withDelay(MARK_WRITE_MS * MARK_WRITE_REST, withTiming(LENGTH, { duration: 0 }))), -1)
+      offset.value = withRepeat(withTiming(0, { duration: MARK_FLOW_MS, easing: Easing.linear }), -1)
     } else {
       cancelAnimation(offset)
       offset.value = 0
     }
     return () => cancelAnimation(offset)
-  }, [working, still, offset])
-  const written = useAnimatedProps(() => ({ strokeDashoffset: offset.value }))
+  }, [flowing, offset])
+  const flow = useAnimatedProps(() => ({ strokeDashoffset: offset.value }))
   const scale = disc ? SCALE : 1
   const pad = (MARK_BOX * (1 - scale)) / 2
   const weight = markWeight(size * scale) / scale
@@ -41,7 +45,9 @@ export function Mark({ size, working = false, disc = true }: { size: number; wor
     <Svg width={size} height={size} viewBox={`0 0 ${MARK_BOX} ${MARK_BOX}`} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       {disc ? <Circle cx={MARK_BOX / 2} cy={MARK_BOX / 2} r={MARK_BOX / 2 - 0.6} fill={c.surface} stroke={c.line} strokeWidth={1.2} /> : null}
       <G transform={`translate(${pad} ${pad}) scale(${scale})`}>
-        <Stroke d={D} fill="none" stroke={c.ink} strokeWidth={weight * scale} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={[LENGTH, LENGTH]} animatedProps={written} />
+        {/* The whole mark, faint, under the ink that flows along it. */}
+        {flowing ? <Path d={D} fill="none" stroke={c.ink} strokeWidth={weight * scale} strokeLinecap="round" strokeLinejoin="round" opacity={MARK_FLOW_UNDER} /> : null}
+        <Stroke d={D} fill="none" stroke={c.ink} strokeWidth={weight * scale} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={flowing ? [LENGTH * MARK_FLOW_PART, LENGTH * (1 - MARK_FLOW_PART)] : undefined} animatedProps={flow} />
         <Circle cx={MARK_DOT.cx} cy={MARK_DOT.cy} r={Math.max(MARK_DOT.r, weight * scale * 0.82)} fill={c.ink} />
       </G>
     </Svg>

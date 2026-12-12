@@ -29,11 +29,11 @@ export function TopBar({ left, middle, right }: { left?: ReactNode; middle?: Rea
   )
 }
 
-/** Impulse's mark as a button. While Impulse is working the pen writes the mark again and again. */
+/** Impulse's mark as a button. While Impulse is working, ink flows through the mark without stopping. */
 export function ImpulseButton({ busy, onPress }: { busy: boolean; onPress: () => void }) {
   return (
     <Round label={busy ? 'Settings. Impulse is working' : 'Settings'} size={52} onPress={onPress}>
-      {/* Impulse's mark. While Impulse works the pen writes it again and again (ui/Mark.tsx). */}
+      {/* Impulse's mark. While Impulse works, ink flows through it from one end to the other (ui/Mark.tsx). */}
       <Mark size={40} disc={false} working={busy} />
     </Round>
   )

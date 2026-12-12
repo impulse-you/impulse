@@ -55,8 +55,8 @@ export const MaterialArchive = material('M20.54 5.23l-1.39-1.68C18.88 3.21 18.47
 /**
  * Impulse's picture: its mark, "im" written by hand in one stroke (shared/mark.ts), in ink on a light disc, and in
  * dark the other way round. It is drawn here and not fetched as a file, so it follows the theme by itself and can
- * move: while Impulse works (`working`) the pen writes the mark again and again, as Instinct's figure turns into a
- * scribble. With "reduce motion" on it stays still.
+ * move: while Impulse works (`working`) ink flows through the mark from one end to the other without stopping, as
+ * Instinct's figure turns into a scribble. With "reduce motion" on it stays still.
  *
  * `tone` fixes it to one theme's colours where what is behind it does not follow the theme (the call's screen).
  */
@@ -68,6 +68,8 @@ export function ImpulseAvatar({ className, tone, working }: { className?: string
       <rect width={MARK_BOX} height={MARK_BOX} className="impulse-mark-disc" />
       <circle cx={MARK_BOX / 2} cy={MARK_BOX / 2} r={MARK_BOX / 2 - 0.6} className="impulse-mark-ring" />
       <g transform={`translate(${(MARK_BOX * (1 - MARK_SCALE)) / 2} ${(MARK_BOX * (1 - MARK_SCALE)) / 2}) scale(${MARK_SCALE})`}>
+        {/* The whole mark, faint, under the ink that flows along it. */}
+        {working ? <path d={STROKE} className="impulse-mark-under" /> : null}
         <path d={STROKE} pathLength={100} className="impulse-mark-stroke" />
         <circle cx={MARK_DOT.cx} cy={MARK_DOT.cy} r={MARK_DOT.r + 0.5} className="impulse-mark-dot" />
       </g>
