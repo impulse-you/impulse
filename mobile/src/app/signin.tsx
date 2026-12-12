@@ -39,7 +39,8 @@ export default function SignIn() {
   const [error, setError] = useState<string>()
   const [wait, setWait] = useState(0)
   const [sent, setSent] = useState<{ via?: string; again: boolean }>()
-  const check = useHumanCheck(!!cfg.data?.turnstileSiteKey)
+  // Whether a check is set up is known only once the server's settings have arrived.
+  const check = useHumanCheck(cfg.data ? !!cfg.data.turnstileSiteKey : undefined)
   const codeField = useRef<TextInputInstance>(null)
 
   useEffect(() => {
@@ -157,7 +158,14 @@ export default function SignIn() {
           )}
           {/* The human check lives outside both steps, so it is still there to answer for a resend. */}
           {check.view}
-          {waitingForCheck && e164 ? <T v="fine" tone="faint" style={{ textAlign: 'center' }}>Checking that you are human. If a box appears above, tap it.</T> : null}
+          {cfg.isError ? (
+            // The server's settings never arrived, so the check cannot start: said plainly, with a way to try again.
+            <Pressable accessibilityRole="button" onPress={() => void cfg.refetch()}>
+              <T v="fine" tone="bad" style={{ textAlign: 'center' }}>Impulse could not be reached. Tap here to try again.</T>
+            </Pressable>
+          ) : waitingForCheck && e164 ? (
+            <T v="fine" tone="faint" style={{ textAlign: 'center' }}>Checking that you are human. If a box appears above, tap it.</T>
+          ) : null}
           {step === 'phone' ? (
             <T v="fine" tone="faint" style={{ marginTop: 4 }}>
               {LEGAL_LEAD}

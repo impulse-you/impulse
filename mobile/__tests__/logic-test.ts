@@ -522,3 +522,22 @@ describe('what may be attached to one message', () => {
     expect(sentAsIs('image/heic')).toBe(false)
   })
 })
+
+describe('the human check on the sign-in screen', () => {
+  const { answerFor } = require('../src/lib/check-rules') as typeof import('../src/lib/check-rules')
+
+  test('until the server has said whether a check is set up, there is no answer to send, so Send code waits', () => {
+    expect(answerFor(undefined, undefined)).toBeUndefined()
+    expect(answerFor(undefined, 'tok')).toBeUndefined()
+  })
+
+  test('where a check is set up, the answer is the one it gave, and there is none until it has', () => {
+    expect(answerFor(true, undefined)).toBeUndefined()
+    expect(answerFor(true, 'tok-123')).toBe('tok-123')
+  })
+
+  test("where none is set up (a developer's machine) the empty answer goes at once", () => {
+    expect(answerFor(false, undefined)).toBe('')
+    expect(answerFor(false, 'stale')).toBe('')
+  })
+})

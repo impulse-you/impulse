@@ -4,7 +4,8 @@
 // An answer is good for one request for a code: after each, `reset` asks for a fresh one.
 import { useCallback, useRef, useState } from 'react'
 import { View } from 'react-native'
-import { Web, type WebHandle } from './Web'
+import { FRAMES, Web, type WebHandle } from './Web'
+import { answerFor } from '../lib/check-rules'
 import { API } from '../lib/config'
 
 export interface HumanCheck {
@@ -16,8 +17,11 @@ export interface HumanCheck {
   view: React.ReactNode
 }
 
-/** `needed` is false where no check is set up (a developer's machine): then nothing is drawn or waited for. */
-export function useHumanCheck(needed: boolean): HumanCheck {
+/**
+ * `needed` is false where no check is set up (a developer's machine): then nothing is drawn or waited for. It is
+ * undefined until the server has said which: then nothing is drawn, and there is no answer yet.
+ */
+export function useHumanCheck(needed: boolean | undefined): HumanCheck {
   const [token, setToken] = useState<string>()
   const web = useRef<WebHandle>(null)
   const reset = useCallback(() => {
@@ -29,6 +33,7 @@ export function useHumanCheck(needed: boolean): HumanCheck {
       <Web
         ref={web}
         source={{ uri: `${API}/app/check` }}
+        originWhitelist={FRAMES}
         style={{ width: 320, height: 72, backgroundColor: 'transparent' }}
         scrollEnabled={false}
         overScrollMode="never"
@@ -44,5 +49,5 @@ export function useHumanCheck(needed: boolean): HumanCheck {
       />
     </View>
   ) : null
-  return { token: needed ? token : '', reset, view }
+  return { token: answerFor(needed, token), reset, view }
 }
