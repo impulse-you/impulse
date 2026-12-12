@@ -64,6 +64,19 @@ test('"On WhatsApp" is shown where the app changes, never for the app itself, a 
   assert.deepEqual(CHANNEL_NAME, { whatsapp: 'WhatsApp', messages: 'Messages', telegram: 'Telegram', email: 'Email' })
 })
 
+test('the web chat names no app a message came from, and a change of app does not break a run there', () => {
+  // The owner, 2026-12-13: no "On WhatsApp" or "On Telegram" in the web chat. The Android app keeps its labels.
+  const items = [
+    item({ at: at(3, 9, 0), channel: 'app' }),
+    item({ at: at(3, 9, 1), channel: 'whatsapp' }),
+    item({ at: at(3, 9, 2), channel: 'telegram' }),
+  ]
+  const web = placeAll(items, { apps: false }).flatMap((d) => d.rows)
+  assert.deepEqual(web.map((x) => x.label), [undefined, undefined, undefined])
+  assert.deepEqual(web.map((x) => x.first), [true, false, false], 'one run, as the sender is the same')
+  assert.deepEqual(rows(items).map((x) => x.label), [undefined, 'WhatsApp', 'Telegram'], 'unchanged where it is asked for')
+})
+
 test('a call or a note in another app neither gets a label nor changes the app the next message is compared with', () => {
   const r = rows([
     item({ at: at(3, 9, 0), channel: 'whatsapp' }),

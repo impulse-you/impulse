@@ -259,7 +259,8 @@ export interface Placed {
   label?: string
 }
 /** The conversation cut into days, each message knowing whether it starts a run and whether to label its app. */
-export function placeAll(items: ChatItem[]): Array<{ day: string; at: string; rows: Placed[] }> {
+export function placeAll(items: ChatItem[], o: { /** Name the app a message came from where it changes (the Android app does; the web chat does not, the owner 2026-12-13). */ apps?: boolean } = {}): Array<{ day: string; at: string; rows: Placed[] }> {
+  const apps = o.apps !== false
   const days: Array<{ day: string; at: string; rows: Placed[] }> = []
   let prev: ChatItem | undefined
   let lastChannel = 'app'
@@ -276,7 +277,7 @@ export function placeAll(items: ChatItem[]): Array<{ day: string; at: string; ro
     const first = !prev || item.kind === 'note' || prev.kind === 'note' || prev.from !== item.from
     let label: string | undefined
     if (!inline) {
-      if (item.channel !== lastChannel && CHANNEL_NAME[item.channel]) label = CHANNEL_NAME[item.channel]
+      if (apps && item.channel !== lastChannel && CHANNEL_NAME[item.channel]) label = CHANNEL_NAME[item.channel]
       lastChannel = item.channel
     }
     days.at(-1)!.rows.push({ item, first: first || !!label, last: true, ...(label ? { label } : {}) })

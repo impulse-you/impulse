@@ -287,7 +287,8 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
   const drawn = Math.max(CAP, unreadAt >= 0 ? all.length - unreadAt + 1 : 0)
   const capped = atBottom && !uncapped.current && all.length > drawn + 20
   const shown = useMemo(() => (capped ? all.slice(-drawn) : all), [all, capped, drawn])
-  const days = useMemo(() => placeAll(shown), [shown])
+  // No "On WhatsApp" over a message: the web chat shows one conversation, wherever each part of it was said.
+  const days = useMemo(() => placeAll(shown, { apps: false }), [shown])
   // The order of this chat's messages for the one voice player, so the note after a note plays next, even once
   // the chat is closed (lib/voice-player.ts).
   useEffect(() => {
@@ -808,7 +809,7 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
         {/* Said once at the top of their own chat, not again in each of its threads. */}
         {!isGroup && !topic && chat.loaded ? (
           <div className="mx-auto my-3 max-w-sm rounded-[11px] bg-[var(--chat-note)] px-3 py-2 text-center text-[12.5px] leading-snug text-[var(--chat-ink-soft)]">
-            Your whole conversation with Impulse, from every app, is here. Messages sent on WhatsApp, Messages, Telegram or email are marked.
+            Your whole conversation with Impulse, from every app, is here.
           </div>
         ) : null}
         {days.map((d) => (
