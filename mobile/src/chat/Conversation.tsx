@@ -15,6 +15,8 @@ import { ready, type Picked } from '../lib/attach'
 import { sizeOf, upload } from '../lib/upload'
 import { openLink } from '../lib/open'
 import { useChat, type ThreadInfo } from '../lib/use-chat'
+import { useKeyboardUp } from '../lib/keyboard'
+import { footRoom } from './foot'
 import { rowsOf, type Row } from './rows'
 import { readWords, type Status } from './status'
 import { F, useTheme } from '../theme'
@@ -97,6 +99,7 @@ export function Conversation({ thread, top, topHeight }: ConversationProps) {
   }
   const who = (from: string) => (from === 'me' ? 'You' : from === 'impulse' ? 'Impulse' : (names.get(from) ?? 'Someone'))
 
+  const keyboardUp = useKeyboardUp()
   const empty = chat.loaded && !rows.length
   return (
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: c.paper }}>
@@ -162,7 +165,8 @@ export function Conversation({ thread, top, topHeight }: ConversationProps) {
         ) : null}
       </View>
       {chat.loaded && chat.error ? <T v="fine" tone="faint" style={{ textAlign: 'center', paddingBottom: 6, paddingHorizontal: 24 }}>{chat.error}</T> : null}
-      <View style={{ paddingBottom: insets.bottom }}>
+      {/* The home bar's room under the field, and none while the keyboard is up: the keyboard covers that strip. */}
+      <View style={{ paddingBottom: footRoom(keyboardUp, insets.bottom) }}>
         <Composer
           thread={thread}
           onSend={send}
