@@ -69,6 +69,12 @@ export function fromBase64(b64: string): Uint8Array {
 }
 
 /** The phone sound's rate, and one frame of it: 20 ms. */
+/**
+ * How long "Call ended" stays on screen before the call's screen closes by itself, on the web and in the app, as a phone's
+ * own call screen does (the owner, 2026-12-13: in the app it stayed for ever). A failed call stays, with its reason.
+ */
+export const ENDED_SHOWN_MS = 1200
+
 export const RATE = 8000
 export const FRAME = 160
 

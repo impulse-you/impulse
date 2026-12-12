@@ -1,11 +1,13 @@
 // The screen of a call inside the app (issue #359): who is called, how long, and Mute, Speaker and End. Going Back
 // leaves the call running, under a bar on the chat that returns here (CallBar).
+import { useEffect } from 'react'
 import { Pressable, View } from 'react-native'
 import { router } from 'expo-router'
 import { ChevronDown, Mic, MicOff, Phone, PhoneOff, Volume2 } from 'lucide-react-native'
 import { useCallSeconds } from '@/call/clock'
 import { calleeName, closeCall, endCall, setMuted, setSpeaker, startCall, useCall } from '@/call/session'
-import { callLine, onCall } from '@/call/steps'
+import { callLine, closesBySelf, onCall } from '@/call/steps'
+import { ENDED_SHOWN_MS } from '@shared/call'
 import { Round, Screen, T } from '@/ui/kit'
 import { F, useTheme } from '@/theme'
 
@@ -19,6 +21,14 @@ export default function Call() {
     if (router.canGoBack()) router.back()
     else router.replace('/')
   }
+  // A call that ended closes its screen a moment later by itself, as the web's does. A failed one stays, with why.
+  const ended = closesBySelf(call.at)
+  useEffect(() => {
+    if (!ended) return
+    const t = setTimeout(leave, ENDED_SHOWN_MS)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ended])
 
   return (
     <Screen>
