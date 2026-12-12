@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils'
 
 function Avatar({ c, className }: { c: ChatRow; className?: string }) {
   return (
-    <span className={cn('block shrink-0 overflow-hidden rounded-full bg-ink', className)}>
+    <span className={cn('block shrink-0 overflow-hidden rounded-full', c.isGroup ? 'bg-ink' : '', className)}>
       {c.isGroup ? (
         <GroupFace picture={c.picture} size="md" />
       ) : (

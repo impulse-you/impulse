@@ -89,3 +89,13 @@ test("the ring round the mark is whole: no part of it is cut by its picture's ed
     if (m) assert.ok(Number(m[2]) + Number(m[3]) / 2 < Number(m[1]) / 2, path)
   }
 })
+
+test("nothing behind Impulse's mark on the web has a colour of its own, which would show round its edge", () => {
+  // The owner's screenshots, 2026-12-13: the chat list's round frame was ink, the light colour in the dark theme, and
+  // showed round the mark's edge as a second, rough ring. A frame that holds the mark is coloured only for a group.
+  const dir = root + 'web/src/components/chat/'
+  for (const f of ['row.tsx', 'row-menus.tsx', 'conversation-parts.tsx', 'sheets.tsx', 'forward.tsx']) {
+    const src = readFileSync(dir + f, 'utf8')
+    assert.doesNotMatch(src, /rounded-full bg-ink/, `${f} frames the mark in ink`)
+  }
+})
