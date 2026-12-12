@@ -91,6 +91,10 @@ cd mobile
 npx expo run:android --device
 ```
 
+The app's icon, its splash and Impulse's own picture are in `mobile/assets/brand/`, made from the brand files in
+`web/public/brand/` by `bash mobile/scripts/brand.sh`. They are kept in the repository. Run the script again when
+a brand file changes, and commit what it makes.
+
 The `android/` folder is generated each time. Never edit it by hand: native settings are in `app.json`,
 `app.config.js` and the plugins in `mobile/plugins/`.
 
