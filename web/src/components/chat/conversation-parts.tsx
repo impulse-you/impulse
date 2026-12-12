@@ -1,7 +1,7 @@
 // Pieces of the open conversation's screen (routes/chat.tsx Conversation), drawn here so the conversation itself
 // keeps to its state, scrolling and sending: the name in the header, the jump-down button, the bar for picked
 // messages and a computer's search panel. Each draws only what it is given.
-import { ChevronDown, Copy, Forward, Search, Star, StarOff, Trash2, X } from 'lucide-react'
+import { ChevronDown, Copy, Forward, Search, Star, StarOff, Trash2, X, MessageSquare } from 'lucide-react'
 import { dayLabel, presence, timeLabel, type ChatItem } from '@/lib/chat'
 import { habits } from '@/lib/habits'
 import { hapticTap, tick } from '@/lib/haptics'
@@ -15,8 +15,8 @@ import { GroupFace, ImpulseAvatar, SymbolArrowDownRounded, SymbolDoubleDown } fr
  * The chat's picture, name and the line under it ("online", "typing…", a group's members), which opens its info.
  * `pill` is an iPhone's: the name in a glass pill over the wallpaper. Otherwise it fills the header's bar.
  */
-export function ChatTitle({ pill, title, isGroup, picture, members, busy, onOpen }: { pill: boolean; title: string; isGroup: boolean; picture?: string; members?: Array<{ id: string; name: string }>; busy: boolean; onOpen: () => void }) {
-  const face = isGroup ? <GroupFace picture={picture} size="sm" /> : <ImpulseAvatar className="size-full" working={busy} />
+export function ChatTitle({ pill, title, isGroup, picture, members, busy, onOpen, thread }: { /** A thread of the chat: a speech bubble for its face, and the mark writing while Impulse works, as in Instinct's app. */ thread?: boolean; pill: boolean; title: string; isGroup: boolean; picture?: string; members?: Array<{ id: string; name: string }>; busy: boolean; onOpen: () => void }) {
+  const face = isGroup ? <GroupFace picture={picture} size="sm" /> : thread && !busy ? <span className="flex size-full items-center justify-center rounded-full bg-[var(--chat-surface)] ring-1 ring-[var(--chat-line)]"><MessageSquare className="size-[45%] text-[var(--chat-ink)]" aria-hidden /></span> : <ImpulseAvatar className="size-full" working={busy} />
   const under = isGroup ? (busy ? 'Impulse is typing…' : (members?.map((m) => m.name).join(', ') ?? '')) : presence(busy)
   if (pill)
     return (

@@ -63,8 +63,7 @@ export function topicLabel(t: ChatTopic): string | undefined {
 export const TOPIC_WORDS = {
   reply: 'Reply in thread',
   conversations: 'Conversations',
-  none: 'No conversations yet',
-  noneMore: 'When you reply to a message in a thread, Impulse names the thread after a few messages and keeps it here.',
+  noneMore: 'Impulse names your threads as they grow and keeps them here.',
   close: 'Close thread',
 } as const
 

@@ -7,7 +7,7 @@ import { FlatList, Pressable, View } from 'react-native'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import { router } from 'expo-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { MessageSquare, MessagesSquare, Search as SearchIcon, Users, X, Plus } from 'lucide-react-native'
+import { MessageSquare, Search as SearchIcon, Users, X, Plus } from 'lucide-react-native'
 import { dayLabel, TOPIC_WORDS } from '@shared/chat'
 import { openTopic } from '@/chat/Conversation'
 import { api } from '@/lib/api'
@@ -63,25 +63,15 @@ export default function Search() {
             keyboardShouldPersistTaps="handled"
             ListHeaderComponent={
               <>
-              <T accessibilityRole="header" v="fine" tone="faint" style={{ fontFamily: F.semi, paddingHorizontal: 12, paddingTop: 4, paddingBottom: 6 }}>{TOPIC_WORDS.conversations}</T>
-              {(topics.data?.topics ?? []).length ? (
-                topics.data!.topics.map((t) => (
-                  <Pressable key={t.id} accessibilityRole="button" onPress={() => openTopic(t.id)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 16, backgroundColor: pressed ? c.mist : 'transparent' })}>
-                    <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: c.mist, alignItems: 'center', justifyContent: 'center' }}>
-                      <MessagesSquare size={20} color={c.inkSoft} />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <T style={{ fontFamily: F.medium }} numberOfLines={1}>{t.name}</T>
-                      <T v="small" tone="soft" numberOfLines={1}>{`${t.count} messages, ${dayLabel(t.at)}`}</T>
-                    </View>
-                  </Pressable>
-                ))
-              ) : topics.isLoading ? null : (
-                <View style={{ paddingHorizontal: 12, paddingBottom: 10, gap: 2 }}>
-                  <T tone="soft">{TOPIC_WORDS.none}</T>
-                  <T v="small" tone="faint">{TOPIC_WORDS.noneMore}</T>
-                </View>
-              )}
+              {/* The conversations, as Instinct's app lists them: a speech bubble and the thread's name on each row, and one
+                  quiet line under them saying how they come. */}
+              {(topics.data?.topics ?? []).map((t) => (
+                <Pressable key={t.id} accessibilityRole="button" onPress={() => openTopic(t.id)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 12, borderRadius: 16, backgroundColor: pressed ? c.mist : 'transparent' })}>
+                  <MessageSquare size={18} color={c.inkSoft} />
+                  <T style={{ flex: 1 }} numberOfLines={1}>{t.name}</T>
+                </Pressable>
+              ))}
+              {topics.isLoading ? null : <T v="small" tone="faint" style={{ paddingHorizontal: 12, paddingTop: 6, paddingBottom: 10 }}>{TOPIC_WORDS.noneMore}</T>}
               <T accessibilityRole="header" v="fine" tone="faint" style={{ fontFamily: F.semi, paddingHorizontal: 12, paddingTop: 14, paddingBottom: 6 }}>Group chats</T>
               <Pressable accessibilityRole="button" accessibilityLabel="New group" onPress={() => setMaking(true)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 12, paddingVertical: 12, borderRadius: 16, backgroundColor: pressed ? c.mist : 'transparent' })}>
                 <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: c.ink, alignItems: 'center', justifyContent: 'center' }}>
