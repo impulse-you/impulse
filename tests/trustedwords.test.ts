@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { REACH, callTheir, theirImpulse } from '../shared/trusted.ts'
+import { CALL_THEIR, REACH, callName, callTheir, callable, theirImpulse } from '../shared/trusted.ts'
 
 test('the switch that lets trusted people reach an Impulse says it covers a call, and that they are told', () => {
   assert.match(REACH.on, /they can call your Impulse/)
@@ -25,4 +25,19 @@ test('the web and the app both show these words, and neither keeps a copy of its
 test('a call to someone\u2019s Impulse is named the same everywhere', () => {
   assert.equal(callTheir('Asha'), "Call Asha's Impulse")
   assert.equal(theirImpulse('Asha'), "Asha's Impulse")
+})
+
+test('a call is named after whose Impulse it is to', () => {
+  assert.equal(callName(), 'Impulse')
+  assert.equal(callName({ name: 'Asha Rao' }), "Asha's Impulse")
+  assert.equal(callName({ name: '  ' }), 'Their Impulse', 'a name that is missing still reads as someone else')
+  assert.equal(CALL_THEIR, 'Call their Impulse')
+})
+
+test('only people trusted both ways can be called, and nobody while trusted people are paused', () => {
+  const contacts = [{ userId: 'a', status: 'active' }, { userId: 'b', status: 'pending_mine' }, { userId: 'c', status: 'blocked' }, { userId: 'd', status: 'active' }]
+  assert.deepEqual(callable({ connectionsOn: true, contacts }).map((c) => c.userId), ['a', 'd'])
+  assert.deepEqual(callable({ contacts }).map((c) => c.userId), ['a', 'd'], 'the app is not told the switch, and the server decides')
+  assert.deepEqual(callable({ connectionsOn: false, contacts }), [])
+  assert.deepEqual(callable(undefined), [])
 })

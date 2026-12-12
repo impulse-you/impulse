@@ -33,8 +33,10 @@ To point the app at a server on this machine: `EXPO_PUBLIC_API_URL=http://<this 
 
 ## Rules
 
-- **Expo Go must keep working.** Use only libraries Expo Go carries. Two things cannot work there and are left out
-  when the app notices it is in Expo Go: notifications from the server, and Impulse links opening the app.
+- **Expo Go must keep working.** Use only libraries Expo Go carries. Three things cannot work there and are left
+  out when the app notices it is in Expo Go: notifications from the server, Impulse links opening the app, and
+  calls. A call's sound needs `react-native-audio-api`, which is native: it is loaded only inside
+  `src/call/engine.ts`, when a call starts in the app's own build, and never at the top of a file.
 - **Routes live in `src/app/`**, one file a screen. Everything else (parts, rules, helpers) lives outside it.
 - **Rules with nothing of the phone in them go in their own modules** (`src/chat/rows.ts`, `src/lib/links.ts`), so
   the tests load them without a phone. A test is written first and watched failing.

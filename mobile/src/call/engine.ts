@@ -1,0 +1,110 @@
+// The sound of a call inside the app (issue #359): the microphone in, with the phone's own echo cancelling, and
+// what Impulse says out, on the earpiece or the speaker. It is the one module that knows the audio library
+// (react-native-audio-api). The library is native and is not in Expo Go, so it is loaded only in the app's own
+// build, inside open(), and never at the top of this file.
+//
+// The call's sound is 8 kHz mu-law in 20 ms frames (shared/call.ts). The phone records and plays at its own rate,
+// so the rate is changed on the way in and on the way out.
+import { Platform } from 'react-native'
+import { isRunningInExpoGo } from 'expo'
+import { RATE, decode, encode, framer, resampler } from '@shared/call'
+
+/** True where a call can be made inside the app: the app's own Android build. Not Expo Go, and not the browser. */
+export const canCall = () => Platform.OS === 'android' && !isRunningInExpoGo()
+
+export interface Sound {
+  /** What Impulse said, as it arrived from the socket. */
+  play(ulaw: Uint8Array): void
+  /** Drops what is waiting to be played: the person spoke over Impulse. */
+  clear(): void
+  mute(on: boolean): void
+  speaker(on: boolean): Promise<void>
+  close(): Promise<void>
+}
+
+/** The rate asked of the microphone. Twice the call's, so the change of rate is a clean halving. */
+const MIC_RATE = 16000
+
+/**
+ * Opens the microphone and the output for a call, and keeps them running while the screen is locked (a foreground
+ * service with its notification, which Android requires for a microphone used out of sight). `onFrame` gets each
+ * 20 ms of what the person says. Must be called while the app is on screen: Android does not let a microphone
+ * service start from the background.
+ */
+export async function open(o: { onFrame: (ulaw: Uint8Array) => void; title: string; text: string }): Promise<Sound> {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const A = require('react-native-audio-api') as typeof import('react-native-audio-api')
+  // A call, as the phone understands one: its echo canceller is on, and sound goes to the earpiece first. A phone
+  // before Android 12 has no such session, and a tablet or an emulator has no earpiece: the call still goes on
+  // there, on whatever the phone plays through, so neither failure stops it.
+  A.AudioManager.setSystemOptions({ android: { mode: 'inCommunication' } })
+  const session = await A.AudioManager.setAudioSessionActivity(true).then(() => true, () => false)
+  if (session) await A.AudioManager.setCommunicationDevice('earpiece').catch(() => undefined)
+  await A.RecordingNotificationManager.show({ title: o.title, contentText: o.text }).catch(() => undefined)
+
+  const context = new A.AudioContext()
+  const queue = context.createBufferQueueSource()
+  queue.connect(context.destination)
+  queue.start()
+  const up = resampler(RATE, context.sampleRate)
+
+  const recorder = new A.AudioRecorder({ androidInputPreset: 'voiceCommunication' })
+  let muted = false
+  let down: ((input: Float32Array) => Float32Array) | undefined
+  const cut = framer()
+  recorder.onAudioReady({ sampleRate: MIC_RATE, bufferLength: MIC_RATE / 50, channelCount: 1 }, (e) => {
+    // The phone may give another rate than the one asked for, so the rate is read from what arrived.
+    down ??= resampler(e.buffer.sampleRate, RATE)
+    const heard = down(e.buffer.getChannelData(0))
+    // Muted, the frames still go, as silence: the call stays alive and Impulse hears nothing.
+    for (const frame of cut(encode(muted ? new Float32Array(heard.length) : heard))) o.onFrame(frame)
+  })
+  const started = await recorder.start()
+  if (started.status !== 'success') {
+    await shut(A, context, recorder)
+    throw new Error('The microphone could not be opened.')
+  }
+
+  let closed = false
+  return {
+    play(ulaw) {
+      if (closed || !ulaw.length) return
+      const samples = up(decode(ulaw))
+      if (!samples.length) return
+      const buffer = context.createBuffer(1, samples.length, context.sampleRate)
+      buffer.copyToChannel(samples as Float32Array<ArrayBuffer>, 0)
+      queue.enqueueBuffer(buffer)
+    },
+    clear() {
+      if (!closed) queue.clearBuffers()
+    },
+    mute(on) {
+      muted = on
+    },
+    async speaker(on) {
+      await A.AudioManager.setCommunicationDevice(on ? 'speaker' : 'earpiece')
+    },
+    async close() {
+      if (closed) return
+      closed = true
+      await shut(A, context, recorder)
+    },
+  }
+}
+
+/** Gives everything back, each step on its own so one that fails does not keep the microphone open. */
+async function shut(A: typeof import('react-native-audio-api'), context: { close(): Promise<unknown> }, recorder: { clearOnAudioReady(): void; stop(): Promise<unknown> }) {
+  const quietly = async (f: () => unknown) => {
+    try {
+      await f()
+    } catch {
+      // Closing is best effort: the next step still runs.
+    }
+  }
+  await quietly(() => recorder.clearOnAudioReady())
+  await quietly(() => recorder.stop())
+  await quietly(() => context.close())
+  await quietly(() => A.RecordingNotificationManager.hide())
+  await quietly(() => A.AudioManager.setCommunicationDevice('systemDefault'))
+  await quietly(() => A.AudioManager.setAudioSessionActivity(false))
+}

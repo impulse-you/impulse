@@ -11,3 +11,16 @@ export const REACH = {
 /** The button that calls a trusted person's Impulse, and the name of that call. */
 export const callTheir = (firstName: string) => `Call ${firstName}'s Impulse`
 export const theirImpulse = (firstName: string) => `${firstName}'s Impulse`
+
+/** The words of that button where the person's name is already on the screen. */
+export const CALL_THEIR = 'Call their Impulse'
+/** What a call names its other side: the person's own Impulse, or a trusted person's by their first name. */
+export const callName = (to?: { name: string }) => (to ? (to.name.trim() ? theirImpulse(to.name.trim().split(' ')[0]!) : 'Their Impulse') : 'Impulse')
+
+/**
+ * The people whose Impulse can be called now: trusted both ways, with trusted people not paused. The server decides
+ * again at the call (it also knows whether they paused theirs), so this only keeps buttons off that cannot work.
+ */
+export function callable<T extends { status: string }>(d: { connectionsOn?: boolean; contacts: T[] } | undefined): T[] {
+  return d && d.connectionsOn !== false ? d.contacts.filter((c) => c.status === 'active') : []
+}
