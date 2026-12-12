@@ -341,9 +341,12 @@ built for a browser driven against a real server (`mobile/scripts/against-server
 Back from every screen, a voice note, the plus menu), and by hand attaching a photo, a video, a file and a camera
 shot, the contacts question and sync, the vault kept out of a
 screenshot, the browser asking whose account it is before connecting one, and a web page opened signed in inside the
-app. The human check runs inside the app with Cloudflare's test keys and its token is taken by the server. Notifications
-and links that open the app have not run anywhere: they need Firebase, and the signing key with the production
-address. How to run
+app. The human check runs inside the app with Cloudflare's test keys and its token is taken by the server. With
+Impulse's address approved for the app by hand, a chat link and an invite link open the app and a link to any other
+page opens the browser. Android's own check of the address waits for production to serve the app's fingerprint. A
+release build signed through the Gradle properties carries that key's certificate, shown with a throwaway key.
+Notifications have not run anywhere: they need a Firebase project, and the owner chose on 2026-12-12 to merge
+without them proven and set Firebase up afterwards. How to run
 and release it is in `docs/android.md`.
 
 | ID | Requirement | Status | Proof |
