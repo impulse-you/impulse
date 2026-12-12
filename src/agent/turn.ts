@@ -13,7 +13,7 @@ import { mainTools, type TurnState } from './tools.ts'
 import { GAVE_UP, sendToUser } from './outbox.ts'
 export { GAVE_UP }
 import { ON_ITS_OWN, type Origin } from './policy.ts'
-import { speaksFirst } from './discreet.ts'
+import { speaksFirst, stepEnds } from './discreet.ts'
 import { config } from '../config.ts'
 import { getObject } from '../storage/r2.ts'
 import { and, desc, eq, gte, inArray } from 'drizzle-orm'
@@ -401,7 +401,7 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
     maxTurns: 20,
     // Past the stop their messages wait for midnight, so one that arrives while this wake works does not join it.
     interject: async (tool) => (u.stopped ? undefined : steer(userId, user.timeZone, evs, tool)),
-    shouldStop: () => state.ended,
+    shouldStop: () => stepEnds(state),
   })
   let r = await once(context)
   // They wrote and nothing went back (not even a reaction): never leave them in silence. One more go, told so.

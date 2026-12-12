@@ -40,11 +40,16 @@ export interface Discretion {
   requested?: boolean
   /** How many messages this wake has had held so far. */
   held?: number
+  /** A message was handed back in the step now running, so the agent has not yet read why (stepEnds). */
+  heldNow?: boolean
 }
 
 /** What the agent is told when a message it started is held, the one time it may say it again. */
 export const heldNote = (why: string, word?: string) =>
   `Not sent. You started this message yourself, so it may be read on their locked screen by someone else, and it names ${why}${word ? ` ("${word}")` : ''}. Say it again without naming the matter or quoting their mail ("your 4 pm appointment", "the email from your bank"), and let them ask for the rest.`
+
+/** What end_turn answers in the step that held a message: the wake goes on, so the agent can say it again. */
+export const NOT_ENDED = 'Not ended yet. A message in this step was not sent: read its result, say it again as that tells you, then end your turn.'
 
 /** What the agent is told when a second such message in the same wake is dropped. */
 export const DROPPED = 'Not sent, and it will not be: it still names something private. Do not send it again in any words. End your turn.'
@@ -59,8 +64,26 @@ export function holdIfPrivate(state: Discretion, text: string, userId: string): 
   if (!found) return undefined
   state.held = (state.held ?? 0) + 1
   // The word goes back to the agent, which wrote it; the log keeps only the kind of matter.
-  if (state.held === 1) return heldNote(found.why, found.word)
+  if (state.held === 1) {
+    state.heldNow = true
+    return heldNote(found.why, found.word)
+  }
   if (state.requested) return undefined
   console.warn(`[discreet] ${userId.slice(0, 8)}: dropped a message Impulse started itself, which named ${found.why} after one chance to reword`)
   return DROPPED
+}
+
+/**
+ * Whether the wake ends as a step closes (the agent loop asks once, after the step's tool calls). The agent usually
+ * ends its turn in the same step as its message, so a message held there was never said again: the wake ended before
+ * the agent could read why, with nothing sent. A deadline's only reminder was used up in silence that way
+ * (2026-12-10): the mail said "overdue charges may apply", the reminder repeated it, and "overdue" names a money
+ * trouble. So a step in which a message was handed back never ends the wake, whatever else the step did. The mark is
+ * set once in a wake (the first held message) and used up here, so this adds one step at most and cannot loop.
+ */
+export function stepEnds(state: Discretion & { ended: boolean }): boolean {
+  if (!state.heldNow) return state.ended
+  state.heldNow = false
+  state.ended = false
+  return false
 }

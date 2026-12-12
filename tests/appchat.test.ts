@@ -8,6 +8,7 @@ import type { AddressInfo } from 'node:net'
 import { createServer, type Server } from 'node:http'
 import { handle } from '../src/server.ts'
 import { closeDb, q } from '../src/db/pool.ts'
+import { sent } from '../src/db/changes.ts'
 import { identities, users } from '../src/db/repo.ts'
 import { hashToken } from '../src/web/tokens.ts'
 import { config } from '../src/config.ts'
@@ -100,8 +101,16 @@ test('a message written in the app reaches Impulse once, however often it is sen
   assert.equal(mine.channel, 'app')
   assert.equal(mine.cid, id, 'the device can match its own copy')
   assert.equal(chat.data.busy, true, 'Impulse has it to work on')
-  // Asking again with nothing new costs a 304.
-  const r = await fetch(base + '/api/chat', { headers: { cookie, 'if-none-match': chat.etag! } })
+  // Asking again with nothing new costs a 304. The tag holds two things this test does not write: the count of the
+  // chat's changes, which is written just after each change and never with it (db/changes.ts), and the minute, so
+  // an answer is made in full once a minute. Under a full run the second ask was once answered in full (200). So the
+  // tag is taken once every change so far is counted, and both asks are made well inside one minute.
+  await sent()
+  const seconds = new Date().getSeconds()
+  if (seconds >= 55) await new Promise((r) => setTimeout(r, (61 - seconds) * 1000))
+  const settled = await api('/api/chat', cookie)
+  assert.equal(settled.status, 200)
+  const r = await fetch(base + '/api/chat', { headers: { cookie, 'if-none-match': settled.etag! } })
   assert.equal(r.status, 304)
   // Opening the chat made the app a channel of theirs, hidden from the list of addresses.
   assert.ok(await identities.find('app', u.id))
