@@ -161,6 +161,12 @@ export const ceilings = {
   /** Live connections one person may hold open to one copy of the server at once (a tab each), and how many they may open in a minute. A screen opens one on coming into view and on moving between the list and a chat. */
   liveStreamsPerPerson: () => num('IMPULSE_LIVE_STREAMS_PER_PERSON', 5),
   liveOpensPerMinute: () => num('IMPULSE_LIVE_OPENS_PER_MINUTE', 60),
+  /** Contacts one account keeps from a phone (people/phonebook.ts). An address book runs to hundreds, rarely thousands. */
+  contactsPerPerson: () => num('IMPULSE_CONTACTS_PER_PERSON', 5000),
+  /** Syncs of a phone's contacts one account may start in a day. With the ceiling above, it bounds how many numbers one account can test. */
+  contactSyncsPerPersonPerDay: () => num('IMPULSE_CONTACT_SYNCS_PER_PERSON_PER_DAY', 6),
+  /** Pages one person's app may open signed in, in an hour (web/applink.ts). A person opens a few. */
+  webLinksPerHour: () => num('IMPULSE_WEB_LINKS_PER_HOUR', 60),
   /** Devices one person may have notifications on. Each message is sent to every one of them. */
   pushDevicesPerPerson: () => num('IMPULSE_PUSH_DEVICES_PER_PERSON', 10),
   /** Forwards one person may make in a day. Each can go to five chats. */

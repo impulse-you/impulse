@@ -7,7 +7,7 @@ import { clearTimeout, setTimeout } from 'node:timers'
 /** A service called over the network, for its default timeout and the error that names it. */
 export type Provider =
   | 'whatsapp' | 'telegram' | 'linq' | 'twilio' | 'resend' | 'media' | 'r2' | 'google' | 'kms' | 'speech' | 'tts'
-  | 'images' | 'openai' | 'oauth' | 'turnstile' | 'railway' | 'maps' | 'web' | 'anthropic' | 'capacity'
+  | 'images' | 'openai' | 'oauth' | 'turnstile' | 'railway' | 'maps' | 'web' | 'anthropic' | 'capacity' | 'fcm'
 
 /** How long each provider gets, in milliseconds. Tests shorten them; anything not named gets DEFAULT_MS. */
 export const TIMEOUT_MS: Partial<Record<Provider, number>> = {}
@@ -16,7 +16,7 @@ const DEFAULTS: Record<Provider, number> = {
   whatsapp: 15_000, telegram: 15_000, linq: 15_000, twilio: 15_000, resend: 15_000,
   // A file or a voice note from a provider, or one put into or read from storage, can be tens of megabytes.
   media: 60_000, r2: 60_000,
-  google: 20_000, kms: 10_000, oauth: 15_000, turnstile: 10_000, railway: 15_000, maps: 10_000, web: 15_000, capacity: 15_000,
+  google: 20_000, kms: 10_000, fcm: 15_000, oauth: 15_000, turnstile: 10_000, railway: 15_000, maps: 10_000, web: 15_000, capacity: 15_000,
   // Putting a long voice note into words or making one, or drawing a picture, takes the model a while.
   speech: 120_000, tts: 120_000, images: 180_000, openai: 30_000,
   // A model's answer can run to thousands of words; the SDK retries a failed call itself.

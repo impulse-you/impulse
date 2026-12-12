@@ -1,0 +1,53 @@
+# A voice note, as in Instinct's app: a tap on the mic records, Stop keeps the note to be heard, and Send sends it.
+# The cross throws one away. Back stops a recording, and Back again throws the note away. Leaving the app stops one
+# and keeps it.
+appId: you.impulse.app
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Message"
+    timeout: 30000
+
+# Recorded, stopped, heard, sent. Maestro allows the microphone when it starts the app.
+- tapOn: "Record a voice note"
+- assertVisible: "Recording"
+- assertVisible: "Stop recording"
+- assertVisible: "Send voice note"
+- tapOn: "Stop recording"
+- assertVisible: "Play voice note"
+- assertNotVisible: "Stop recording"
+- tapOn: "Play voice note"
+- tapOn: "Send voice note"
+- extendedWaitUntil:
+    visible: "Play voice message"
+    timeout: 20000
+- assertVisible: "Record a voice note"
+
+# Thrown away while it is being recorded: the field is back and nothing was sent.
+- tapOn: "Record a voice note"
+- assertVisible: "Recording"
+- tapOn: "Throw this voice note away"
+- assertVisible: "Message"
+- assertNotVisible: "Recording"
+
+# Back stops it and keeps it, and Back again throws it away. The app stays open.
+- tapOn: "Record a voice note"
+- assertVisible: "Recording"
+- back
+- assertVisible: "Play voice note"
+- back
+- assertVisible: "Record a voice note"
+- assertNotVisible: "Play voice note"
+
+# Leaving the app stops a recording and keeps it: the note is there to be heard on coming back, never sent.
+- tapOn: "Record a voice note"
+- assertVisible: "Recording"
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: "Play voice note"
+    timeout: 15000
+- assertNotVisible: "Stop recording"
+- tapOn: "Throw this voice note away"
+- assertVisible: "Record a voice note"

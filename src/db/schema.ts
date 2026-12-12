@@ -60,7 +60,7 @@ export const sessions = pgTable("sessions", {
 	expiresAt: timestamp("expires_at", { precision: 3, mode: 'date' }).notNull(),
 	// How the person signed in and from where, for the sign-ins and devices of their data export. Kept as long as
 	// the session is (signing out removes it). Null for sessions from before these were kept.
-	/** "code" (a code sent to their phone) or "passkey". */
+	/** "code" (a code sent to their phone), "passkey", or "app" (a page the Android app opened, see parentId). */
 	method: text(),
 	/** The address the sign-in came from (http.ts clientAddress). */
 	network: text(),
@@ -69,9 +69,22 @@ export const sessions = pgTable("sessions", {
 	/** Country and city from the edge's headers, only when the request came through the edge (fromEdge). */
 	country: text(),
 	city: text(),
+	/**
+	 * The app's own session, for a page the Android app opened signed in (web/applink.ts). Such a session lasts an
+	 * hour, is never renewed, and ends when the app's does: signing out of the app deletes this row with it.
+	 */
+	parentId: text("parent_id"),
 }, (table) => [
 	// A person's sessions: their sign-ins and devices in the export, and every session ended when the account goes.
 	index("sessions_user_id").on(table.userId).concurrently(),
+	// The pages an app's session opened, found when that session is deleted (the cascade below asks on every
+	// deleted session, so without this each sign-out would read the whole table).
+	index("sessions_parent_id").on(table.parentId).where(sql`parent_id IS NOT NULL`).concurrently(),
+	foreignKey({
+			columns: [table.parentId],
+			foreignColumns: [table.id],
+			name: "sessions_parent_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
 	// For the retention pass, which removes a sign-in a day after it lapsed.
 	index("sessions_expires_at").on(table.expiresAt).concurrently(),
 	foreignKey({
@@ -239,6 +252,8 @@ export const users = pgTable("users", {
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 	/** The first time Impulse was installed on one of their phones (opened as the app for the first time). For the admin dashboard only: it changes nothing the person sees. */
 	appInstalledAt: timestamp("app_installed_at", { precision: 3, mode: 'date' }),
+	/** When they first opened the Android app signed in (issue #348). Set once: it is what makes the welcome there happen once, and what says cards can be drawn for them. */
+	nativeAppAt: timestamp("native_app_at", { precision: 3, mode: 'date' }),
 	/** When the Chat screen last asked for news (it does every few seconds while it is on screen); null once it was put away. Seen in the last 10 s means a message can simply appear there, with no notification. */
 	appSeenAt: timestamp("app_seen_at", { precision: 3, mode: 'date' }),
 	lastUserMsgAt: timestamp("last_user_msg_at", { precision: 3, mode: 'date' }),
@@ -820,6 +835,51 @@ export const pushSubscriptions = pgTable("push_subscriptions", {
 }, (table) => [
 	uniqueIndex("push_subscriptions_endpoint_key").on(table.endpoint),
 	index("push_subscriptions_user_id_idx").on(table.userId),
+]);
+
+/**
+ * The contacts on a person's phone, once they connect them in the Android app (issue #348, people/phonebook.ts): a
+ * name and a number each, and nothing else. They are the person's own and never shown to anyone else.
+ * Retention: a sync replaces the set, rows not refreshed for 90 days are removed (db/retention.ts), disconnecting
+ * deletes them all, and they go with the account.
+ */
+export const phoneContacts = pgTable("phone_contacts", {
+	userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+	/** A whole international number (E.164). */
+	phone: text().notNull(),
+	name: text().notNull(),
+	/** When a sync last sent this contact. */
+	syncedAt: timestamp("synced_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	// One row for one number of one person's: a sync writes over it. Also finds a person's rows by number.
+	primaryKey({ columns: [table.userId, table.phone], name: "phone_contacts_pkey" }),
+	// A person's contacts by name, a page at a time (the list to invite).
+	index("phone_contacts_user_name").on(table.userId, table.name, table.phone),
+	// For the retention pass, which removes what was not refreshed.
+	index("phone_contacts_synced_at").on(table.syncedAt),
+]);
+
+/**
+ * A phone with the Android app that turned notifications on (issue #348): its Firebase token, one row per phone.
+ * Tied to the session that made it, as a browser's subscription is, so signing out of the app ends its
+ * notifications, and deleting the account removes them all. A token Firebase says is gone has its row removed
+ * (web/push.ts), so the table holds only phones that can be reached: that is its retention.
+ */
+export const pushDevices = pgTable("push_devices", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+	sessionId: text("session_id").notNull().references(() => sessions.id, { onDelete: "cascade" }),
+	token: text().notNull(),
+	/** "android". Kept so another kind of phone can sit beside it. */
+	platform: text().notNull(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	// One row for one phone: registering again, or as someone else, takes the row over.
+	uniqueIndex("push_devices_token_key").on(table.token),
+	// A person's phones, read for every message that alerts them.
+	index("push_devices_user_id_idx").on(table.userId),
+	// The phones a session registered, found when it is deleted (the cascade asks on every sign-out).
+	index("push_devices_session_id_idx").on(table.sessionId),
 ]);
 
 /**

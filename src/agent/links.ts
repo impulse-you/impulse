@@ -9,9 +9,10 @@ import { appLink } from './outbox.ts'
 
 /**
  * `export` is the one-use download of a data export (export/routes.ts), made only after the code check. It opens
- * only at /api/exports/download, never as a secure-link page.
+ * only at /api/exports/download, never as a secure-link page. `open` is a link the Android app made to open a page
+ * in the phone's browser signed in (web/applink.ts): it opens only at /api/session/open.
  */
-export type LinkPurpose = 'login' | 'card' | 'personal' | 'insurance' | 'purchase_confirm' | 'connect_telegram' | 'connect_channel' | 'connect' | 'export' | 'link_icloud'
+export type LinkPurpose = 'login' | 'card' | 'personal' | 'insurance' | 'purchase_confirm' | 'connect_telegram' | 'connect_channel' | 'connect' | 'export' | 'link_icloud' | 'open'
 
 export async function createLink(userId: string, purpose: LinkPurpose, meta: Record<string, unknown> = {}, o: { channel?: string | null; taskId?: string | null; ttlMs?: number } = {}): Promise<{ token: string; url: string }> {
   const token = newToken()

@@ -1,5 +1,6 @@
 // The one profile form after the first code (R1.3): name, email, birth date,
 // gender; 18 and over only.
+import { AGE_HINT, GENDERS } from '../../../shared/signin.ts'
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
@@ -55,7 +56,7 @@ export function Profile() {
         <Field label="Email">
           <Input type="email" autoComplete="email" value={f.email} onChange={set('email')} required />
         </Field>
-        <Field label="Date of birth" hint="You must be 18 or over to use Impulse.">
+        <Field label="Date of birth" hint={AGE_HINT}>
           <DateInput autoComplete="bday" value={f.birthDate} onChange={set('birthDate')} required max={new Date().toISOString().slice(0, 10)} />
         </Field>
         <Field label="Gender">
@@ -63,10 +64,9 @@ export function Profile() {
             <option value="" disabled>
               Choose
             </option>
-            <option value="female">Female</option>
-            <option value="male">Male</option>
-            <option value="non_binary">Non-binary</option>
-            <option value="unspecified">Prefer not to say</option>
+            {GENDERS.map((g) => (
+              <option key={g.value} value={g.value}>{g.label}</option>
+            ))}
           </Select>
         </Field>
         <ErrorText>{error}</ErrorText>

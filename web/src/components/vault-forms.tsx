@@ -10,11 +10,11 @@ import { Button } from '@/components/ui/button'
 import { DateInput, Input } from '@/components/ui/input'
 import { ErrorText, Spinner } from '@/components/ui/misc'
 import { reason } from '@/components/ui/toast'
+import { kindOf, NEEDED, SECTION_OF, type Kind } from '../../../shared/vault-forms.ts'
 
-/** What a form adds. An address and a phone number are personal info, one item each; `personal` is someone else's details. */
-export type Kind = 'login' | 'card' | 'personal' | 'address' | 'phone' | 'insurance'
-/** The vault section each kind is saved in. */
-export const SECTION_OF: Record<Kind, 'login' | 'card' | 'personal' | 'insurance'> = { login: 'login', card: 'card', personal: 'personal', address: 'personal', phone: 'personal', insurance: 'insurance' }
+// What a form adds, where each kind is saved, which form an item opens in and what Save needs are rules the
+// Android app reads too: they live in shared/vault-forms.ts.
+export { kindOf, SECTION_OF, type Kind }
 export interface Saved {
   label: string
   sites: string[]
@@ -50,25 +50,6 @@ function SecretInput(props: React.ComponentProps<typeof Input>) {
       ) : null}
     </div>
   )
-}
-
-/** Which form a saved item opens in: the section, and for personal info, what it holds. */
-export function kindOf(section: string, fields: Record<string, string>): Kind {
-  if (section === 'login' || section === 'agent') return 'login'
-  if (section === 'card' || section === 'insurance') return section
-  if (fields.address_line1 && !fields.name) return 'address'
-  if (fields.phone && !fields.name) return 'phone'
-  return 'personal'
-}
-
-/** What must be filled before Save can be pressed. */
-const NEEDED: Record<Kind, string[]> = {
-  login: ['label', 'password'],
-  card: ['label', 'number', 'exp_month', 'exp_year'],
-  personal: ['label', 'name'],
-  address: ['label', 'address_line1'],
-  phone: ['label', 'phone'],
-  insurance: ['label', 'provider'],
 }
 
 /** A labelled field. A secret one carries a lock, as in Instinct's vault. */

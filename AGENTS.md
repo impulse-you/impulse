@@ -7,8 +7,9 @@ Rules for anyone changing this code, people and coding agents alike. The README 
 
 - **Impulse copies Instinct and must be at par or better in every way.** There are no open product questions:
   when Instinct does something, do it as well or better.
-- **Impulse is used from messaging apps first:** WhatsApp, iMessage, Telegram, SMS and email. The in-app chat is
-  secondary. Flows lead people to say hi on their app, never into the in-app chat.
+- **Impulse is used from messaging apps and from its own Android app:** WhatsApp, iMessage, Telegram, SMS, email,
+  and the app in `mobile/`, which is a first-class way to talk to Impulse (issue #348). The chat on the web is
+  secondary. Flows on the web lead people to say hi on their app, never into the web chat.
 - **Intelligence is the UX.** Use what Impulse knows (memory, mail, calendar, past orders) to ask less and choose
   better. State what was assumed, and follow up without being asked.
 - **Nothing is spent, sent in the person's name, booked or deleted without their recorded yes.** The yes is checked
@@ -98,6 +99,10 @@ Impulse is built for millions of people. Every change holds these:
 - **Nothing is read from a connected account ahead of need.** Connecting one reads the last week of mail and the
   coming calendar, once. After that Impulse learns from what arrives (push, or the regular look) and looks the rest
   up at the moment it is needed. Never add a read of an account's past, or a backfill of one.
+- **A phone's contacts are the one list read whole, and only after the person agrees on the screen that explains
+  it.** Only names and numbers, kept for three uses (who they know on Impulse, inviting the rest, looking a name up
+  when asked), replaced at each sync and deleted when they disconnect (`src/people/phonebook.ts`). Nobody else is
+  ever shown them, and someone who turned connecting off or is in a block is never shown as being on Impulse.
 - **Google is read by push.** Work that nobody is waiting on (daily reads, safety resyncs) takes from the shared
   bulk budget and pauses when Google says slow down. What a person is waiting for is never paused.
 - **A model call nobody is waiting on goes through `decideLater`,** at the batch price.
@@ -133,6 +138,23 @@ Impulse is built for millions of people. Every change holds these:
     `android-back.mjs`, `list-back-no-flash.mjs`, `reload-in-chat.mjs` and `start-from-phone.mjs`.
 - **Keep the main pages uncluttered.** What people use often stays on top. The rest goes in sub-pages with
   their own addresses, opened from rows that show a short live summary.
+
+## The Android app
+
+- **The app is in `mobile/`: React Native with Expo.** Its own rules are in `mobile/AGENTS.md`, and how to run and
+  release it is in `docs/android.md`.
+- **What the server, the web client and the app all know lives in `shared/`** (the conversation's shapes, labels,
+  the palette, the wording of sign-in, the vault's forms). Never write a second copy. Where a fact must also be
+  written in a stylesheet or in markup, a test holds the two equal (`tests/tokens.test.ts`, `tests/vaultforms.test.ts`).
+- **The app's chat follows Instinct's Android app, in Impulse's own look and words.** It does not copy WhatsApp.
+  The web chat keeps its WhatsApp habits.
+- **The app's session is a bearer token.** A page it opens gets an hour-long session tied to it
+  (`src/web/applink.ts`). In the phone's own browser the link asks whose account it is before it signs anyone in.
+  Never make a link that signs a browser in without that question.
+- **A card in the chat stores only its kind.** The app draws its state from what is true when it is looked at
+  (`src/agent/cards.ts`).
+- **Expo Go must keep working.** Use only libraries it carries. What cannot work there (notifications from the
+  server, links opening the app) is left out when the app notices it is in Expo Go.
 
 ## Words
 

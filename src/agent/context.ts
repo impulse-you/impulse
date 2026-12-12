@@ -106,6 +106,16 @@ export function describeEvent(e: AgentEvent, tz: string): string {
       return `[${at}] You had this for them, but nothing could carry it then (WhatsApp's 24 hours had passed and no other app reaches them), so it was kept until they wrote:\n"${p.text}"${p.files?.length ? ` (files: ${p.files.join(' ')})` : ''}\nIf it still matters now, mention it briefly in this reply. If it no longer does, say nothing of it.`
     case 'connection':
       return `[${at}] The person connected ${p.provider ?? p.channel}.${p.summary ? ` ${p.summary}` : ''}`
+    case 'app_joined': {
+      // The welcome in the Android app (issue #348): what Instinct's app says on first opening, in Impulse's words.
+      const who = p.before
+        ? 'They have talked to you before on another app. Say it is the same Impulse they have been texting, that they can write to you here from now on, and that everything from before still works. Say you still remember everything, and name ONE thing from the conversation above that is still open, if there is one, as something you can pick up whenever they are ready.'
+        : 'They have not talked to you before: this is your first conversation. Say in a line what you are and that they can ask you for anything here.'
+      const alerts = p.notifications === 'on'
+        ? ' Notifications are on, so say you can reach them here even when the app is closed.'
+        : p.notifications === 'off' ? ' Notifications are off for the app. Say you can reach them here when the app is closed once they are on, and place the notifications card (show_card, kind notifications) right after saying it.' : ''
+      return `[${at}] The person has just opened the Impulse app on their phone for the first time and is looking at this chat. Welcome them now, in a few short messages, one thought in each: greet them by their first name. ${who}${alerts} Then say the app can find the people they know who already use Impulse, so your Impulse and theirs can work together directly, and place the contacts card (show_card, kind contacts) right after saying it. Ask nothing more, offer nothing else, and do not mention location.`
+    }
     case 'connector_broken':
       return `[${at}] Their ${p.provider} account${p.account ? ` ${p.account}` : ''} stopped letting you in (they removed your access, changed their password, or it expired). Until they connect it again you cannot read or use it, and the mail you were waiting on there is not being looked for. Send them ONE short message with a fresh link from connect_account ${p.provider} to connect it again, and say in a few words what it is for. Do not send another for this account unless they ask.`
     case 'email':

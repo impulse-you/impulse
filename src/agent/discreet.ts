@@ -21,8 +21,9 @@ export function speaksFirst(evs: Array<{ kind: AgentEvent['kind']; payload?: unk
   // A reminder they set goes in their own words; one Impulse planned itself (an offer, a birthday, a note on when
   // to leave for a booking) does not, even when it may go at night.
   if (origin === 'reminder') return !userScheduled || evs.some((e) => e.kind === 'timer' && !!(e.payload as { planned?: boolean } | null)?.planned)
-  // Connecting an account is theirs, but what Impulse says about it afterwards is its own choice of words.
-  if (origin === 'reply') return evs.some((e) => e.kind === 'connection')
+  // Connecting an account is theirs, but what Impulse says about it afterwards is its own choice of words. So is
+  // the welcome after they first open the Android app, which names something from the conversation.
+  if (origin === 'reply') return evs.some((e) => e.kind === 'connection' || e.kind === 'app_joined')
   if (origin === 'task') return itself
   // A nudge follows up on what they asked for, in the words of that request.
   return false

@@ -1,0 +1,49 @@
+# Android's Back from every screen closes the newest thing first and ends on the chat, never out of the app.
+appId: you.impulse.app
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Message"
+    timeout: 30000
+
+# The search pane opens with its field ready, as in the reference. Android's Back closes the keyboard first, as it
+# does everywhere, and then the pane.
+- tapOn: "Search"
+- assertVisible: "Search conversations"
+- hideKeyboard
+- assertVisible: "Search conversations"
+- back
+- assertVisible: "Message"
+
+# Trusted Network.
+- tapOn: "Trusted people"
+- assertVisible: "Trusted Network"
+- back
+- assertVisible: "Message"
+
+# Settings, and each page behind it.
+- tapOn: "Settings.*"
+- assertVisible: "Your account"
+- tapOn: "Your account"
+- assertVisible: "Delete account"
+- back
+- tapOn: "Privacy"
+- assertVisible: "Improve Impulse for everyone"
+- back
+- tapOn: "Connectors"
+- assertVisible: "Connectors"
+- back
+- tapOn: "Vault"
+- assertVisible: "Logins"
+- back
+- scrollUntilVisible:
+    element: "Help"
+    direction: DOWN
+- tapOn: "Help"
+- assertVisible: "Go to your chat"
+- back
+# Back from a page lands on Settings again, and one more Back on the chat.
+- assertVisible: "Your account"
+- back
+- assertVisible: "Message"
+- assertNotVisible: "Your account"

@@ -379,6 +379,41 @@
       "when": 1796657876752,
       "tag": "0053_stormy_aqueduct",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1796982383730,
+      "tag": "0054_violet_puff_adder",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1796982399308,
+      "tag": "0055_clammy_scrambler",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1796984190900,
+      "tag": "0056_special_pride",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1797009062865,
+      "tag": "0057_late_enchantress",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1797010531312,
+      "tag": "0058_absurd_shinko_yamashiro",
+      "breakpoints": true
     }
   ]
 }

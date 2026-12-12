@@ -57,7 +57,8 @@ export function afterReply(f: AfterReply) {
 export function originOf(evs: AgentEvent[]): { origin: Origin; userScheduled: boolean; urgent?: true } {
   const kinds = new Set(evs.map((e) => e.kind))
   // Things the person just did themselves (a message, an answer, linking a chat or connecting an account) are replies.
-  if (kinds.has('message') || kinds.has('answer') || kinds.has('reset') || kinds.has('connection')) return { origin: 'reply', userScheduled: false }
+  // Opening the Android app for the first time is theirs too: the welcome there answers it (web/appopened.ts).
+  if (kinds.has('message') || kinds.has('answer') || kinds.has('reset') || kinds.has('connection') || kinds.has('app_joined')) return { origin: 'reply', userScheduled: false }
   if (kinds.has('nudge') || kinds.has('let_go')) return { origin: 'nudge', userScheduled: false }
   const taskLike = ['task_done', 'task_waiting', 'task_failed', 'agent_message', 'connection_request', 'connection_accepted', 'grant_used', 'probe', 'group_request', 'vault_saved', 'admitted', 'email', 'mail_reply', 'connector_broken']
   if (taskLike.some((k) => kinds.has(k))) return { origin: 'task', userScheduled: false }
@@ -320,6 +321,9 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
     evs = evs.filter((e) => !wrote(e))
     if (!evs.length) return { events: waits, sent: 0, usd: 0, skipped: 'stopped' }
   }
+  // The app shows when Impulse took a message up ("Read 3:18 am"): kept on the message as the turn starts on it.
+  // Only what this wake really takes up: a message held past the day's stop above stays unread.
+  await messages.taken(userId, evs.flatMap((e) => (e.kind === 'message' && (e.payload as { channel?: string }).channel === 'app' && typeof (e.payload as { providerId?: unknown }).providerId === 'string' ? [(e.payload as { providerId: string }).providerId] : [])), now)
   const { origin, userScheduled, urgent } = originOf(evs)
   // Past today's fast replies they are slowed: this wake runs again after a wait, and whatever arrives meanwhile
   // joins it. The person is told once. Results of work already under way and answers to approvals still go
@@ -342,7 +346,8 @@ export async function agentTurn(userId: string, now = new Date(), run: typeof ru
   const gr = [...evs, ...lately].find((e) => e.kind === 'group_request')?.payload as { groupId: string; askedAt: string; groupName: string } | undefined
   // A group's request is asked where the group is: an app group's in the app, unless they wrote since.
   const grNow = evs.find((e) => e.kind === 'group_request')?.payload as { channel?: string } | undefined
-  const channel = (lastMsg?.payload as { channel?: string } | undefined)?.channel ?? (grNow?.channel === 'app' ? 'app' : undefined)
+  // The welcome in the Android app is said in the app, where they are looking, wherever they write most.
+  const channel = (lastMsg?.payload as { channel?: string } | undefined)?.channel ?? (grNow?.channel === 'app' || evs.some((e) => e.kind === 'app_joined') ? 'app' : undefined)
   // The outcome of a task they started may go by email when no chat app reaches them (byEmail in outbox.ts);
   // that of one Impulse began by itself may not.
   const work = await Promise.all(evs.filter((e) => e.kind === 'task_done' || e.kind === 'task_failed' || e.kind === 'task_waiting').map(async (e) => {

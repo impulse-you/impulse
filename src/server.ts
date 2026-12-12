@@ -41,6 +41,10 @@ export interface Ctx {
   params: Record<string, string>
   user?: User | undefined
   token?: string | undefined
+  /** The session came as a bearer token, from the Android app, not as a browser's cookie. */
+  bearer?: boolean
+  /** The session is a page the app opened (an hour, tied to the app's own): it cannot open further ones. */
+  page?: boolean
 }
 
 const routes: Array<{ method: string; pattern: RegExp; keys: string[]; handler: Handler }> = []
@@ -65,15 +69,35 @@ const COOKIE = 'imp_s'
 function cookies(req: IncomingMessage): Record<string, string> {
   return Object.fromEntries((req.headers.cookie ?? '').split(';').map((c) => c.trim().split('=')).filter((p) => p.length === 2).map(([k, v]) => [k!, decodeURIComponent(v!)]))
 }
-/** Who is signed in. A sign-in just renewed by use gets its cookie renewed too, on whatever this response is. */
-async function signedIn(res: ServerResponse, token: string | undefined) {
-  const s = await session(token)
-  if (s?.renewed && token) res.setHeader('set-cookie', sessionCookie(token, SESSION_TTL_S))
-  return s?.user
+/**
+ * The session a request carries. A browser sends its cookie. The Android app (issue #348) has no cookie jar to
+ * trust, so it sends the same token as a bearer header, which a page in a browser cannot be made to send to
+ * another site's address. A header that is not exactly one bearer token is no token.
+ */
+export function sessionToken(req: IncomingMessage): { token: string | undefined; bearer: boolean } {
+  const m = /^Bearer ([A-Za-z0-9_-]{8,200})$/.exec(String(req.headers.authorization ?? ''))
+  return m ? { token: m[1], bearer: true } : { token: cookies(req)[COOKIE], bearer: false }
 }
-function sessionCookie(token: string, maxAgeS: number) {
+/**
+ * Who is signed in. A sign-in just renewed by use gets its cookie renewed too, on whatever this response is. The
+ * app is handed no cookie: its token is the one it already keeps, and the database holds the new end.
+ */
+async function signedIn(res: ServerResponse, token: string | undefined, bearer = false) {
+  const s = await session(token)
+  if (s?.renewed && token && !bearer) res.setHeader('set-cookie', sessionCookie(token, SESSION_TTL_S))
+  return s
+}
+export function sessionCookie(token: string, maxAgeS: number) {
   return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeS}`
 }
+
+/** The Android app names itself on its sign-in calls, so its answers carry what a page gets in cookies. */
+export const fromApp = (req: IncomingMessage) => /^android\b/.test(String(req.headers['x-impulse-app'] ?? ''))
+/**
+ * The device a request for a code comes from (safety/device.ts): a browser's cookie, or the same signed value in a
+ * header from the app. The value is ours and signed either way, so a made-up one is no device.
+ */
+const deviceOf = (req: IncomingMessage) => readDevice(cookies(req)[DEVICE_COOKIE] ?? (typeof req.headers['x-impulse-device'] === 'string' ? req.headers['x-impulse-device'] : undefined))
 
 /** A request's JSON body, always an object: anything else (not JSON, or "null", "[]", "3") is a 400, never a 500. */
 export function body<T = Record<string, unknown>>(ctx: Ctx): T {
@@ -212,8 +236,11 @@ route('GET', '/api/config', async (req, res) => {
   // The sign-in page's browser is handed a signed cookie, which the limits on sign-in codes count against
   // (see safety/device.ts). A network is only handed so many new ones an hour.
   const from = clientAddress(req.headers, req.socket.remoteAddress)
-  const fresh = !readDevice(cookies(req)[DEVICE_COOKIE]) && (await allow(`dev:new:${from}`, ceilings.devicesPerNetworkPerHour(), windows.HOUR)) ? newDevice() : undefined
-  json(res, 200, { turnstileSiteKey: config.turnstile.siteKey ?? null, numbers: n, country: String(req.headers['cf-ipcountry'] ?? '') || null, siteUrl: config.siteUrl }, fresh ? { 'set-cookie': deviceCookie(fresh) } : {})
+  const fresh = !deviceOf(req) && (await allow(`dev:new:${from}`, ceilings.devicesPerNetworkPerHour(), windows.HOUR)) ? newDevice() : undefined
+  // A page keeps its device in a cookie no script can read. The app has no such place, so it is handed the value
+  // and sends it back in a header.
+  const app = fromApp(req)
+  json(res, 200, { turnstileSiteKey: config.turnstile.siteKey ?? null, numbers: n, country: String(req.headers['cf-ipcountry'] ?? '') || null, siteUrl: config.siteUrl, ...(app && fresh ? { device: fresh } : {}) }, fresh && !app ? { 'set-cookie': deviceCookie(fresh) } : {})
 })
 
 route('POST', '/api/auth/code', async (req, res, ctx) => {
@@ -221,7 +248,7 @@ route('POST', '/api/auth/code', async (req, res, ctx) => {
   const phone = normalisePhone(String(b.phone ?? ''))
   const from = clientAddress(req.headers, req.socket.remoteAddress)
   if (!(await verifyTurnstile(b.turnstile, from))) throw new AuthError('Please complete the check and try again.', 403)
-  const refused = await codeRefused(from, phone, readDevice(cookies(req)[DEVICE_COOKIE]) ?? null)
+  const refused = await codeRefused(from, phone, deviceOf(req) ?? null)
   if (refused) throw new AuthError(refused.message, refused.status)
   json(res, 200, await sendCode(phone).catch(async (err) => {
     // Nothing went: what was counted for it is given back, so the person can ask again when sending works.
@@ -239,7 +266,7 @@ route('POST', '/api/auth/verify', async (req, res, ctx) => {
   const tries = `verify:addr:${from}`
   if (from && !(await allow(tries, ceilings.wrongCodesPerAddressPerHour(), windows.HOUR))) throw new AuthError('Too many tries. Please try again later.', 429)
   // One browser creates an account or two a day, not hundreds.
-  const device = readDevice(cookies(req)[DEVICE_COOKIE])
+  const device = deviceOf(req)
   const known = await users.byPhone(normalisePhone(String(b.phone ?? '')))
   if (!known && (await newAccountRefused(from, device?.id))) throw new AuthError('Too many new accounts from this device today. Please try again tomorrow.', 429)
   const r = await verifyCode(normalisePhone(String(b.phone ?? '')), String(b.code ?? ''), {
@@ -251,12 +278,16 @@ route('POST', '/api/auth/verify', async (req, res, ctx) => {
   if (from) await uncount(tries)
   await codeEnteredBy(from, device?.id)
   if (r.isNew) await newAccountCounted(from, device?.id)
-  json(res, 200, { isNew: r.isNew, needsProfile: !r.user.name || !r.user.email, status: r.user.status }, { 'set-cookie': sessionCookie(r.token, SESSION_TTL_S) })
+  const answer = { isNew: r.isNew, needsProfile: !r.user.name || !r.user.email, status: r.user.status }
+  // The app keeps the session itself (in the phone's keystore) and sends it as a bearer token. A page is never
+  // shown it: its cookie is kept from scripts.
+  if (fromApp(req)) return json(res, 200, { ...answer, token: r.token })
+  json(res, 200, answer, { 'set-cookie': sessionCookie(r.token, SESSION_TTL_S) })
 })
 
 route('POST', '/api/auth/signout', async (_req, res, ctx) => {
   if (ctx.token) await signOut(ctx.token)
-  json(res, 200, { ok: true }, { 'set-cookie': sessionCookie('', 0) })
+  json(res, 200, { ok: true }, ctx.bearer ? {} : { 'set-cookie': sessionCookie('', 0) })
 })
 
 /**
@@ -296,7 +327,17 @@ export function publicUser(u: User) {
  */
 route('GET', '/api/version', async (_req, res) => {
   await pageTemplate('/')
-  json(res, 200, { build: template?.build ?? null })
+  // The Android app asks too: a build older than `min` shows only "Update Impulse".
+  json(res, 200, { build: template?.build ?? null, app: { android: { min: config.android.minBuild } } })
+})
+
+/**
+ * Tells Android that the app and this site are one, so an Impulse link opens in the app (Digital Asset Links).
+ * The fingerprints are public: they name the keys the app is signed with. None set, no app is named.
+ */
+route('GET', '/.well-known/assetlinks.json', async (_req, res) => {
+  const { appId, certs } = config.android
+  json(res, 200, certs.length ? [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: appId, sha256_cert_fingerprints: certs } }] : [], { 'cache-control': 'public, max-age=3600' })
 })
 
 route('GET', '/api/me', async (_req, res, ctx) => {
@@ -335,8 +376,9 @@ route('POST', '/api/me/channel', async (_req, res, ctx) => {
 
 route('GET', '/api/links/:token', async (_req, res, ctx) => {
   const l = await findLink(ctx.params.token!)
-  // An export's download link opens only as a download (export/routes.ts), never as a page here.
-  if (!l || l.usedAt || l.expiresAt < new Date() || l.purpose === 'export') return json(res, 410, { error: 'This link has expired or was already used. Ask Impulse for a new one.' })
+  // An export's download link opens only as a download (export/routes.ts), never as a page here. Nor does a link
+  // the app made to open a page signed in (web/applink.ts).
+  if (!l || l.usedAt || l.expiresAt < new Date() || l.purpose === 'export' || l.purpose === 'open') return json(res, 410, { error: 'This link has expired or was already used. Ask Impulse for a new one.' })
   if (ctx.user?.id !== l.userId) return json(res, 401, { error: 'Sign in to continue.', needsSignIn: true })
   json(res, 200, { purpose: l.purpose, meta: l.meta, expiresAt: l.expiresAt })
 })
@@ -622,7 +664,7 @@ async function servePage(res: ServerResponse, url: URL, token: string | undefine
   if (!isPage(url.pathname)) return send(res, 404, html, type, { 'cache-control': 'no-cache' })
   // If the database cannot be asked, the plain page still goes out and the app asks for itself.
   let known = true
-  const user = token ? await signedIn(res, token).catch(() => void (known = false)) : undefined
+  const user = token ? (await signedIn(res, token).catch(() => void (known = false)))?.user : undefined
   // When the database could not be asked, nobody is sent anywhere: the plain page goes out and the app asks.
   const to = known ? pageRedirect(url, user) : undefined
   if (to) return void res.writeHead(302, { location: to, 'cache-control': 'no-store' }).end()
@@ -766,14 +808,18 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
     }
     // A file put in Chat is read as bytes by its own route, after the person is known (see web/chat.ts).
     const raw = method === 'GET' || method === 'HEAD' || RAW_BODY.has(url.pathname) || DATA_PATH.test(url.pathname) ? '' : await readBody(req)
-    const token = cookies(req)[COOKIE]
-    const ctx: Ctx = { url, raw, params: {}, token, user: undefined }
+    const { token, bearer } = sessionToken(req)
+    const ctx: Ctx = { url, raw, params: {}, token, user: undefined, bearer }
     for (const r of routes) {
       if (r.method !== method) continue
       const m = url.pathname.match(r.pattern)
       if (!m) continue
       ctx.params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1] ?? '')]))
-      if (!url.pathname.startsWith('/api/webhooks/')) ctx.user = await signedIn(res, token)
+      if (!url.pathname.startsWith('/api/webhooks/')) {
+        const s = await signedIn(res, token, bearer)
+        ctx.user = s?.user
+        ctx.page = s?.page ?? false
+      }
       // Someone signed in is counted on their own; anyone else by their network address. Many people can share
       // one address (a campus, an office, a mobile carrier), and one busy person must not slow the rest of them.
       if (api && !apiAllowed(ctx.user ? `user:${ctx.user.id}` : clientAddress(req.headers, req.socket.remoteAddress))) {
@@ -784,7 +830,8 @@ export async function handle(req: IncomingMessage, res: ServerResponse) {
       return await r.handler(req, res, ctx)
     }
     if (url.pathname.startsWith('/api/')) return json(res, 404, { error: 'not found' })
-    if (method === 'GET' || method === 'HEAD') return /\.[a-z0-9]+$/i.test(url.pathname) ? await serveStatic(req, res, url.pathname) : await servePage(res, url, token)
+    // A page is drawn for a browser, which is known by its cookie only.
+    if (method === 'GET' || method === 'HEAD') return /\.[a-z0-9]+$/i.test(url.pathname) ? await serveStatic(req, res, url.pathname) : await servePage(res, url, cookies(req)[COOKIE])
     json(res, 405, { error: 'method not allowed' })
   } catch (err) {
     if (res.headersSent) return void console.error('[server]', err)

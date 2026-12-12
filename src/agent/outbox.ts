@@ -1,6 +1,7 @@
 // Sends a message to a user on the right channel, through the policy, and
 // records it. The agent's tools, the scheduler and the nudge all use this;
 // nothing else talks to a channel directly.
+import type { ChatCard } from '../../shared/chat.ts'
 import { events, identities, messages, users, type Identity, type User } from '../db/repo.ts'
 import { channels } from '../gateway/channels.ts'
 import { deliver, errorCode, fitsVoice, tooFast } from '../gateway/deliver.ts'
@@ -147,6 +148,7 @@ const recorded = (o: SendOptions, tried: string[]) => ({
   ...(heldJob() ? { job: heldJob() } : {}),
   ...(o.notice ? { notice: o.notice } : {}),
   ...(o.insteadOf ? { insteadOf: o.insteadOf } : {}),
+  ...(o.card ? { card: o.card } : {}),
   ...(tried.length ? { tried } : {}),
   ...(o.asked || o.userScheduled ? { asked: true } : {}),
 })
@@ -233,6 +235,8 @@ type SendOptions = {
   pinned?: boolean
   /** The channel it was meant for, when it goes another way. */
   insteadOf?: string | undefined
+  /** A card the Android app draws in place of this message's words (agent/cards.ts), kept with the message. */
+  card?: ChatCard
 }
 
 /** "Answer…\n\nhttps://source" → ["Answer…", "https://source"] on chat channels; anything else stays whole. */

@@ -26,6 +26,8 @@ src/
   safety/     the monitor and the phishing guard
   db/         Drizzle schema and data access
 web/          the workspace (React SPA: Vite, TanStack, Radix/shadcn, Tailwind)
+mobile/       the Android app (React Native with Expo). docs/android.md says how to run and release it
+shared/       what the server, the web client and the app all know: the chat's shapes, labels, palette, form wording
 drizzle/      versioned SQL migrations
 e2b/          the two sandbox templates and their build script
 tests/        database-backed tests and the acceptance scenarios

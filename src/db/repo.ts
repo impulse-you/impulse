@@ -220,6 +220,19 @@ export const messages = {
     changed.message(m)
     return r!.id
   },
+  /**
+   * The moment Impulse first took these messages up, kept once on each (meta.readAt): the Android app's "Read
+   * 3:18 am" under what the person wrote (issue #348). Only this person's own messages written in the app, and only
+   * those not marked yet, so a turn that runs again does not move the time. Found by messages_provider_id_idx.
+   */
+  async taken(userId: string, providerIds: string[], at: Date): Promise<void> {
+    if (!providerIds.length) return
+    const rows = await orm().update(t.messages).set({ meta: sql`coalesce(${t.messages.meta}, '{}'::jsonb) || jsonb_build_object('readAt', ${at.toISOString()}::text)` })
+      .where(and(inArray(t.messages.providerId, providerIds), eq(t.messages.userId, userId), isNull(t.messages.groupId), eq(t.messages.channel, 'app'), eq(t.messages.direction, 'in'), sql`(${t.messages.meta}->>'readAt') IS NULL`))
+      .returning({ userId: t.messages.userId, groupId: t.messages.groupId })
+    // One telling for the lot: they are all in the one chat.
+    if (rows[0]) changed.message(rows[0])
+  },
   /** Merges fields into one message's meta. */
   async mergeMeta(id: string, fields: Record<string, unknown>): Promise<void> {
     const rows = await orm().update(t.messages).set({ meta: sql`coalesce(${t.messages.meta}, '{}'::jsonb) || ${JSON.stringify(fields)}::jsonb` }).where(eq(t.messages.id, id)).returning({ userId: t.messages.userId, groupId: t.messages.groupId })

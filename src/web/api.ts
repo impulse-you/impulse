@@ -18,7 +18,7 @@ import { identities } from '../db/repo.ts'
 import { numbers } from '../gateway/numbers.ts'
 import { createLink } from '../agent/links.ts'
 import { pages } from '../pages/pages.ts'
-import { usesHelper } from '../pages/store.ts'
+import { openToAll, usesHelper } from '../pages/store.ts'
 import { pageLink } from './hosts.ts'
 import { ACCENT_NAMES, accentNameFor } from '../voice/accent.ts'
 import { engine } from '../voice/tts.ts'
@@ -72,6 +72,24 @@ route('GET', '/api/invites/:code', async (_req, res, ctx) => {
   const state = row.kind !== 'user' && row.used >= row.capacity ? 'referral_limit' : (await room()) <= 0 ? 'at_capacity' : 'open'
   // signup: whether someone can get in without this invite (sign-up is open and there is room).
   json(res, 200, { state, from: row.name?.split(' ')[0] ?? null, signup: await letsInNow() })
+})
+
+/** How many files one page of the list holds, unless fewer are asked for. */
+const FILES_PAGE = 30
+
+/**
+ * The files Impulse has made for the signed-in person, newest first (issue #348): the Android app lists them in
+ * Settings. Each carries the link that opens it, and whether that link is open to anyone or theirs alone.
+ */
+route('GET', '/api/pages', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const asked = ctx.url.searchParams.get('before')
+  const before = asked ? new Date(asked) : undefined
+  if (before && Number.isNaN(before.getTime())) throw new AuthError('Bad request.')
+  const n = Number(ctx.url.searchParams.get('limit'))
+  const limit = Number.isInteger(n) && n > 0 ? Math.min(n, FILES_PAGE) : FILES_PAGE
+  const { rows, more } = await pages.page(u.id, { ...(before ? { before } : {}), limit })
+  json(res, 200, { items: rows.map((p) => ({ id: p.id, title: p.title, at: p.updatedAt.toISOString(), kind: p.kind, public: openToAll(p), link: pageLink(p) })), more })
 })
 
 // Who may open a page Impulse made for them (R13.8): only its owner sees or changes this.

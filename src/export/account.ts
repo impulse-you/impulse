@@ -31,9 +31,11 @@ const said = (s: string) => `- ${inline(s)}`
 /** Channels by the names people know them by: iMessage and SMS are one line of texts. */
 export const LINKED_WORDS: Record<string, string> = { imessage: 'iMessage and text messages', sms: 'iMessage and text messages', whatsapp: 'WhatsApp', telegram: 'Telegram', email: 'Email', app: 'Impulse app' }
 const METHOD_WORDS: Record<string, string> = { code: 'Signed in with a phone code', passkey: 'Signed in with a passkey' }
+/** How a sign-in that is still live was made, after "Still signed in". A page the Android app opened is its own kind. */
+const LIVE_WORDS: Record<string, string> = { code: ', with a phone code', passkey: ', with a passkey', app: ', on a page opened from the Impulse app' }
 /** What a vault item is, after its name ("Blinkit, a login"). */
 const VAULT_ITEM: Record<string, string> = { login: 'a login', card: 'a card', personal: 'personal details', insurance: 'insurance details' }
-const SETTING_WORDS: Record<string, string> = { trainingOptIn: 'Help improve Impulse', connectionsOn: 'Trusted people can reach your Impulse' }
+const SETTING_WORDS: Record<string, string> = { trainingOptIn: 'Help improve Impulse', connectionsOn: 'Trusted people can reach your Impulse', phoneContacts: 'Contacts from your phone' }
 const SERVICE_WORDS: Record<Service, string> = { mail: 'Gmail', calendar: 'Calendar', tasks: 'Tasks', drive: 'Drive', docs: 'Docs', sheets: 'Sheets', slides: 'Slides', contacts: 'Contacts' }
 /** Each connector by the name Settings gives it (connect/catalog.ts), so "github" reads "GitHub". */
 const providerName = (id: string) => catalog().find((p) => p.id === id)?.name ?? 'Another service'
@@ -54,7 +56,11 @@ export async function accountFiles(u: User, c: Clock, use: Map<string, ChannelUs
     db.select({ section: t.vaultItems.section, label: t.vaultItems.label, createdAt: t.vaultItems.createdAt }).from(t.vaultItems).where(eq(t.vaultItems.userId, u.id)).orderBy(asc(t.vaultItems.section), asc(t.vaultItems.createdAt)),
     db.select({ createdAt: t.passkeys.createdAt }).from(t.passkeys).where(eq(t.passkeys.userId, u.id)).orderBy(asc(t.passkeys.createdAt)),
     db.select({ feature: t.featureAccess.feature, status: t.featureAccess.status }).from(t.featureAccess).where(eq(t.featureAccess.userId, u.id)),
-    db.select({ at: t.pushSubscriptions.createdAt }).from(t.pushSubscriptions).where(eq(t.pushSubscriptions.userId, u.id)),
+    // Every device with notifications on: a browser's subscription, or a phone with the Android app.
+    Promise.all([
+      db.select({ at: t.pushSubscriptions.createdAt }).from(t.pushSubscriptions).where(eq(t.pushSubscriptions.userId, u.id)),
+      db.select({ at: t.pushDevices.createdAt }).from(t.pushDevices).where(eq(t.pushDevices.userId, u.id)),
+    ]).then(([browsers, phones]) => [...browsers, ...phones]),
     db.select({ provider: t.connectors.provider, account: t.connectors.account, scopes: t.connectors.scopes, createdAt: t.connectors.createdAt, brokenAt: t.connectors.brokenAt }).from(t.connectors).where(eq(t.connectors.userId, u.id)).orderBy(asc(t.connectors.createdAt)),
     db.select({ id: t.groups.id, name: t.groups.name, channel: t.groups.channel, trusted: t.groupMembers.trusted, declined: t.groupMembers.declined, joinedAt: t.groupMembers.joinedAt })
       .from(t.groupMembers).innerJoin(t.groups, eq(t.groups.id, t.groupMembers.groupId)).where(eq(t.groupMembers.userId, u.id)).orderBy(asc(t.groupMembers.joinedAt)),
@@ -150,7 +156,7 @@ export async function accountFiles(u: User, c: Clock, use: Map<string, ChannelUs
     if (page.length < PAGE) break
     after = { at: page.at(-1)!.createdAt, id: page.at(-1)!.id }
   }
-  for (const s of live) rows.push([c.cell(s.createdAt), `Still signed in${s.method ? `, ${s.method === 'passkey' ? 'with a passkey' : 'with a phone code'}` : ''}`, s.network ?? '', cityAndCountry(s), s.agent ?? '', c.cell(s.expiresAt)])
+  for (const s of live) rows.push([c.cell(s.createdAt), `Still signed in${LIVE_WORDS[s.method ?? ''] ?? ''}`, s.network ?? '', cityAndCountry(s), s.agent ?? '', c.cell(s.expiresAt)])
   const signins = csv(['When', 'What happened', 'Connected from', 'Place', 'Browser', 'Signed in until'], rows)
 
   // Every choice they made: where each privacy setting stands now and each change to it, each group chat they let

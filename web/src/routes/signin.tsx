@@ -3,7 +3,8 @@
 // countdown and "change number". New accounts go on to the profile form.
 import { clearCaches } from '@/lib/chat-cache'
 import { afterSignIn } from '@/lib/install'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, Fragment } from 'react'
+import { BAD_PHONE, LEGAL_LEAD, LEGAL_LINKS, LEGAL_TAIL, PHONE_HINT } from '../../../shared/signin.ts'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getCountries, getCountryCallingCode, parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js'
@@ -133,7 +134,7 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
   const e164 = phone?.isValid() ? phone.number : undefined
 
   async function sendCode() {
-    if (!e164) return setError('Enter a valid phone number.')
+    if (!e164) return setError(BAD_PHONE)
     setBusy(true)
     setError(undefined)
     try {
@@ -184,7 +185,7 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
   if (signedIn) return null
   const waitingForCheck = ts.needed && !ts.token
   return (
-    <AuthShell title={title} subtitle={step === 'code' ? codeSentLine(sent?.via, phone?.formatInternational() ?? e164 ?? '', sent?.again) : "Enter your phone number and we'll send you a code."}>
+    <AuthShell title={title} subtitle={step === 'code' ? codeSentLine(sent?.via, phone?.formatInternational() ?? e164 ?? '', sent?.again) : PHONE_HINT}>
       {step === 'phone' ? (
         <form
           className="space-y-4"
@@ -260,8 +261,14 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
       {waitingForCheck && e164 ? <p role="status" className="mt-2 text-center text-xs text-ink-faint">Checking that you're human. If a box appears above, tap it.</p> : null}
       {step === 'phone' ? (
         <p className="mt-4 text-center text-xs leading-relaxed text-ink-faint">
-          By continuing you agree to our <a className="rounded py-1.5 underline" href={`${site}/terms`}>Terms of Service</a>, <a className="rounded py-1.5 underline" href={`${site}/sms-terms`}>SMS Terms</a> and{' '}
-          <a className="rounded py-1.5 underline" href={`${site}/privacy`}>Privacy Policy</a>, and to receive texts from Impulse, including sign-in codes, a welcome message and replies to your requests. Message frequency varies. Message and data rates may apply. Reply STOP to opt out, HELP for help.
+          {LEGAL_LEAD}
+          {LEGAL_LINKS.map((l, i) => (
+            <Fragment key={l.path}>
+              {i === 0 ? '' : i === LEGAL_LINKS.length - 1 ? ' and ' : ', '}
+              <a className="rounded py-1.5 underline" href={`${site}${l.path}`}>{l.label}</a>
+            </Fragment>
+          ))}
+          {LEGAL_TAIL}
         </p>
       ) : null}
     </AuthShell>

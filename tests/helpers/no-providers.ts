@@ -5,7 +5,7 @@
 // goes through: this machine, and the R2 development bucket some tests use on purpose.
 // Only in a test run: scripts in scripts/ and tests/scenarios load testdb.ts too, and some reach a provider on
 // purpose (scripts/live-task.ts drives a real E2B browser). Imports nothing, so testdb.ts can load it first.
-const PROVIDERS = ['graph.facebook.com', 'lookaside.fbsbx.com', 'api.telegram.org', 'api.linqapp.com', 'api.twilio.com', 'api.resend.com', 'e2b.app', 'e2b.dev']
+const PROVIDERS = ['graph.facebook.com', 'lookaside.fbsbx.com', 'api.telegram.org', 'api.linqapp.com', 'api.twilio.com', 'api.resend.com', 'e2b.app', 'e2b.dev', 'fcm.googleapis.com']
 
 /** The provider hosts this test file tried to reach. */
 export const refused: string[] = []

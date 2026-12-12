@@ -4,3 +4,4 @@ web/dist
 .env.*
 !.env.example
 *.png
+mobile

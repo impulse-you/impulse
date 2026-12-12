@@ -1,0 +1,68 @@
+// Which of Impulse's own addresses is which: the rules behind opening a link (lib/open.ts), kept apart from the
+// phone so they can be tested without one.
+import { API } from './env'
+
+/** The path of an address on Impulse's own app host, or nothing for any other address. */
+export function ownPath(url: string): string | undefined {
+  try {
+    const u = new URL(url)
+    return u.origin === new URL(API).origin ? u.pathname + u.search : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Where one of Impulse's own paths opens inside the app: a screen of the app, or the signed-in web view. */
+/** The web's pages that have a screen of their own in the app, and that screen. */
+const SCREENS: Record<string, '/settings' | '/privacy' | '/export' | '/account' | '/people' | '/vault' | '/connectors'> = {
+  '/settings': '/settings',
+  '/settings/privacy': '/privacy',
+  '/settings/export': '/export',
+  '/settings/account-management': '/account',
+  '/connections': '/people',
+  '/vault': '/vault',
+}
+
+export type Route =
+  | { screen: 'chat' }
+  | { screen: 'group'; id: string }
+  | { screen: 'app'; to: (typeof SCREENS)[string] }
+  | { screen: 'connect'; to: string }
+  | { screen: 'web'; to: string }
+  | { screen: 'browser' }
+
+export function routeFor(path: string): Route {
+  const p = path.split('?')[0]!.replace(/\/$/, '') || '/'
+  if (p === '/' || p === '/chat' || p === '/chats') return { screen: 'chat' }
+  const g = /^\/chat\/([^/]+)$/.exec(p)
+  if (g && g[1] !== 'join') return { screen: 'group', id: decodeURIComponent(g[1]!) }
+  // Connecting an account ends at the service's own sign-in, which refuses to run inside an app: it goes to the
+  // phone's browser, through a link that works once (lib/connect.ts).
+  if (p.startsWith('/api/connect/')) return { screen: 'connect', to: path }
+  if (SCREENS[p]) return { screen: 'app', to: SCREENS[p] }
+  // Media is signed and needs no sign-in: the phone's own viewer or browser shows it best.
+  if (p.startsWith('/m/')) return { screen: 'browser' }
+  return { screen: 'web', to: path }
+}
+
+/**
+ * Where an Impulse link that Android handed to the app opens: a group's chat, the screen that joins a group, a
+ * connection request (which is a page of the web, opened signed in), or the chat for anything else. An invite's
+ * code is given back too, to be sent when the person signs up. Only links to Impulse's own app host are read:
+ * anything else opens the chat and nothing more.
+ */
+export function appPath(url: string): { to: string; invite?: string } {
+  const path = ownPath(url)
+  if (path === undefined) return { to: '/' }
+  const p = path.split('?')[0]!.replace(/\/$/, '')
+  // Each part is passed on as it was written, still encoded: it names one thing and cannot become a path.
+  const join = /^\/chat\/join\/([^/]+)$/.exec(p)
+  if (join) return { to: `/join/${join[1]}` }
+  const group = /^\/chat\/([^/]+)$/.exec(p)
+  if (group) return { to: `/group/${group[1]}` }
+  const connect = /^\/c\/([^/]+)$/.exec(p)
+  if (connect) return { to: `/web?to=${encodeURIComponent(`/c/${connect[1]}`)}` }
+  const invite = /^\/invite\/([A-Za-z0-9_-]{4,64})$/.exec(p)
+  if (invite) return { to: '/', invite: invite[1]! }
+  return { to: '/' }
+}

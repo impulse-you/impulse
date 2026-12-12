@@ -8,9 +8,10 @@ import { fileType, size } from '@/lib/chat'
 import { gesture } from '@/lib/gesture'
 import { hapticTap } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
+import { MAX_ITEMS, MAX_MB, take } from '../../../../shared/attach.ts'
 
-/** The largest file the app takes (the server's own ceiling; see src/web/chat.ts). */
-export const MAX_MB = 64
+// The largest file, and the most items in one message, are the app's too (shared/attach.ts).
+export { MAX_MB }
 
 const isPhoto = (f: File) => /^image\//.test(f.type)
 const isVideo = (f: File) => /^video\//.test(f.type)
@@ -91,7 +92,7 @@ export function SendMedia({ files, document: asDocument, to, onSend, onClose }: 
         onChange={(e) => {
           const added = [...(e.target.files ?? [])]
           e.target.value = ''
-          if (added.length) setList((l) => [...l, ...added].slice(0, 10))
+          if (added.length) setList((l) => take(l, added).list)
         }}
       />
       <div className="absolute inset-x-0 bottom-0 top-[max(0.75rem,var(--status-clear))] flex flex-col overflow-hidden rounded-t-[14px] bg-black text-white" style={{ animation: 'chat-sheet 320ms cubic-bezier(0.32,0.72,0,1) both' }}>
@@ -132,7 +133,7 @@ export function SendMedia({ files, document: asDocument, to, onSend, onClose }: 
                 </button>
               ))
             : null}
-          {list.length < 10 ? (
+          {list.length < MAX_ITEMS ? (
             <button type="button" onClick={() => more.current?.click()} className="flex size-11 shrink-0 items-center justify-center rounded-[6px] bg-white/10 text-white/85 hover:bg-white/15" aria-label="Add more">
               <Plus className="size-6" strokeWidth={1.75} />
             </button>
