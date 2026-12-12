@@ -12,6 +12,7 @@ import { readEvents } from '@/lib/sse'
 import { tooOld } from '@/lib/version'
 import { NO_MICROPHONE, callLine, callStep, onCall, type CallAt, type CallEvent } from '@/call/steps'
 import { footRoom, keyboardEvents } from '@/chat/foot'
+import { SHORT_LINES, isLong } from '@/chat/transcript'
 import { bars } from '@/chat/bars'
 import { faceOf } from '@/chat/card-rules'
 import { actionsFor, QUICK } from '@/chat/menu-rules'
@@ -702,5 +703,18 @@ describe("the room under the message field", () => {
     // Android says only once it has moved.
     expect(keyboardEvents('ios')).toEqual({ up: 'keyboardWillShow', down: 'keyboardWillHide' })
     expect(keyboardEvents('android')).toEqual({ up: 'keyboardDidShow', down: 'keyboardDidHide' })
+  })
+})
+
+describe("what was said on a call, under the call's row", () => {
+  it('is shown short, with more behind a tap, only when it is long', () => {
+    // The owner, 2026-12-12: a call to a trusted person's Impulse printed its whole transcript in the chat.
+    expect(SHORT_LINES).toBe(3)
+    expect(isLong('Them: Hi')).toBe(false)
+    expect(isLong('Them: Hi\nImpulse: Hello\nThem: Bye')).toBe(false)
+    expect(isLong('Them: Hi\nImpulse: Hello\nThem: Is she free?\nImpulse: Yes.')).toBe(true)
+    // One long line wraps past three lines on a phone as well.
+    expect(isLong('Impulse: ' + 'She is free on Saturday evening and likes Italian food. '.repeat(4))).toBe(true)
+    expect(isLong('')).toBe(false)
   })
 })
