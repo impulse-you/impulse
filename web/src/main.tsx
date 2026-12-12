@@ -1,4 +1,5 @@
 import { StrictMode } from 'react'
+import { PHONE, WIDE } from './lib/width'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, redirect, RouterProvider } from '@tanstack/react-router'
@@ -115,7 +116,7 @@ const index = createRoute({
   path: '/',
   beforeLoad: () => {
     const app = matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true
-    if (app && matchMedia('(max-width: 639px)').matches) throw redirect({ to: '/chats', replace: true })
+    if (app && matchMedia(PHONE).matches) throw redirect({ to: '/chats', replace: true })
     throw redirect({ to: app ? '/chat' : '/settings', replace: true })
   },
 })
@@ -147,7 +148,7 @@ const groupChat = createRoute({ getParentRoute: () => workspace, path: '/chat/$i
 // so joining works in any browser; the page then says where the chat is.
 const joinGroup = createRoute({ getParentRoute: () => workspace, path: '/chat/join/$code', component: JoinGroup })
 // The list is a screen of its own on a phone; on a computer it is always beside the conversation.
-const chats = createRoute({ getParentRoute: () => workspace, path: '/chats', beforeLoad: () => { chatOnly(); if (matchMedia('(min-width: 640px)').matches) throw redirect({ to: '/chat', replace: true }) }, component: Chats })
+const chats = createRoute({ getParentRoute: () => workspace, path: '/chats', beforeLoad: () => { chatOnly(); if (matchMedia(WIDE).matches) throw redirect({ to: '/chat', replace: true }) }, component: Chats })
 const settings = createRoute({ getParentRoute: () => workspace, path: '/settings', component: Settings })
 // Settings' own pages, a row on Settings each (routes/settings-pages.tsx). They come in Settings' own file of code, so
 // a row opens its page at once. A new page is one line here and one row there.
@@ -193,8 +194,8 @@ try {
   // The new build, loaded on the list from a chat over it (lib/back.ts reloadOverList): the chat goes back over the list.
   const again = sessionStorage.getItem(REOPEN_KEY)
   sessionStorage.removeItem(REOPEN_KEY)
-  if (again && /^\/chat(\/(?!join\/)|$|\?|#)/.test(again) && p === '/chats' && matchMedia('(max-width: 639px)').matches && !backToListByItself()) launchTo = again
-  else if (/^\/chat(\/(?!join\/)|$)/.test(p) && matchMedia('(max-width: 639px)').matches && !backToListByItself() && !sessionStorage.getItem('impulse:list-beneath')) {
+  if (again && /^\/chat(\/(?!join\/)|$|\?|#)/.test(again) && p === '/chats' && matchMedia(PHONE).matches && !backToListByItself()) launchTo = again
+  else if (/^\/chat(\/(?!join\/)|$)/.test(p) && matchMedia(PHONE).matches && !backToListByItself() && !sessionStorage.getItem('impulse:list-beneath')) {
     sessionStorage.setItem('impulse:list-beneath', '1')
     launchTo = p + location.search + location.hash
     history.replaceState(null, '', '/chats')

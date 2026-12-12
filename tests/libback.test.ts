@@ -5,6 +5,7 @@
 // asks for happens only when the test delivers its popstate, as a browser delivers it later. So "one step at a
 // time" is something the page has to do, not something the stand-in does for it. back.ts listens on the first
 // window and router it meets, so the whole file shares one of each.
+import { PHONE } from '../web/src/lib/width.ts'
 import { after, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { clock, finger, media, noStorage, put, settle, storage, touch, win, lib } from './helpers/browser.ts'
@@ -42,7 +43,7 @@ const w = win({
     forward: () => void log.push('window forward'),
   },
 })
-const screen: Record<string, boolean> = { '(max-width: 639px)': true }
+const screen: Record<string, boolean> = { [PHONE]: true }
 let frames: Array<() => void> = []
 after(put({ window: w, matchMedia: media(screen), requestAnimationFrame: (f: () => void) => frames.push(f) }))
 beforeEach(() => {
@@ -50,7 +51,7 @@ beforeEach(() => {
   entries = [page('/chat')]
   at = 0
   frames = []
-  screen['(max-width: 639px)'] = true
+  screen[PHONE] = true
 })
 
 /** The history moving one entry, as the browser reports it: TanStack's listener first, then popstate. */
@@ -327,9 +328,9 @@ test('the slide between the list and a chat: only on a phone, and never over an 
   assert.equal(nav('/chat/a', '/chat/b'), false)
   assert.equal(nav('/chats', '/chat/abc', false), false, 'the same page')
   assert.equal(nav(undefined, '/chat/abc'), false, 'the first page')
-  screen['(max-width: 639px)'] = false
+  screen[PHONE] = false
   assert.equal(nav('/chats', '/chat/abc'), false, 'a computer changes at once')
-  screen['(max-width: 639px)'] = true
+  screen[PHONE] = true
   const undo = put({ matchMedia: undefined })
   assert.equal(nav('/chats', '/chat/abc'), false)
   undo()
@@ -484,10 +485,10 @@ test('Android’s Back is taken only on a chat with nothing beneath it, and goes
     assert.equal(Watcher.made[2]!.gone, true, 'let go off the chat')
     at('/chat/join/xyz', 0)
     assert.equal(Watcher.made.length, 3, 'an invite page is not a chat')
-    screen['(max-width: 639px)'] = false
+    screen[PHONE] = false
     at('/chat/b', 0)
     assert.equal(Watcher.made.length, 3, 'a computer is not armed')
-    screen['(max-width: 639px)'] = true
+    screen[PHONE] = true
 
     // Back fired after the page had already left the chat does nothing.
     at('/chat/b', 0)

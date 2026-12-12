@@ -142,6 +142,9 @@ Impulse is built for millions of people. Every change holds these:
   - The checks are `scripts/chat-checks/settings-menus.mjs`, `iphone-swipe-back.mjs`, `launch-order.mjs`,
     `android-back.mjs`, `list-back-no-flash.mjs`, `reload-in-chat.mjs`, `start-from-phone.mjs` and
     `swipe-back-while-scrolling.mjs`.
+- **One width decides the layout** (`web/src/lib/width.ts`): under 900 pixels the web app shows one screen at a time,
+  as on a phone, and from 900 the list sits beside the conversation. A tablet held upright is under it. Never name a
+  width of its own in code or in a media query: use `PHONE`, `WIDE` or the `sm:` classes, which follow that number.
 - **Keep the main pages uncluttered.** What people use often stays on top. The rest goes in sub-pages with
   their own addresses, opened from rows that show a short live summary.
 

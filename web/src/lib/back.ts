@@ -4,6 +4,7 @@
 // pops the entry, and the thing closes.
 //
 // Also here: which way the screen should move between the chat list and a chat, for the slide between them.
+import { PHONE } from '@/lib/width'
 import { useEffect, useRef } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { REOPEN_KEY } from '@/lib/keys'
@@ -252,7 +253,7 @@ export function watchEdgeSwipes(): void {
 export function navTypes(i: { fromLocation?: { pathname: string }; toLocation: { pathname: string }; pathChanged: boolean }): string[] | false {
   const from = i.fromLocation?.pathname
   const to = i.toLocation.pathname
-  if (!i.pathChanged || !from || typeof matchMedia === 'undefined' || !matchMedia('(max-width: 639px)').matches) return false
+  if (!i.pathChanged || !from || typeof matchMedia === 'undefined' || !matchMedia(PHONE).matches) return false
   if (edgeTouching || Date.now() - edgeTouchAt < 900) return false
   if (iphone && lastStep === 'other') return false
   if (from === '/chats' && chatPath(to)) return ['chat-in']
@@ -309,7 +310,7 @@ export function watchAndroidBack(router: { history: { location: { pathname: stri
   // A chat on a phone, at the first step of the app's history: nothing beneath it to go back to.
   const alone = () => {
     const at = router.history.location
-    return /^\/chat(\/(?!join\/)|$)/.test(at.pathname) && matchMedia('(max-width: 639px)').matches && !((at.state as { __TSR_index?: number } | null)?.__TSR_index ?? 0)
+    return /^\/chat(\/(?!join\/)|$)/.test(at.pathname) && matchMedia(PHONE).matches && !((at.state as { __TSR_index?: number } | null)?.__TSR_index ?? 0)
   }
   const arm = () => {
     if (w) return
