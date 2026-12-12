@@ -2,7 +2,8 @@
 // forms (shared/vault-forms.ts), the same fields the web shows. A secret already saved is never sent to the
 // phone: its field shows dots, typing replaces it, and leaving it empty keeps it. Kept out of screenshots.
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native'
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useKeptPrivate } from '@/lib/private'
 import { useQuery, useQueryClient } from '@tanstack/react-query'

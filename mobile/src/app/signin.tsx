@@ -2,7 +2,8 @@
 // (on WhatsApp where it can, else by text). The same two calls the web client makes (web/src/routes/signin.tsx),
 // with the same limits behind them. The app is handed its session as a token and keeps it in the keystore.
 import { useEffect, useRef, useState } from 'react'
-import { KeyboardAvoidingView, Linking, Pressable, ScrollView, View, type TextInputInstance } from 'react-native'
+import { Linking, Pressable, ScrollView, View, type TextInputInstance } from 'react-native'
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import { useQuery } from '@tanstack/react-query'
 import { getLocales } from 'expo-localization'
 import Animated, { FadeIn } from 'react-native-reanimated'
