@@ -44,6 +44,9 @@ export interface BubbleProps {
 export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, label, failed, progress, onLink, onImage, onRetry, onLongPress, bare }: BubbleProps) {
   const held = useRef<HostInstance>(null)
   const { c, dark } = useTheme()
+  // Whether a call's transcript is shown whole, and whether it is long enough to be cut at all.
+  const [whole, setWhole] = useState(false)
+  const cut = item.kind === 'call' && !!item.call?.transcript && isLong(item.call.transcript)
   const mine = item.from === 'me'
   if (item.kind === 'note') {
     return (
@@ -88,7 +91,7 @@ export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, lab
             <T v="small" style={{ color: soft }}>{call.detail}</T>
           </View>
         </View>
-        {item.call.transcript ? <Transcript text={item.call.transcript} soft={soft} strong={fg} /> : null}
+        {item.call.transcript ? <Transcript text={item.call.transcript} soft={soft} strong={fg} open={whole} setOpen={setWhole} /> : null}
       </View>
     )
   } else if (item.kind === 'email') {
@@ -164,7 +167,8 @@ export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, lab
         ref={held}
         accessibilityLabel={`${mine ? 'You' : (sender ?? 'Impulse')}, ${labelOf(item) || 'message'}`}
         onLongPress={() => held.current?.measureInWindow((x, y, width, height) => onLongPress?.(item, { x, y, width, height }))}
-        onPress={failed ? onRetry : undefined}
+        // A call whose transcript is cut opens it with a tap anywhere on it, not only on Show more (the owner, 2026-12-12).
+        onPress={failed ? onRetry : cut ? () => setWhole(!whole) : undefined}
         delayLongPress={280}
         style={{ maxWidth: '84%', opacity: failed ? 0.6 : 1 }}
       >
@@ -219,8 +223,8 @@ function Pictures({ files, onImage }: { files: ChatFile[]; onImage: (f: ChatFile
 }
 
 /** What was said on a call: its first lines, and the rest on a tap (chat/transcript.ts). */
-function Transcript({ text, soft, strong }: { text: string; soft: string; strong: string }) {
-  const [open, setOpen] = useState(false)
+/** What was said on a call: its first lines, and the rest a tap away. The bubble holds whether it is open, so a tap anywhere on it opens it. */
+function Transcript({ text, soft, strong, open, setOpen }: { text: string; soft: string; strong: string; open: boolean; setOpen: (open: boolean) => void }) {
   const long = isLong(text)
   return (
     <View style={{ gap: 4 }}>
