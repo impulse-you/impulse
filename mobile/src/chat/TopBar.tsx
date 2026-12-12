@@ -33,8 +33,9 @@ export function TopBar({ left, middle, right }: { left?: ReactNode; middle?: Rea
 export function ImpulseButton({ busy, onPress }: { busy: boolean; onPress: () => void }) {
   return (
     <Round label={busy ? 'Settings. Impulse is working' : 'Settings'} size={52} onPress={onPress}>
-      {/* Impulse's mark. While Impulse works, ink flows through it from one end to the other (ui/Mark.tsx). */}
-      <Mark size={40} disc={false} working={busy} />
+      {/* Impulse's mark, as large as the button, so the ink that flows through it while Impulse works reaches the
+          button's own border on each side (ui/Mark.tsx). */}
+      <Mark size={52} disc={false} scale={0.77} working={busy} />
     </Round>
   )
 }

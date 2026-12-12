@@ -1,5 +1,5 @@
-import { useId, type CSSProperties } from 'react'
-import { MARK_BOX, MARK_DOT, markPath } from '../../../../shared/mark.ts'
+import { useEffect, useId, useState, type CSSProperties } from 'react'
+import { MARK_BOX, MARK_DOT, markFlowPath, markPath } from '../../../../shared/mark.ts'
 import { DARK, LIGHT } from '../../../../shared/tokens.ts'
 
 /*
@@ -55,23 +55,24 @@ export const MaterialArchive = material('M20.54 5.23l-1.39-1.68C18.88 3.21 18.47
 /**
  * Impulse's picture: its mark, "im" written by hand in one stroke (shared/mark.ts), in ink on a light disc, and in
  * dark the other way round. It is drawn here and not fetched as a file, so it follows the theme by itself and can
- * move: while Impulse works (`working`) ink flows through the mark from one end to the other without stopping, as
- * Instinct's figure turns into a scribble. With "reduce motion" on it stays still.
+ * move: while Impulse works (`working`) ink flows in at its left border, along the whole "im" and out at its right
+ * border, without stopping, as Instinct's figure turns into a scribble. With "reduce motion" on it stays still.
  *
  * `tone` fixes it to one theme's colours where what is behind it does not follow the theme (the call's screen).
  */
 export function ImpulseAvatar({ className, tone, working }: { className?: string; tone?: 'dark' | 'light'; working?: boolean }) {
+  const still = useReducedMotion()
   const fixed = tone ? (tone === 'dark' ? DARK : LIGHT) : undefined
+  const flowing = !!working && !still
   const style = fixed ? ({ '--m-disc': fixed.surface, '--m-ink': fixed.ink, '--m-line': fixed.line } as CSSProperties) : undefined
   return (
-    <svg viewBox={`0 0 ${MARK_BOX} ${MARK_BOX}`} aria-hidden style={style} className={`impulse-mark ${working ? 'impulse-mark-working' : ''} ${className ?? ''}`}>
+    <svg viewBox={`0 0 ${MARK_BOX} ${MARK_BOX}`} aria-hidden style={style} className={`impulse-mark ${className ?? ''}`}>
       <rect width={MARK_BOX} height={MARK_BOX} className="impulse-mark-disc" />
       <circle cx={MARK_BOX / 2} cy={MARK_BOX / 2} r={MARK_BOX / 2 - 0.6} className="impulse-mark-ring" />
       <g transform={`translate(${(MARK_BOX * (1 - MARK_SCALE)) / 2} ${(MARK_BOX * (1 - MARK_SCALE)) / 2}) scale(${MARK_SCALE})`}>
-        {/* The whole mark, faint, under the ink that flows along it. */}
-        {working ? <path d={STROKE} className="impulse-mark-under" /> : null}
-        <path d={STROKE} pathLength={100} className="impulse-mark-stroke" />
-        <circle cx={MARK_DOT.cx} cy={MARK_DOT.cy} r={MARK_DOT.r + 0.5} className="impulse-mark-dot" />
+        {/* Still: the mark. Working: only the line the ink flows along, from border to border, with nothing behind it. */}
+        {flowing ? <path d={FLOW} pathLength={100} className="impulse-mark-flow" /> : <path d={STROKE} className="impulse-mark-stroke" />}
+        {flowing ? null : <circle cx={MARK_DOT.cx} cy={MARK_DOT.cy} r={MARK_DOT.r + 0.5} className="impulse-mark-dot" />}
       </g>
     </svg>
   )
@@ -79,6 +80,21 @@ export function ImpulseAvatar({ className, tone, working }: { className?: string
 /** How much of its disc the mark takes, and its stroke, worked out once. */
 const MARK_SCALE = 0.84
 const STROKE = markPath()
+const FLOW = markFlowPath()
+
+/** Whether the person asked their device for less motion. */
+function useReducedMotion(): boolean {
+  const query = '(prefers-reduced-motion: reduce)'
+  const [on, setOn] = useState(() => typeof matchMedia === 'function' && matchMedia(query).matches)
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return
+    const m = matchMedia(query)
+    const f = () => setOn(m.matches)
+    m.addEventListener('change', f)
+    return () => m.removeEventListener('change', f)
+  }, [])
+  return on
+}
 
 /** A group's picture: the emoji its Impulse picked for the plan, on the avatar colour. */
 export function GroupPicture({ emoji, className }: { emoji: string; className?: string }) {

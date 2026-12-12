@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { MARK_BOX, MARK_CURVES, MARK_DOT, MARK_FLOW_MS, MARK_FLOW_PART, MARK_START, markLength, markPath, markPoints, markSvg, markWeight } from '../shared/mark.ts'
+import { MARK_BOX, MARK_CURVES, MARK_DOT, MARK_FLOW_MS, MARK_FLOW_PART, MARK_START, markFlowLength, markFlowPath, markFlowPoints, markLength, markPath, markPoints, markSvg, markWeight } from '../shared/mark.ts'
 import { DARK, LIGHT } from '../shared/tokens.ts'
 import { MARK_FILES } from '../scripts/brand-mark.ts'
 
@@ -64,20 +64,34 @@ test('the printed "im" is gone: no old avatar or icon file is left or named', ()
   }
 })
 
-test('while Impulse works the ink flows through the mark without a break, at one pace on the web and in the app', () => {
-  // The owner, 2026-12-12: the stroke was drawn, wiped and drawn again, which read as starting over each time. Now a
-  // stretch of ink travels along a faint whole "im", entering at one end as it leaves the other.
-  assert.ok(MARK_FLOW_PART > 0.4 && MARK_FLOW_PART < 0.8, 'a stretch of the stroke, not all of it and not a dot')
-  assert.ok(MARK_FLOW_MS >= 1200 && MARK_FLOW_MS <= 2400)
+test('while Impulse works, ink flows in at one border, through the whole mark, and out at the other', () => {
+  // The owner, 2026-12-12, on the first two tries: the stroke drawn, wiped and drawn again read as starting over.
+  // Then ink that moved only inside the letters did not reach the button's edges, a faint "im" sat behind it, and
+  // when the work ended the mark was left half drawn.
+  const pts = markFlowPoints()
+  // The line the ink follows is the mark's own stroke with a lead in from the left and a lead out to the right, far
+  // enough to pass the round edge of an avatar (the mark is drawn at 0.84 of its disc, so the edge is 6.1 outside).
+  assert.ok(pts[0]![0] <= -8 && pts.at(-1)![0] >= MARK_BOX + 8, `it runs from ${pts[0]![0]} to ${pts.at(-1)![0]}`)
+  assert.ok(markFlowPath().includes(markPath().replace(/^M[\d. -]+/, '')), "the mark's own stroke is in the middle of it, unchanged")
+  assert.ok(markFlowLength() > markLength() + 20)
+  // Left to right the whole way: it never doubles back at the joins.
+  assert.ok(Math.abs(pts[0]![1] - pts.at(-1)![1]) < 3, 'it comes in and leaves at about the same height')
+  assert.ok(MARK_FLOW_PART > 0.5 && MARK_FLOW_PART < 0.85)
+  assert.ok(MARK_FLOW_MS >= 1400 && MARK_FLOW_MS <= 2800)
   const css = readFileSync(root + 'web/src/styles.css', 'utf8')
-  // On the web the stroke counts as 100 long. The ink and the gap after it add up to the whole stroke, so when the
-  // pattern has moved by one stroke it is where it began, and the loop has no seam.
   const ink = Math.round(MARK_FLOW_PART * 100)
-  assert.ok(css.includes(`stroke-dasharray: ${ink} ${100 - ink};`), `the web's dash is ${ink} of ink and ${100 - ink} of gap`)
-  assert.ok(css.includes(`animation: impulse-flow ${MARK_FLOW_MS}ms linear infinite;`), 'at the shared pace, never easing in or out')
+  // The ink and the gap behind it are the whole line together, so when the pattern has moved by one line it is where
+  // it began: ink comes in on the left as it leaves on the right, and nothing is seen to start over.
+  assert.ok(css.includes(`stroke-dasharray: ${ink} ${100 - ink};`))
+  assert.ok(css.includes(`animation: impulse-flow ${MARK_FLOW_MS}ms linear infinite;`))
   assert.match(css, /@keyframes impulse-flow \{ from \{ stroke-dashoffset: 100; \} to \{ stroke-dashoffset: 0; \} \}/)
-  assert.ok(!css.includes('impulse-write'), 'the motion that started over is gone')
-  // The app moves the same pattern by the stroke's own length.
+  // Nothing is drawn behind the ink.
+  assert.ok(!css.includes('impulse-mark-under') && !css.includes('impulse-write'))
+  const web = readFileSync(root + 'web/src/components/chat/wa-icons.tsx', 'utf8')
+  assert.ok(!web.includes('impulse-mark-under') && web.includes('markFlowPath'))
+  // In the app the moving line and the still mark are two different shapes, so when the work ends the whole mark is
+  // drawn afresh and can never be left half drawn.
   const app = readFileSync(root + 'mobile/src/ui/Mark.tsx', 'utf8')
-  assert.ok(app.includes('MARK_FLOW_PART') && app.includes('MARK_FLOW_MS') && app.includes('Easing.linear') && !app.includes('withSequence'))
+  assert.ok(app.includes('MARK_FLOW_PART') && app.includes('MARK_FLOW_MS') && app.includes('Easing.linear') && app.includes('markFlowPath') && !app.includes('MARK_FLOW_UNDER'))
+  assert.match(app, /flowing \? \(\s*<Flow /, 'the flowing line is drawn only while it flows')
 })

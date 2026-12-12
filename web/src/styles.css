@@ -598,21 +598,19 @@ html[data-theme='dark'] .chat { --chat-tick-read: #2f7fc2; --chat-blue: #2f7fc2;
   --chat-sender-4: var(--mine-fg); --chat-sender-5: var(--mine-fg); --chat-sender-6: var(--mine-fg); --chat-sender-7: var(--mine-fg);
 }
 
-/* Impulse's mark (components/chat/wa-icons.tsx): its colours follow the theme. While Impulse works, ink flows through
-   it from one end to the other without stopping: a stretch of the stroke in full ink travels along a faint whole one.
-   The stroke's length is counted as 100 in the markup, and the ink and the gap behind it are 100 together, so the
-   pattern is back where it began after one stroke and the loop has no seam. The numbers are shared/mark.ts's
-   (tests/mark.test.ts holds them equal). */
+/* Impulse's mark (components/chat/wa-icons.tsx): its colours follow the theme. While Impulse works, ink flows in at
+   the left border of the round picture, along the whole "im", and out at the right border, without stopping, with
+   nothing drawn behind it. The line it follows is counted as 100 long in the markup, and the ink and the gap behind
+   it are 100 together, so after one pass the pattern is where it began and nothing is seen to start over. The numbers
+   are shared/mark.ts's (tests/mark.test.ts holds them equal). */
 .impulse-mark { display: block; --m-disc: var(--color-surface); --m-ink: var(--color-ink); --m-line: var(--color-line); }
 .impulse-mark-disc { fill: var(--m-disc); }
 .impulse-mark-ring { fill: none; stroke: var(--m-line); stroke-width: 1.2; }
-.impulse-mark-stroke { fill: none; stroke: var(--m-ink); stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+.impulse-mark-stroke, .impulse-mark-flow { fill: none; stroke: var(--m-ink); stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
 .impulse-mark-dot { fill: var(--m-ink); }
-.impulse-mark-under { fill: none; stroke: var(--m-ink); stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; opacity: 0.26; }
-.impulse-mark-working .impulse-mark-stroke { stroke-dasharray: 62 38; animation: impulse-flow 1600ms linear infinite; }
+.impulse-mark-flow { stroke-dasharray: 70 30; animation: impulse-flow 2000ms linear infinite; }
 @keyframes impulse-flow { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
-/* With reduced motion the mark is simply whole and still. */
-@media (prefers-reduced-motion: reduce) { .impulse-mark-working .impulse-mark-stroke { animation: none; stroke-dasharray: none; } }
+/* With reduced motion the mark is whole and still: the flowing line is not drawn at all (the component draws the mark). */
 @keyframes chat-typing-dot { 0%, 60%, 100% { opacity: 0.4; } 30% { opacity: 0.85; } }
 .chat-typing-dot { animation: chat-typing-dot 1.2s infinite ease-in-out; }
 @media (prefers-reduced-motion: reduce) { .chat-typing-dot { animation: none; opacity: 0.7; } }

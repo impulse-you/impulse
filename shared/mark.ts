@@ -57,16 +57,44 @@ export function markLength(): number {
 export const markWeight = (size: number): number => (size >= 72 ? 2.4 : size >= 40 ? 2.8 : size >= 28 ? 3.4 : size >= 20 ? 4.4 : 5.6)
 
 /**
- * While Impulse works, ink flows through the mark from the i to the end of the m, without stopping: a stretch of the
- * stroke in full ink travels along a faint whole one, and as it leaves at one end it comes in at the other. This is
- * how much of the stroke that stretch is, and how long it takes to travel the stroke once. The stretch and the gap
- * behind it are the whole stroke together, so the motion has no seam and never starts over.
+ * While Impulse works, ink flows through the mark: in at the left border of its round button, along the whole "im",
+ * and out at the right border, without stopping. The line it follows is the mark's own stroke with a lead in from
+ * the left and a lead out to the right, as a hand comes onto the paper and leaves it. Both reach past the round edge,
+ * which cuts them off, so the ink is seen to touch the border on each side.
  */
-export const MARK_FLOW_PART = 0.62
-export const MARK_FLOW_MS = 1600
-/** How strongly the whole mark shows under the flowing ink. */
-export const MARK_FLOW_UNDER = 0.26
+export const MARK_LEAD_START: [number, number] = [-10, 41.2]
+export const MARK_LEAD_IN: (typeof MARK_CURVES)[number] = [-4, 41.9, 3.4, 42.6, MARK_START[0], MARK_START[1]]
+export const MARK_LEAD_OUT: (typeof MARK_CURVES)[number] = [61.2, 40.1, 67, 40.9, 74, 41.3]
 
+const curves = (cs: Array<(typeof MARK_CURVES)[number]>) => cs.map((c) => ` C${c[0]} ${c[1]} ${c[2]} ${c[3]} ${c[4]} ${c[5]}`).join('')
+/** The line the ink flows along, as an SVG path. */
+export const markFlowPath = (): string => `M${MARK_LEAD_START.join(' ')}` + curves([MARK_LEAD_IN, ...MARK_CURVES, MARK_LEAD_OUT])
+
+/** Points along that line. */
+export function markFlowPoints(steps = 24): Array<[number, number]> {
+  const out: Array<[number, number]> = [MARK_LEAD_START]
+  let from = MARK_LEAD_START
+  for (const c of [MARK_LEAD_IN, ...MARK_CURVES, MARK_LEAD_OUT]) {
+    for (let i = 1; i <= steps; i++) out.push(at(from, c, i / steps))
+    from = [c[4], c[5]]
+  }
+  return out
+}
+/** How long that line is, in the box's units. */
+export function markFlowLength(): number {
+  const pts = markFlowPoints(48)
+  let n = 0
+  for (let i = 1; i < pts.length; i++) n += Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1])
+  return n
+}
+
+/**
+ * How much of that line is ink at any moment, and how long the ink takes to travel the line once. The ink and the gap
+ * behind it are the whole line together, so after one pass the pattern is where it began: ink comes in on the left as
+ * it leaves on the right, and nothing is seen to start over.
+ */
+export const MARK_FLOW_PART = 0.7
+export const MARK_FLOW_MS = 2000
 export interface MarkPicture {
   /** The picture's size in pixels. */
   size: number
