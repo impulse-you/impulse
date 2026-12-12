@@ -106,7 +106,7 @@ async function record(userId: string, timeZone: string, start: Date, end: Date):
   const tks = await q<{ title: string; status: string; result: string | null; at: Date }>(`SELECT title, status, result, created_at AS at FROM tasks
     WHERE user_id = $1 AND ((created_at >= $2 AND created_at < $3) OR (updated_at >= $2 AND updated_at < $3)) ORDER BY created_at LIMIT 30`, [userId, start, end])
   const phoned = await q<{ direction: string; medium: string; purpose: string | null; status: string; summary: string | null; at: Date }>(`SELECT direction, medium, purpose, status, summary, started_at AS at FROM calls
-    WHERE user_id = $1 AND started_at >= $2 AND started_at < $3 ORDER BY started_at LIMIT 30`, [userId, start, end])
+    WHERE user_id = $1 AND callee_id IS NULL AND started_at >= $2 AND started_at < $3 ORDER BY started_at LIMIT 30`, [userId, start, end])
   const clock = new Intl.DateTimeFormat('en-GB', { timeZone: validZone(timeZone), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
   const hhmm = (d: Date) => clock.format(d)
   const said = (s: string | null, room: number) => hideCodes((s ?? '').replace(/\s+/g, ' ').trim()).slice(0, room)

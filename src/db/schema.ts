@@ -585,9 +585,15 @@ export const sandboxes = pgTable("sandboxes", {
 	index("sandboxes_user_id_kind_primary_idx").on(table.userId, table.kind, table.primary),
 ]);
 
+// Calls are kept as the conversation is: until the person deletes their account, which removes every call they
+// made or that was made to their Impulse (web/account.ts).
 export const calls = pgTable("calls", {
 	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
 	userId: text("user_id"),
+	// Whose Impulse answered, when the caller rang a trusted person's Impulse and not their own (voice/contact.ts).
+	// The call stays the caller's (user_id): their minutes, their one call at a time. Nothing reads a call by this
+	// column unless it was written to, so what a caller said is never taken for the owner's own words.
+	calleeId: text("callee_id"),
 	taskId: text("task_id"),
 	medium: text().notNull(),
 	direction: text().notNull(),
@@ -603,6 +609,9 @@ export const calls = pgTable("calls", {
 	// Live calls by their last heartbeat, for the sweep that closes calls whose copy died (voice/calls.ts
 	// closeStaleCalls). Only calls going on now are in it, so it stays small however many calls there have been.
 	index("calls_live").on(sql`coalesce(${table.endedAt}, ${table.startedAt})`).where(sql`status IN ('connected', 'connecting')`).concurrently(),
+	// The calls other people made to someone's Impulse, by time: their chat, their export and their erase. Only
+	// those calls are in it.
+	index("calls_callee_id_started_at").on(table.calleeId, table.startedAt).where(sql`callee_id IS NOT NULL`).concurrently(),
 ]);
 
 export const identities = pgTable("identities", {

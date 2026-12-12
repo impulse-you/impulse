@@ -68,7 +68,18 @@ export interface ChatItem {
   /** Reactions put on this message, by either side. */
   reactions?: Array<{ emoji: string; from: string }>
   email?: { subject: string; who: string }
-  call?: { medium: 'phone' | 'whatsapp' | 'app'; theyCalled: boolean; seconds: number; answered: boolean; transcript: string }
+  call?: {
+    medium: 'phone' | 'whatsapp' | 'app'
+    theyCalled: boolean
+    seconds: number
+    answered: boolean
+    transcript: string
+    /**
+     * Set when the call was to a trusted person's Impulse and not between the person and their own. `theirs` is true
+     * when the person called that person's Impulse, and false when that person called this one's.
+     */
+    other?: { name: string; theirs: boolean }
+  }
   /** The picture card under a link: undefined until it has been made, null when the page has none. */
   preview?: Preview | null
   /** A link in it whose card can be asked for. */
@@ -126,6 +137,10 @@ export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(
 
 /** The words on a call row. */
 export function callLabel(c: NonNullable<ChatItem['call']>): { title: string; detail: string; missed: boolean } {
+  if (c.other) {
+    const title = c.other.theirs ? `Call with ${c.other.name}'s Impulse` : `${c.other.name} called your Impulse`
+    return { title, detail: c.answered ? duration(c.seconds) : 'No answer', missed: false }
+  }
   const where = c.medium === 'whatsapp' ? 'WhatsApp call' : c.medium === 'app' ? 'Voice call' : 'Phone call'
   // A call the person made that no one answered is that kind of call, with "No answer", as WhatsApp writes it.
   if (!c.answered && c.theyCalled) return { title: where, detail: 'No answer', missed: false }

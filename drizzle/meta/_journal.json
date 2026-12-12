@@ -414,6 +414,20 @@
       "when": 1797010531312,
       "tag": "0058_absurd_shinko_yamashiro",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797074502806,
+      "tag": "0059_moaning_white_queen",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1797074509326,
+      "tag": "0060_elite_bloodstrike",
+      "breakpoints": true
     }
   ]
 }
