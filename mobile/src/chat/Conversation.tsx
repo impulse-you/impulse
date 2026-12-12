@@ -8,7 +8,7 @@ import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import { Image } from 'expo-image'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Clipboard from 'expo-clipboard'
-import { ArrowDown, ChevronRight, X } from 'lucide-react-native'
+import { ArrowDown, ChevronRight, MessageSquare, X } from 'lucide-react-native'
 import { router } from 'expo-router'
 import { isVideo, topicLabel, TOPIC_WORDS, type ChatFile, type ChatItem, type ChatTopic } from '@shared/chat'
 import { labelOf } from '@shared/label'
@@ -47,11 +47,26 @@ export function StatusLine({ status }: { status: Status }) {
 export const openTopic = (id: string) => router.push({ pathname: '/topic/[id]', params: { id } })
 
 /** The line under a run of a thread's messages: its name or how many messages it has, and a tap opens it. */
-function RunLine({ topic, words, mine }: { topic: ChatTopic; words: string; mine: boolean }) {
+function RunLine({ topic, words, mine, status }: { topic: ChatTopic; words: string; mine: boolean; status?: Status | undefined }) {
   const { c } = useTheme()
+  // As Instinct's app: one line, "2 messages · Read 8:11 pm ›", when the run ends with the person's newest message.
+  const how = status && status.kind !== 'failed' ? status : undefined
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`Open thread, ${words}`} onPress={() => openTopic(topic.id)} hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: mine ? 'flex-end' : 'flex-start', marginTop: 5, marginHorizontal: 22 }}>
-      <T v="fine" tone="soft" style={{ fontFamily: F.semi }} numberOfLines={1}>{words}</T>
+    <Pressable accessibilityRole="button" accessibilityLabel={`Open thread, ${words}`} onPress={() => openTopic(topic.id)} hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: mine || how ? 'flex-end' : 'flex-start', maxWidth: '84%', marginTop: 5, marginHorizontal: 22 }}>
+      <T v="fine" tone="soft" numberOfLines={1} style={{ flexShrink: 1 }}>
+        {words}
+        {how ? (
+          <>
+            {' · '}
+            {how.kind === 'read' ? (
+              <>
+                <T v="fine" tone="soft" style={{ fontFamily: F.semi }}>Read</T>
+                {how.at ? ` ${readWords(how.at)}` : ''}
+              </>
+            ) : how.kind === 'sending' ? 'Sending' : 'Delivered'}
+          </>
+        ) : null}
+      </T>
       <ChevronRight size={14} color={c.inkSoft} />
     </Pressable>
   )
@@ -189,11 +204,8 @@ export function Conversation({ thread, topic, top, topHeight }: ConversationProp
                   />
                   </SwipeReply>
                   {r.run && r.status && r.status.kind !== 'failed' ? (
-                    // The person's newest message ends a thread's run: its line sits beside how far the message got.
-                    <View style={{ flexDirection: 'row', alignSelf: 'flex-end', alignItems: 'center' }}>
-                      <RunLine topic={r.run.topic} words={r.run.words} mine={false} />
-                      <StatusLine status={r.status} />
-                    </View>
+                    // The person's newest message ends a thread's run: one line says both, and opens the thread.
+                    <RunLine topic={r.run.topic} words={r.run.words} mine status={r.status} />
                   ) : (
                     <>
                       {r.run ? <RunLine topic={r.run.topic} words={r.run.words} mine={r.item.from === 'me'} /> : null}
@@ -225,7 +237,7 @@ export function Conversation({ thread, topic, top, topHeight }: ConversationProp
               // Inside a thread: its name, or how many messages it has, and the way back to the chat.
               <Chip words={shownTopic ? (topicLabel(shownTopic) ?? TOPIC_WORDS.reply) : TOPIC_WORDS.reply} close={TOPIC_WORDS.close} onClose={topic.onClose} />
             ) : replyTo && !quoting ? (
-              <Chip words={TOPIC_WORDS.reply} line={replyTo.text} close="Do not reply" onClose={() => setReplyTo(undefined)} />
+              <Chip words={TOPIC_WORDS.reply} close="Do not reply" onClose={() => setReplyTo(undefined)} />
             ) : replyTo ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 20, paddingRight: 10, paddingTop: 12 }}>
                 <View style={{ flex: 1, borderLeftWidth: 2, borderLeftColor: c.ink, paddingLeft: 10 }}>
@@ -275,17 +287,19 @@ export function Conversation({ thread, topic, top, topHeight }: ConversationProp
   )
 }
 
-/** The chip over the field: "Reply in thread" with the message answered, or inside a thread its name. */
-function Chip({ words, line, close, onClose }: { words: string; line?: string; close: string; onClose: () => void }) {
+/**
+ * The chip over the field, as Instinct's app has it: a tinted strip inside the composer with a speech bubble, "Reply
+ * in thread" or inside a thread its name, and a cross.
+ */
+function Chip({ words, close, onClose }: { words: string; close: string; onClose: () => void }) {
   const { c } = useTheme()
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 20, paddingRight: 10, paddingTop: 12 }}>
-      <View style={{ flex: 1 }}>
-        <T v="fine" style={{ fontFamily: F.medium }} numberOfLines={1}>{words}</T>
-        {line ? <T v="small" tone="soft" numberOfLines={1}>{line}</T> : null}
-      </View>
+    // 8 in from the composer's edge, with its corners the composer's 28 less those 8, so the two curves run together.
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 8, marginTop: 8, paddingLeft: 12, paddingRight: 4, minHeight: 40, borderRadius: 20, backgroundColor: c.mist }}>
+      <MessageSquare size={16} color={c.inkSoft} />
+      <T v="small" tone="soft" style={{ flex: 1, fontFamily: F.medium }} numberOfLines={1}>{words}</T>
       <Pressable accessibilityRole="button" accessibilityLabel={close} onPress={onClose} hitSlop={10} style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
-        <X size={18} color={c.inkSoft} />
+        <X size={16} color={c.inkSoft} />
       </Pressable>
     </View>
   )

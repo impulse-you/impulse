@@ -8,7 +8,7 @@ import { useShortcuts } from '@/lib/shortcuts'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Archive, ArrowLeft, Ellipsis, EllipsisVertical, MessageSquarePlus, MessagesSquare, Plus, Search, X } from 'lucide-react'
+import { Archive, ArrowLeft, Ellipsis, EllipsisVertical, MessageSquare, MessageSquarePlus, Plus, Search, X } from 'lucide-react'
 import { api } from '@/lib/api'
 import { prefetch, readListCache, writeListCache } from '@/lib/chat-cache'
 import { usePinnedPage, useTopColour } from '@/lib/frame'
@@ -273,24 +273,18 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
             <ul aria-label={TOPIC_WORDS.conversations} className="sm:flex sm:flex-col sm:gap-0.5">
               {topics.data!.topics.map((t) => (
                 <li key={t.id}>
-                  <Link to="/chat/topic/$id" params={{ id: t.id }} className="flex items-center gap-3 px-4 py-3 active:bg-[var(--chat-press)] sm:mx-2 sm:rounded-[12px] sm:px-2 sm:hover:bg-[var(--chat-press)]">
-                    <span className="flex size-[52px] shrink-0 items-center justify-center rounded-full bg-[var(--chat-chip)] text-[var(--chat-ink-soft)]">
-                      <MessagesSquare className="size-5" aria-hidden />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[16px] font-medium text-[var(--chat-ink)]">{t.name}</span>
-                      <span className="block truncate text-[14px] text-[var(--chat-meta)]">{`${t.count} messages, ${dayLabel(t.at)}`}</span>
-                    </span>
+                  <Link to="/chat/topic/$id" params={{ id: t.id }} className="flex items-center gap-3 px-4 py-3.5 active:bg-[var(--chat-press)] sm:mx-2 sm:rounded-[12px] sm:px-2 sm:hover:bg-[var(--chat-press)]">
+                    {/* As Instinct's app lists conversations: a speech bubble and the thread's name. */}
+                    <MessageSquare className="size-[18px] shrink-0 text-[var(--chat-ink-soft)]" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate text-[16px] text-[var(--chat-ink)]">{t.name}</span>
                   </Link>
                 </li>
               ))}
             </ul>
-          ) : topics.isLoading ? null : (
-            <div className="px-8 py-10 text-center">
-              <p className="text-[15px] font-medium text-[var(--chat-ink)]">{TOPIC_WORDS.none}</p>
-              <p className="mt-1 text-[14px] text-[var(--chat-meta)]">{TOPIC_WORDS.noneMore}</p>
-            </div>
-          )
+          ) : null
+        ) : null}
+        {filter === 'conversations' && !term && !archived && !topics.isLoading ? (
+          <p className="px-4 py-3 text-[14px] text-[var(--chat-meta)] sm:px-4">{TOPIC_WORDS.noneMore}</p>
         ) : null}
         {!shown.length && !term && filter !== 'conversations' ? <p className="px-8 py-10 text-center text-[15px] text-[var(--chat-meta)]">{archived ? 'No archived chats' : filter === 'unread' ? 'No unread chats' : filter === 'groups' ? 'No groups yet. Tap + to start one.' : ''}</p> : null}
         {term.length > 1 ? (

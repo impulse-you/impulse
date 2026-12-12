@@ -711,7 +711,7 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
           <button type="button" onClick={goBack} className="chat-glass flex size-[44.33px] shrink-0 items-center justify-center rounded-full" aria-label={topic ? TOPIC_WORDS.close : 'Back to chats'}>
             <ChevronLeft className="size-6" />
           </button>
-          <ChatTitle pill title={title} isGroup={isGroup} picture={chat.info?.picture} members={chat.info?.members} busy={chat.busy} onOpen={() => setPanel({ kind: 'about' })} />
+          <ChatTitle pill thread={!!topic} title={title} isGroup={isGroup} picture={chat.info?.picture} members={chat.info?.members} busy={chat.busy} onOpen={() => setPanel({ kind: 'about' })} />
           <span className="flex-1" />
           {isGroup || topic ? null : (
             <>
@@ -746,7 +746,7 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
             <button type="button" onClick={goBack} className="flex h-10 items-center rounded-full pl-1 hover:bg-[var(--chat-press)] sm:hidden" aria-label={topic ? TOPIC_WORDS.close : 'Back to chats'}>
               <ArrowLeft className="size-6" strokeWidth={1.75} />
             </button>
-            <ChatTitle pill={false} title={title} isGroup={isGroup} picture={chat.info?.picture} members={chat.info?.members} busy={chat.busy} onOpen={() => setPanel({ kind: 'about' })} />
+            <ChatTitle pill={false} thread={!!topic} title={title} isGroup={isGroup} picture={chat.info?.picture} members={chat.info?.members} busy={chat.busy} onOpen={() => setPanel({ kind: 'about' })} />
             {isGroup || topic ? null : (
               <>
                 <button type="button" onClick={() => setCalling({})} className="flex size-11 items-center justify-center rounded-full hover:bg-[var(--chat-press)]" aria-label="Voice call">

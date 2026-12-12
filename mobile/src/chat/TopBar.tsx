@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useTheme } from '../theme'
 import { Round } from '../ui/kit'
 import { Mark } from '../ui/Mark'
+import { MessageSquare } from 'lucide-react-native'
 
 /** The height the floating buttons take below the status bar. */
 export const TOP = 64
@@ -35,6 +36,19 @@ export function ImpulseButton({ busy, onPress }: { busy: boolean; onPress: () =>
     <Round label={busy ? 'Settings. Impulse is working' : 'Settings'} size={52} onPress={onPress}>
       {/* Impulse's mark. While Impulse works the pen writes it again and again (ui/Mark.tsx). */}
       <Mark size={40} disc={false} working={busy} />
+    </Round>
+  )
+}
+
+/**
+ * The middle of a thread's top, as in Instinct's app: a speech bubble, which turns into the pen writing the mark while
+ * Impulse works on a reply. It opens Settings, as the mark does in the chat.
+ */
+export function ThreadButton({ busy, onPress }: { busy: boolean; onPress: () => void }) {
+  const { c } = useTheme()
+  return (
+    <Round label={busy ? 'Settings. Impulse is working' : 'Settings'} size={52} onPress={onPress}>
+      {busy ? <Mark size={40} disc={false} working /> : <MessageSquare size={22} color={c.ink} />}
     </Round>
   )
 }

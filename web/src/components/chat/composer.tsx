@@ -16,7 +16,7 @@ import { habits } from '@/lib/habits'
 import { keyboardRoom, keyboardSwap } from '@/lib/frame'
 import { hostOf, typedLink, type TypedCard } from '@/lib/chat'
 import { gesture } from '@/lib/gesture'
-import { Camera, FileText, Image as ImageIcon, Keyboard, Link2, MapPin, Paperclip, Plus, Smile, X } from 'lucide-react'
+import { Camera, FileText, Image as ImageIcon, Keyboard, Link2, MapPin, Paperclip, Plus, Smile, X, MessageSquare } from 'lucide-react'
 import { Recorder, type Recording } from '@/components/chat/voice'
 import { AndroidSend, IosSend, MaterialSend, SymbolAdd, SymbolAttach, SymbolCamera } from '@/components/chat/wa-icons'
 import { cn } from '@/lib/utils'
@@ -324,9 +324,10 @@ export function Composer(p: {
         // WhatsApp's (the owner's screenshots, 2026-12-04): the bar's own background, full width, a bar at the very
         // edge in the person's colour, their name in it, one line of the message, and a ringed cross.
         <div key={p.reply.id} className="-mx-2 -mt-1.5 mb-1 flex items-stretch gap-2 overflow-hidden bg-[var(--chat-bar)] pr-3" style={{ animation: 'chat-rise 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
-          <span className="w-1 shrink-0 self-stretch" style={{ background: p.replyColour ?? 'var(--chat-ink)' }} />
+          {/* A thread's strip, as Instinct's app has it: a speech bubble in place of the quote's coloured edge. */}
+          {p.replyTitle ? <MessageSquare className="ml-3 size-4 shrink-0 self-center text-[var(--chat-ink-soft)]" aria-hidden /> : <span className="w-1 shrink-0 self-stretch" style={{ background: p.replyColour ?? 'var(--chat-ink)' }} />}
           <span className="min-w-0 flex-1 self-center py-1.5">
-            <span className="block truncate text-[15px] font-semibold leading-[20px]" style={{ color: p.replyColour ?? 'var(--chat-ink)' }}>{p.replyTitle ?? p.names(p.reply.from)}</span>
+            <span className="block truncate text-[15px] font-semibold leading-[20px]" style={{ color: p.replyTitle ? 'var(--chat-ink-soft)' : (p.replyColour ?? 'var(--chat-ink)') }}>{p.replyTitle ?? p.names(p.reply.from)}</span>
             {p.reply.text ? <span className="block truncate text-[15px] leading-[20px] text-[var(--chat-ink)]">{p.reply.text}</span> : null}
           </span>
           <button type="button" onClick={p.onCancelReply} className="relative flex size-[23px] shrink-0 items-center justify-center self-center rounded-full after:absolute after:-inset-3 text-[var(--chat-ink)]" aria-label={p.replyClose ?? 'Cancel reply'}>

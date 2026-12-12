@@ -1,10 +1,10 @@
-// One thread of the person's chat with Impulse, as in Instinct's app: only its messages, with search and Impulse's
-// mark at the top as in the chat, and a cross at the right that closes it. Everything sent here stays in the thread,
-// and Impulse answers in it. Back closes it too.
+// One thread of the person's chat with Impulse, as in Instinct's app: only its messages, with search at the top
+// left, a speech bubble in the middle (the pen writing while Impulse works), and a cross at the right that closes it.
+// Everything sent here stays in the thread, and Impulse answers in it. Back closes it too.
 import { router, useLocalSearchParams } from 'expo-router'
 import { Search, X } from 'lucide-react-native'
 import { Conversation } from '@/chat/Conversation'
-import { ImpulseButton, TOP, TopBar } from '@/chat/TopBar'
+import { ThreadButton, TOP, TopBar } from '@/chat/TopBar'
 import { TOPIC_WORDS } from '@shared/chat'
 import { Round } from '@/ui/kit'
 import { useTheme } from '@/theme'
@@ -26,7 +26,7 @@ export default function Topic() {
               <Search size={20} color={c.ink} />
             </Round>
           }
-          middle={<ImpulseButton busy={busy} onPress={() => router.push('/settings')} />}
+          middle={<ThreadButton busy={busy} onPress={() => router.push('/settings')} />}
           right={
             <Round label={TOPIC_WORDS.close} onPress={close}>
               <X size={20} color={c.ink} />
