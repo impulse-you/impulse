@@ -45,7 +45,10 @@ export async function open(o: { onFrame: (ulaw: Uint8Array) => void; title: stri
   else console.info('[call] this phone gave no call session, so the call plays through its usual output')
   await A.RecordingNotificationManager.show({ title: o.title, contentText: o.text }).catch(() => undefined)
 
-  const context = new A.AudioContext()
+  // Played as a call's voice, not as media: in a call's mode Android plays media quietly on the earpiece, and the
+  // volume buttons then move the call's volume, not this one's (the owner's Samsung, 2026-12-13: barely audible). As
+  // a call's voice it follows the call volume, and the echo canceller hears what is played.
+  const context = new A.AudioContext({ androidOutputProfile: 'voiceCommunication' })
   const queue = context.createBufferQueueSource()
   queue.connect(context.destination)
   queue.start()

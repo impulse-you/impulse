@@ -3,7 +3,7 @@
 // Impulse's own audio relay to the same voice every call uses.
 import { useBackClose } from '@/lib/back'
 import { callName } from '../../../shared/trusted.ts'
-import { NOT_YET, callIsFor } from '../../../shared/call.ts'
+import { ENDED_SHOWN_MS, NOT_YET, callIsFor } from '../../../shared/call.ts'
 import { useCheekProof } from '@/lib/cheek'
 import { habits } from '@/lib/habits'
 import { ImpulseAvatar } from '@/components/chat/wa-icons'
@@ -299,7 +299,7 @@ export function CallSheet({ onClose, to }: { onClose: () => void; to?: Callee })
 
   useEffect(() => {
     if (phase === 'ended') {
-      const t = window.setTimeout(onClose, 1200)
+      const t = window.setTimeout(onClose, ENDED_SHOWN_MS)
       return () => window.clearTimeout(t)
     }
   }, [phase, onClose])

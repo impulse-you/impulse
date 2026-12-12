@@ -10,7 +10,7 @@ import { stateOf } from '@/lib/notify-state'
 import { batches, dueForSync, initials, prepare } from '@/lib/phonebook-rules'
 import { readEvents } from '@/lib/sse'
 import { tooOld } from '@/lib/version'
-import { NO_MICROPHONE, callLine, callStep, onCall, type CallAt, type CallEvent } from '@/call/steps'
+import { NO_MICROPHONE, callLine, callStep, closesBySelf, onCall, type CallAt, type CallEvent } from '@/call/steps'
 import { SHORT_LINES, isLong } from '@/chat/transcript'
 import { bars } from '@/chat/bars'
 import { faceOf } from '@/chat/card-rules'
@@ -793,5 +793,16 @@ describe('threads in the chat', () => {
     expect(swipeShift(400)).toBe(SWIPE_MAX)
     expect(swipeArmed(SWIPE_ARM - 1)).toBe(false)
     expect(swipeArmed(SWIPE_ARM)).toBe(true)
+  })
+})
+
+describe("the call's screen once the call is over", () => {
+  test('a call that ended closes its screen a moment later, as on the web, and a failed one stays to say why', () => {
+    const { ENDED_SHOWN_MS } = require('@shared/call') as typeof import('@shared/call')
+    expect(closesBySelf('ended')).toBe(true)
+    expect(closesBySelf('failed')).toBe(false)
+    for (const at of ['idle', 'asking', 'ringing', 'live'] as CallAt[]) expect(closesBySelf(at)).toBe(false)
+    expect(ENDED_SHOWN_MS).toBeGreaterThanOrEqual(800)
+    expect(ENDED_SHOWN_MS).toBeLessThanOrEqual(2500)
   })
 })

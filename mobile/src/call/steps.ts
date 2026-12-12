@@ -58,3 +58,6 @@ export function callLine(at: CallAt, seconds: number, why?: string): string {
 
 /** Said when the phone refused the microphone. */
 export const NO_MICROPHONE = 'Impulse needs the microphone for a call. You can allow it in the phone’s settings.'
+
+/** Whether the call's screen closes by itself a moment after (ENDED_SHOWN_MS): a call that ended does, a failed one stays with why. */
+export const closesBySelf = (at: CallAt) => at === 'ended'
