@@ -1,0 +1,1 @@
+ALTER TABLE "calls" ADD COLUMN "callee_id" text;

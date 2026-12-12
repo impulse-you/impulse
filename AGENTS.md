@@ -111,7 +111,9 @@ Impulse is built for millions of people. Every change holds these:
 
 ## Interface
 
-- **Keep Impulse's own look:** warm paper, ink, serif headings, white cards with a hairline ring, pill controls.
+- **Keep Impulse's own look:** warm paper, a soft brown-black ink (the Umber palette of `shared/tokens.ts`), serif
+  headings, white cards with a hairline ring, pill controls. Neutral throughout: no accent colour, and green and red
+  only where they say something (saved, failed, delete).
   Another product's screen is a reference for how much to show, not for how it looks.
 - **Each platform keeps its own habits** (`web/src/lib/habits.ts`): iPhone, Android and a computer place
   controls and gestures as people there expect.
@@ -127,6 +129,9 @@ Impulse is built for millions of people. Every change holds these:
     `chatty` pages and in `framed()` in back.ts, both together.
   - Android shows its picture only for a Back that Chrome takes itself. The close watcher is open only on a chat
     with nothing beneath it (the app opened straight onto it). Add no other close watcher or Back handler.
+  - On an iPhone the page slides a chat in or out only for a step it asked for itself (a row tapped, its Back
+    arrow through `backByArrow`). Any other step there is the phone's own swipe, which has already moved the screen.
+    Never decide it from what the page saw of the finger: a finger that stops a moving scroll is not shown to it.
   - Never push in the same moment as a step back (use `handOff` or `afterHistory`). Never push on Android from
     code with no tap behind it (Chrome then skips the step beneath on Back). Never push before the page beneath
     has drawn (the launch waits for the list, its fonts and two frames).
@@ -135,7 +140,8 @@ Impulse is built for millions of people. Every change holds these:
     kept on the phone (`web/public/sw.js`); then a first tap on a row waits for the server's list
     (`web/src/lib/phonecopy.ts`), for the same reason.
   - The checks are `scripts/chat-checks/settings-menus.mjs`, `iphone-swipe-back.mjs`, `launch-order.mjs`,
-    `android-back.mjs`, `list-back-no-flash.mjs`, `reload-in-chat.mjs` and `start-from-phone.mjs`.
+    `android-back.mjs`, `list-back-no-flash.mjs`, `reload-in-chat.mjs`, `start-from-phone.mjs` and
+    `swipe-back-while-scrolling.mjs`.
 - **Keep the main pages uncluttered.** What people use often stays on top. The rest goes in sub-pages with
   their own addresses, opened from rows that show a short live summary.
 
@@ -147,7 +153,8 @@ Impulse is built for millions of people. Every change holds these:
   the palette, the wording of sign-in, the vault's forms). Never write a second copy. Where a fact must also be
   written in a stylesheet or in markup, a test holds the two equal (`tests/tokens.test.ts`, `tests/vaultforms.test.ts`).
 - **The app's chat follows Instinct's Android app, in Impulse's own look and words.** It does not copy WhatsApp.
-  The web chat keeps its WhatsApp habits.
+  The web chat keeps WhatsApp's habits (where controls sit, what gestures do), and its colours and message shapes
+  are Impulse's own, as the app's are: no green, no wallpaper, no tails on messages.
 - **The app's session is a bearer token.** A page it opens gets an hour-long session tied to it
   (`src/web/applink.ts`). In the phone's own browser the link asks whose account it is before it signs anyone in.
   Never make a link that signs a browser in without that question.

@@ -17,6 +17,7 @@
 // sends a NOTIFY naming the page, every copy hears it on its one listening connection, and passes the page as it now
 // is to the streams it holds for that page. Nothing asks on a timer. A page that comes back into view asks once and
 // opens its stream again.
+import { LIGHT } from '../../shared/tokens.ts'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { config } from '../config.ts'
 import { eq, sql } from 'drizzle-orm'
@@ -187,7 +188,7 @@ function at(x){return url+'?'+(tok?'t='+encodeURIComponent(tok)+(x?'&':''):'')+(
 function now(){var d={},k,i;for(k in data)d[k]=data[k];for(i=0;i<pend.length;i++)for(k in pend[i]){if(pend[i][k]===null)delete d[k];else d[k]=pend[i][k]}return d}
 function tell(){var d=now();fns.forEach(function(f){try{f(d)}catch(e){setTimeout(function(){throw e})}})}
 function take(r){if(!r)return;var lock=typeof r.edit==='boolean'&&r.edit!==edit;if(lock)edit=r.edit;if(r.v>v){v=r.v;data=r.data;tell();return true}if(lock)tell()}
-function show(m){if(!note){note=document.createElement('div');note.setAttribute('role','status');note.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);max-width:calc(100% - 32px);background:#16171a;color:#fbfbfa;font:14px/1.4 Geist,ui-sans-serif,system-ui,sans-serif;padding:10px 18px;border-radius:999px;z-index:50;text-align:center;box-shadow:0 4px 16px rgba(0,0,0,.15)';document.body.appendChild(note)}note.textContent=m;note.hidden=false;clearTimeout(show.t);show.t=setTimeout(function(){note.hidden=true},5000)}
+function show(m){if(!note){note=document.createElement('div');note.setAttribute('role','status');note.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);max-width:calc(100% - 32px);background:${LIGHT.ink};color:${LIGHT.paper};font:14px/1.4 Geist,ui-sans-serif,system-ui,sans-serif;padding:10px 18px;border-radius:999px;z-index:50;text-align:center;box-shadow:0 4px 16px rgba(0,0,0,.15)';document.body.appendChild(note)}note.textContent=m;note.hidden=false;clearTimeout(show.t);show.t=setTimeout(function(){note.hidden=true},5000)}
 function pull(){if(busy||document.hidden)return;busy=true;fetch(at('v='+v),{credentials:'omit',cache:'no-store'}).then(function(r){return r.status===200?r.json():null}).then(take,function(){}).then(function(){busy=false})}
 var es=null,gone=false,fails=0,wait=null;
 function open(){if(es||gone||!live||document.hidden||!window.EventSource)return;var e=new EventSource(url+'/stream'+(tok?'?t='+encodeURIComponent(tok):''));es=e;e.onmessage=function(m){fails=0;try{take(JSON.parse(m.data))}catch(x){}};e.addEventListener('gone',function(){gone=true;shut()});e.onerror=function(){if(es!==e||e.readyState!==2)return;es=null;e.close();fails++;var w=1000*Math.pow(2,Math.min(fails-1,6));wait=setTimeout(function(){wait=null;open()},Math.min(60000,w/2+Math.random()*w))}}

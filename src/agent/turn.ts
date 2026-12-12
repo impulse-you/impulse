@@ -60,7 +60,7 @@ export function originOf(evs: AgentEvent[]): { origin: Origin; userScheduled: bo
   // Opening the Android app for the first time is theirs too: the welcome there answers it (web/appopened.ts).
   if (kinds.has('message') || kinds.has('answer') || kinds.has('reset') || kinds.has('connection') || kinds.has('app_joined')) return { origin: 'reply', userScheduled: false }
   if (kinds.has('nudge') || kinds.has('let_go')) return { origin: 'nudge', userScheduled: false }
-  const taskLike = ['task_done', 'task_waiting', 'task_failed', 'agent_message', 'connection_request', 'connection_accepted', 'grant_used', 'probe', 'group_request', 'vault_saved', 'admitted', 'email', 'mail_reply', 'connector_broken']
+  const taskLike = ['task_done', 'task_waiting', 'task_failed', 'agent_message', 'contact_call', 'connection_request', 'connection_accepted', 'grant_used', 'probe', 'group_request', 'vault_saved', 'admitted', 'email', 'mail_reply', 'connector_broken']
   if (taskLike.some((k) => kinds.has(k))) return { origin: 'task', userScheduled: false }
   const timer = evs.find((e) => e.kind === 'timer')
   // Planned by Impulse itself (an offer from their habits, a birthday from their contacts), not set by them:

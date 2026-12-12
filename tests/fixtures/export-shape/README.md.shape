@@ -6,7 +6,7 @@ The folder to-read holds what reads as text, and each file there opens in any te
 
 ## Your conversation
 
-Every message between you and Impulse on every app, oldest first, each with the app it came in on or went out on, with your calls and what was said on them, and the messages you starred or removed from your chat. Then what you wrote in group chats and what Impulse said there, and what your Impulse and each trusted person’s Impulse wrote to each other.
+Every message between you and Impulse on every app, oldest first, each with the app it came in on or went out on, with your calls and what was said on them, the calls people you trust made to your Impulse, and the messages you starred or removed from your chat. Then what you wrote in group chats and what Impulse said there, and what your Impulse and each trusted person’s Impulse wrote to each other.
 
 - [`to-read/conversation.md`](<to-read/conversation.md>)
 

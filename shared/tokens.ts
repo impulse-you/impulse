@@ -1,6 +1,11 @@
-// Impulse's palette, for a client that cannot read the web client's stylesheet: the Android app (mobile/). The
-// values are those of web/src/styles.css, where the web client keeps them as CSS variables, and a test
-// (tests/tokens.test.ts) holds the two equal, so ink on paper is one ink and one paper everywhere.
+// Impulse's palette, written once. The web client keeps the same values as CSS variables in web/src/styles.css,
+// and everything else reads them from here: the Android app, the server's own pages, the status bar's colour. A test
+// (tests/tokens.test.ts) holds the stylesheet equal to this, holds the few files that cannot import (index.html, the
+// manifest, the app's settings) to it too, and fails if a colour is copied anywhere else.
+//
+// The colours are Umber (issue #363): a brown-black ink on warm paper, neutral throughout, with no accent colour.
+// Green and red are kept only where they say something (saved, failed, delete), and muted to sit with the rest.
+// Each text colour meets 4.5 to 1 on the paper, on a surface and on a bubble, in both themes.
 
 export interface Palette {
   ink: string
@@ -23,31 +28,37 @@ export interface Palette {
 }
 
 export const LIGHT: Palette = {
-  ink: '#16171a',
-  inkSoft: '#55575d',
-  inkFaint: '#696b71',
-  field: '#8e9095',
-  paper: '#fbfbfa',
-  mist: '#f2f2f0',
-  line: '#e6e6e4',
-  good: '#1f7a4d',
-  bad: '#b4372f',
+  ink: '#3d312d',
+  inkSoft: '#655a54',
+  inkFaint: '#766b64',
+  field: '#877d76',
+  paper: '#fbfaf7',
+  mist: '#f1efea',
+  line: '#e8e5df',
+  good: '#2f6f4f',
+  bad: '#a8402f',
   surface: '#ffffff',
-  danger: '#b4372f',
-  on: '#16171a',
+  danger: '#a8402f',
+  on: '#3d312d',
 }
 
 export const DARK: Palette = {
-  ink: '#ededee',
-  inkSoft: '#a6a8ad',
-  inkFaint: '#8b8d93',
-  field: '#6f7177',
-  paper: '#111214',
-  mist: '#1d1e21',
-  line: '#2c2d31',
-  good: '#4cc38a',
-  bad: '#f2716a',
-  surface: '#18191c',
-  danger: '#c4382e',
-  on: '#21a35b',
+  ink: '#ece6df',
+  inkSoft: '#b3a8a0',
+  inkFaint: '#9a8f87',
+  field: '#7f756d',
+  paper: '#191615',
+  mist: '#2a2523',
+  line: '#373130',
+  good: '#7fc49a',
+  bad: '#e88775',
+  surface: '#221e1c',
+  danger: '#b8483a',
+  on: '#ece6df',
+}
+
+/** A palette colour with some of what is behind it showing through, for a shadow, a hairline or a fade. */
+export function alpha(hex: string, a: number): string {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+  return `rgba(${r},${g},${b},${a})`
 }

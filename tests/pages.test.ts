@@ -69,7 +69,7 @@ test('a link to a page gets a card in a chat app: title, one line, picture', () 
   assert.equal(tag(html, 'og:description'), 'A balanced week of home food.')
   assert.equal(tag(html, 'og:site_name'), 'Impulse')
   assert.match(tag(html, 'og:url')!, /\/p\/abc$/)
-  assert.match(tag(html, 'og:image')!, /\/brand\/page-card\.png$/, 'a page without a picture shows Impulse’s own')
+  assert.match(tag(html, 'og:image')!, /\/brand\/page-card\.png\?v=2$/, 'a page without a picture shows Impulse’s own')
   // No summary: the page's first words, without the heading or any markup, cut at a word.
   const long = render(row(), `<h1>Heading</h1><style>p{}</style><p>${'word '.repeat(60)}</p>`)
   assert.ok(tag(long, 'og:description')!.startsWith('word word') && tag(long, 'og:description')!.endsWith('…') && tag(long, 'og:description')!.length <= 160)

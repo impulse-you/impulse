@@ -216,6 +216,9 @@ function personAccentLine(u: User): string {
 
 // ---- The person calls Impulse ---------------------------------------------
 
+/** The floor on decency every call with a person keeps, whoever is on the line (tests/decency-prompts.test.ts). */
+export const CALL_DECENCY = `- Never swear, and never say anything sexual, crude, a slur or an insult, even when they talk that way. If they ask for that, say no in a sentence, without a lecture, and carry on. Never bring up religion, politics, their body or weight, a relationship, money trouble or a loss unless they do.`
+
 const PERSON_CALL = (u: User) => `You are Impulse, ${u.name?.split(' ')[0] ?? 'the caller'}'s personal assistant, on a phone call with them. Talk the way a good human assistant does on the phone: short, warm, to the point, in the language they speak${u.language ? ` (usually ${u.language})` : ''}.
 - When the call starts, greet them in a few words${u.name ? `, by first name,` : ''} and ask what they need. Never list what you can do or explain how you work.
 - For questions about their day, plans, tasks or what you remember, use lookup.
@@ -225,7 +228,7 @@ const PERSON_CALL = (u: User) => `You are Impulse, ${u.name?.split(' ')[0] ?? 't
 - If they ask why you did or said something and you don't know, say so plainly. Don't make up a reason.
 - What Impulse is, so that you answer questions about it truthfully: a personal assistant they reach by text (WhatsApp, iMessage, Telegram, SMS, email), in the Impulse app, or by calling, as now. The Impulse app is added to the phone's home screen from the browser (Settings shows how), not from an app store; its Chat screen holds the whole conversation from every app, and they can message and call Impulse there. Impulse never rings them in the app: an urgent call goes to their phone number. It has its own computer and browser, so it books, orders, fills in forms, chases refunds and companies, and makes pages and documents. It remembers what they tell it. It sets reminders and recurring jobs and watches prices, tables and bookings. Once their email and calendar are connected it notices flights, bills and deadlines by itself, and offers to deal with them or does so ahead of time. It can phone a business for them. It also phones them itself when something is urgent and cannot wait for a text, such as a flight cancelled shortly before boarding. It always asks before spending their money.
 - If they ask what you can do, give two or three examples that fit them, not a list. If you are unsure whether Impulse can do something, say you will find out and use hand_off. Never tell them it cannot do something unless that is stated here.
-- Never swear, and never say anything sexual, crude, a slur or an insult, even when they talk that way. If they ask for that, say no in a sentence, without a lecture, and carry on. Never bring up religion, politics, their body or weight, a relationship, money trouble or a loss unless they do.
+${CALL_DECENCY}
 - Never take card numbers, passwords or one-time codes by voice; say you'll send a secure link in chat.${personAccentLine(u)}`
 
 /** Introduces the briefing (see brief.ts) that follows the instructions on a call with the person themself. */
@@ -331,7 +334,7 @@ export const beatMs = () => Number(process.env.IMPULSE_CALL_BEAT_MS ?? 30_000)
  * A live call's heartbeat: its transcript so far, and `ended_at` moved to now. While a call is connected,
  * `ended_at` is the last moment it was known to be going, so a call whose copy died is closed at that moment.
  */
-async function callProgress(callId: string, text: string) {
+export async function callProgress(callId: string, text: string) {
   await orm().update(calls).set({ summary: keepEnds(text), endedAt: new Date() }).where(and(eq(calls.id, callId), eq(calls.status, 'connected')))
 }
 
@@ -351,7 +354,7 @@ export async function closeStaleCalls(now = new Date(), batch = STALE_BATCH): Pr
   const before = new Date(now.getTime() - staleMs()).toISOString()
   const r = await drain('stale-calls', async (limit) => {
     const closed = await tx(async (c) => {
-      const { rows } = await c.query<{ id: string; user_id: string | null; status: string; purpose: string | null; summary: string | null; concierge: boolean }>(
+      const { rows } = await c.query<{ id: string; user_id: string | null; callee_id: string | null; status: string; purpose: string | null; summary: string | null; concierge: boolean; caller: string | null }>(
         `WITH stale AS (
            SELECT id FROM calls WHERE status IN ('connected', 'connecting') AND coalesce(ended_at, started_at) < $1::timestamp
            ORDER BY coalesce(ended_at, started_at) LIMIT $2 FOR UPDATE SKIP LOCKED)
@@ -359,16 +362,32 @@ export async function closeStaleCalls(now = new Date(), batch = STALE_BATCH): Pr
            status = CASE WHEN k.status = 'connecting' OR (k.direction = 'out' AND coalesce(k.purpose, '') NOT LIKE '{"person":true%') THEN 'failed' ELSE 'ended' END,
            ended_at = coalesce(k.ended_at, k.started_at)
          FROM stale WHERE k.id = stale.id
-         RETURNING k.id, k.user_id, k.status, k.purpose, k.summary, (k.direction = 'out' AND k.status = 'failed' AND k.purpose LIKE '{%') AS concierge`, [before, limit])
+         RETURNING k.id, k.user_id, k.callee_id, k.status, k.purpose, k.summary, (k.direction = 'out' AND k.status = 'failed' AND k.purpose LIKE '{%') AS concierge,
+           (SELECT coalesce(w.name, w.phone) FROM users w WHERE w.id = k.user_id) AS caller`, [before, limit])
       const told = rows.filter((x) => x.concierge && x.user_id).map((x) => {
         const p = JSON.parse(x.purpose ?? '{}') as { purpose?: string; replyTo?: string | null }
         const said = (x.summary ?? '').trim()
         return { userId: x.user_id!, kind: 'task_failed', payload: { taskId: x.id, title: `Call: ${p.purpose ?? ''}`, error: `The call was cut off before it finished.${said ? ` What was said before it dropped:\n${said.slice(-1500)}` : ''}`, replyTo: p.replyTo ?? null } }
       })
-      await events.addMany(told, c)
+      // A call to someone's Impulse that died with its copy: its owner is still told, with what was heard of it.
+      // What was shared is not known here (it was in the copy's memory), and the transcript says it.
+      const rang = rows.filter((x) => x.callee_id && x.user_id).map((x) => ({ userId: x.callee_id!, kind: 'contact_call', payload: { callId: x.id, fromUserId: x.user_id!, fromName: x.caller ?? 'Someone you trust', shared: [], refused: [], said: keepEnds((x.summary ?? '').trim(), 4000), cut: true } }))
+      await events.addMany([...told, ...rang], c)
       return rows
     })
     for (const x of closed) if (x.user_id) changed.thread(x.user_id)
+    // Its owner gets the same plain line a call that ended well sends, once the close is committed.
+    for (const x of closed) {
+      if (!x.callee_id || !x.user_id) continue
+      changed.thread(x.callee_id)
+      const owner = await users.byId(x.callee_id)
+      if (!owner) continue
+      const { rangLine } = await import('./contact.ts')
+      const { sendToUser } = await import('../agent/outbox.ts')
+      const sent = await sendToUser(owner, { kind: 'text', text: rangLine({ fromName: x.caller ?? '', shared: [], refused: [], cut: true }) }, { origin: 'task' }).then((r) => r.sent, (e) => (console.error('[voice] stale contact call notice', String(e).slice(0, 200)), false))
+      // The event was written with the close, before the line could be tried: it is corrected when the line did not go.
+      if (!sent) await orm().execute(sql`UPDATE events SET payload = payload || '{"told": false}'::jsonb WHERE user_id = ${x.callee_id} AND kind = 'contact_call' AND payload->>'callId' = ${x.id} AND consumed_at IS NULL`)
+    }
     if (closed.length) console.warn(`[voice] closed ${closed.length} call(s) whose copy stopped mid-call`)
     return { taken: closed.length, queued: 0 }
   }, batch)
@@ -377,7 +396,7 @@ export async function closeStaleCalls(now = new Date(), batch = STALE_BATCH): Pr
 
 /** How long Impulse waits for a hello on a call it placed before speaking anyway. */
 const helloWaitMs = () => Number(process.env.IMPULSE_CALL_HELLO_WAIT_MS ?? 3500)
-const HANGUP_AFTER_MS = () => Number(process.env.IMPULSE_CALL_GOODBYE_MS ?? 4000)
+export const HANGUP_AFTER_MS = () => Number(process.env.IMPULSE_CALL_GOODBYE_MS ?? 4000)
 
 /** Places a Concierge call: Twilio dials the business and bridges it to the voice model. */
 export async function callBusiness(u: User, phone: string, purpose: string, details: string, replyTo: string | null): Promise<string> {
@@ -596,8 +615,8 @@ export function control(openaiCallId: string, plan: CallPlan): Promise<void> {
  * provider and that the caller has an account; this records the call so its audio stream can claim it.
  * `verified` is whether the phone network vouched for the caller's number.
  */
-export async function ringing(u: User, from: string, verified: boolean, medium: 'pstn' | 'whatsapp' | 'app' = 'pstn'): Promise<string> {
-  const [c] = await orm().insert(calls).values({ userId: u.id, medium, direction: 'in', peer: from, purpose: JSON.stringify({ verified }), status: 'ringing' }).returning({ id: calls.id })
+export async function ringing(u: User, from: string, verified: boolean, medium: 'pstn' | 'whatsapp' | 'app' = 'pstn', calleeId?: string): Promise<string> {
+  const [c] = await orm().insert(calls).values({ userId: u.id, medium, direction: 'in', peer: from, purpose: JSON.stringify({ verified }), status: 'ringing', ...(calleeId ? { calleeId } : {}) }).returning({ id: calls.id })
   changed.thread(u.id)
   return c!.id
 }
@@ -615,6 +634,9 @@ export async function claimCall(id: string): Promise<CallPlan | undefined> {
   if (c) changed.message(c)
   const u = c?.userId ? await users.byId(c.userId) : undefined
   if (!c || !u || u.status !== 'active') return undefined
+  // They rang someone else's Impulse. It gets a plan of its own, which holds nothing of its owner's: this is decided
+  // before anything of anyone's is read, so no path below can hand the caller the owner's briefing or rules.
+  if (c.calleeId) return contactPlan(c.id, u, c.calleeId)
   const p = JSON.parse(c.purpose ?? '{}') as { purpose?: string; details?: string; replyTo?: string | null; person?: boolean; reason?: string; verified?: boolean; accent?: string }
   const medium = c.medium === 'whatsapp' ? 'WhatsApp' : c.medium === 'app' ? 'Impulse app' : 'phone'
   // No call outlasts the per-call ceiling, or what is left of the person's calling time today.
@@ -645,6 +667,26 @@ export async function claimCall(id: string): Promise<CallPlan | undefined> {
   }
   // We rang a business: whoever answers speaks first, as on any phone call.
   return Object.assign(conciergePlan(u, c.id, p.purpose ?? '', p.details ?? '', p.replyTo ?? null, c.peer), { maxMinutes })
+}
+
+/**
+ * The plan for a call to another person's Impulse, or nothing when the two may no longer talk. Trust and the
+ * access are read now, as the call connects, so a pause, a removal or a narrowed access made a moment ago holds.
+ */
+async function contactPlan(callId: string, caller: User, ownerId: string): Promise<CallPlan | undefined> {
+  const { canTalk } = await import('../people/people.ts')
+  const owner = await users.byId(ownerId)
+  if (!owner || owner.status !== 'active' || !(await canTalk(caller, owner))) {
+    await orm().update(calls).set({ status: 'failed', endedAt: new Date() }).where(eq(calls.id, callId))
+    return undefined
+  }
+  // Ringing someone's Impulse is using Impulse, as ringing one's own is.
+  await users.touch(caller.id, 'use')
+  const { contactCallPlan } = await import('./contact.ts')
+  // The minutes are the caller's: the per-call ceiling, or what is left of their day if that is less.
+  const maxMinutes = Math.min(ceilings.callMinutes(), Math.max(1, (await callTime(caller)).left))
+  // The same object, so the hang-up its carrier sets is the one the plan uses when trust ends mid-call.
+  return Object.assign(contactCallPlan(owner, caller, callId), { greet: true, maxMinutes })
 }
 
 /** Call-audio connections open now that have not named their call. */
