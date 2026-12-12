@@ -4,7 +4,7 @@
 // the line a reply quotes.
 import type { Rect } from './menu-rules'
 import { SHORT_LINES, SHOW_LESS, SHOW_MORE, isLong } from './transcript'
-import { alpha } from '@shared/tokens'
+import { alpha, BUBBLE } from '@shared/tokens'
 import { memo, useRef, useState, type ReactNode } from 'react'
 import Svg, { Circle } from 'react-native-svg'
 import { Pressable, View, type HostInstance } from 'react-native'
@@ -113,7 +113,7 @@ export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, lab
       {big ? (
         <T style={{ fontSize: 44, lineHeight: 54 }}>{item.text.trim()}</T>
       ) : (
-        <View style={[{ backgroundColor: bg, borderRadius: 22, overflow: 'hidden' }, voice ? ring(c, dark) : null]}>
+        <View style={[{ backgroundColor: bg, borderRadius: BUBBLE.radius, overflow: 'hidden' }, voice ? ring(c, dark) : null]}>
           {pictures.length ? (
             <View>
               {/* A picture that was not sent is not opened: a tap anywhere on the message tries again. */}

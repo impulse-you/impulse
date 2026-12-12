@@ -255,9 +255,9 @@ function Gallery({ files, onOpen, meta, sending, top, bottom, flush }: { files: 
   const one = files.length === 1
   const { ratio } = pictureSize(files)
   return (
-    // 3 pixels inside the bubble's edge, as WhatsApp's: the bubble a thin rim around it. Flush, it runs to the edges
+    // A card's inset inside the bubble's edge (--qi): the bubble a thin rim around it. Flush, it runs to the edges
     // and is rounded only where it meets the bubble's own corners.
-    <div className={cn('relative overflow-hidden', flush ? cn('-mx-[var(--bx)]', top ? '-mt-[var(--by)] rounded-t-[var(--br)]' : '', bottom ? '-mb-[var(--bb)] rounded-b-[var(--br)]' : '') : cn('-mx-[calc(var(--bx)_-_3px)] rounded-[calc(var(--br)-3px)]', top ? '-mt-[calc(var(--by)_-_3px)]' : '', bottom ? '-mb-[calc(var(--bb)_-_3px)]' : ''), one ? '' : 'grid grid-cols-2 gap-0.5')}>
+    <div className={cn('relative overflow-hidden', flush ? cn('-mx-[var(--bx)]', top ? '-mt-[var(--by)] rounded-t-[var(--br)]' : '', bottom ? '-mb-[var(--bb)] rounded-b-[var(--br)]' : '') : cn('-mx-[calc(var(--bx)_-_var(--qi))] rounded-[calc(var(--br)_-_var(--qi))]', top ? '-mt-[calc(var(--by)_-_var(--qi))]' : '', bottom ? '-mb-[calc(var(--bb)_-_var(--qi))]' : ''), one ? '' : 'grid grid-cols-2 gap-0.5')}>
       {shown.map((f, i) => (
         <button
           key={f.url}
@@ -319,7 +319,7 @@ export function Sending({ progress, onCancel, dark }: { progress?: number; onCan
 function Doc({ f, mine, sending }: { f: ChatFile; mine: boolean; sending?: ReactNode }) {
   const kind = fileType(f)
   return (
-    <a href={sending ? undefined : f.url} target="_blank" rel="noopener noreferrer" download={f.name} onClick={(e) => e.stopPropagation()} className={cn('chat-hover-ring mt-0.5 flex min-w-56 items-center gap-3 rounded-[9px] p-2.5', mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-[var(--chat-surface)]')}>
+    <a href={sending ? undefined : f.url} target="_blank" rel="noopener noreferrer" download={f.name} onClick={(e) => e.stopPropagation()} className={cn('chat-hover-ring mt-0.5 flex min-w-56 items-center gap-3 rounded-[calc(var(--br)_-_var(--bx))] p-2.5', mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-[var(--chat-surface)]')}>
       <span className={cn('relative flex h-11 w-9 shrink-0 items-end justify-center rounded-[5px] border pb-1 text-[9px] font-bold tracking-wide', mine ? 'border-[var(--chat-meta-out)]' : 'border-[var(--chat-line)] text-[var(--chat-ink-soft)]')}>
         {kind}
       </span>
@@ -541,10 +541,10 @@ function CallRow({ item, onOpen, first, group }: { item: ChatItem; onOpen?: (i: 
     <div data-run={first ? 'start' : 'on'} className={cn(habits() === 'ios' ? (first ? 'mt-[13px]' : 'mt-[4.5px]') : first ? 'mt-3' : 'mt-1', 'flex', habits() === 'ios' && group && !mine ? 'gap-[9px] pl-2 pr-4' : habits() === 'ios' ? 'gap-2 px-4' : habits() === 'web' ? 'gap-2 px-3 sm:px-4 lg:px-[60px]' : 'gap-2 px-3 sm:px-4', mine ? 'justify-end' : 'justify-start')}>
       {/* Lined up with the messages around it: the room their picture takes, which is only in a group. */}
       {mine || !group ? null : <span className="w-[28px] shrink-0" aria-hidden />}
-      {/* A bubble with a panel a shade darker inside it, 4px in: a light circle with the call's arrow, the kind of
+      {/* A bubble with a panel a shade darker inside it, a card's inset in: a light circle with the call's arrow, the kind of
           call in bold, how it went, and the time at the bottom right. */}
-      <button type="button" onClick={() => onOpen?.(item)} className={cn('chat-hover-ring min-w-[15rem] rounded-[var(--br)] p-1 text-left shadow-[var(--chat-bshadow)]', mine ? 'chat-mine bg-[var(--chat-out)] text-[var(--chat-out-ink)] [--chat-link:var(--chat-link-out)]' : 'bg-[var(--chat-in)] text-[var(--chat-in-ink)]')}>
-        <span className={cn('flex items-center gap-3 py-2.5 pl-2.5 pr-3', 'rounded-[calc(var(--br)_-_4px)]', mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-black/[0.05] dark:bg-white/[0.06]')}>
+      <button type="button" onClick={() => onOpen?.(item)} className={cn('chat-hover-ring min-w-[15rem] rounded-[var(--br)] p-[var(--qi)] text-left shadow-[var(--chat-bshadow)]', mine ? 'chat-mine bg-[var(--chat-out)] text-[var(--chat-out-ink)] [--chat-link:var(--chat-link-out)]' : 'bg-[var(--chat-in)] text-[var(--chat-in-ink)]')}>
+        <span className={cn('flex items-center gap-3 py-2.5 pl-2.5 pr-3', 'rounded-[calc(var(--br)_-_var(--qi))]', mine ? 'bg-[var(--chat-card-panel-out)]' : 'bg-black/[0.05] dark:bg-white/[0.06]')}>
           <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-full', missed ? 'bg-[color-mix(in_srgb,var(--color-danger)_14%,transparent)] text-bad' : mine ? 'bg-white/15' : 'bg-[var(--chat-surface)] text-[var(--chat-ink)]')}>
             <Icon className="size-[18px]" strokeWidth={2.2} aria-hidden />
           </span>
@@ -575,7 +575,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       <div className="my-2 flex justify-center px-3">
         {/* WhatsApp's (the owner's group screenshots, 2026-12-04): on a phone a white rounded box with dark words; on a
             computer WhatsApp Web's, read from its page: small muted words on its date chip's colour, its message shadow. */}
-        <span className={cn('text-center', web ? 'rounded-[7.5px] bg-[var(--chat-note-web)] px-3 pb-[6px] pt-[5px] text-[12px] leading-[16px] text-[var(--chat-note-web-ink)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]' : 'rounded-[8px] bg-[var(--chat-in)] px-3 py-[5px] text-[14px] leading-snug text-[var(--chat-ink)] shadow-[0_1px_1px_rgb(0_0_0/0.06)]')}>{item.text}</span>
+        <span className={cn('text-center', web ? 'rounded-full bg-[var(--chat-note-web)] px-3 pb-[6px] pt-[5px] text-[12px] leading-[16px] text-[var(--chat-note-web-ink)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]' : 'rounded-full bg-[var(--chat-in)] px-3 py-[5px] text-[14px] leading-snug text-[var(--chat-ink)] shadow-[0_1px_1px_rgb(0_0_0/0.06)]')}>{item.text}</span>
       </div>
     )
   const mine = item.from === 'me'
@@ -650,11 +650,11 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
     // 1.83 to 1 shape; under it the place's name and address when it has one, and otherwise only the time.
     const named = !!l?.label && l.label !== 'Location'
     body = (
-      <div style={{ width: 'calc(256px - 2 * var(--bx) + 6px)' }} className="max-w-full">
+      <div style={{ width: 'calc(256px - 2 * var(--bx) + 2 * var(--qi))' }} className="max-w-full">
         {name}
         {/* A tap opens it full screen. The button lies over the map rather than around it, so the map's credit line
             is not part of its name. */}
-        <div className={cn('relative -mx-[calc(var(--bx)_-_3px)] overflow-hidden rounded-[calc(var(--br)-3px)]', name ? 'mt-0.5' : '-mt-[calc(var(--by)_-_3px)]')}>
+        <div className={cn('relative -mx-[calc(var(--bx)_-_var(--qi))] overflow-hidden rounded-[calc(var(--br)_-_var(--qi))]', name ? 'mt-0.5' : '-mt-[calc(var(--by)_-_var(--qi))]')}>
           {l ? <MapThumb lat={l.lat} lon={l.lon} width={256} height={140} /> : <div className="h-[140px] bg-[var(--chat-press)]" />}
           <button type="button" onClick={(e) => (e.stopPropagation(), l && p.onOpenLocation?.(item))} className="absolute inset-0" aria-label={named ? `Open ${l!.label}` : 'Open location'} />
         </div>

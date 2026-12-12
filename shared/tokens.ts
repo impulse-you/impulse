@@ -62,3 +62,11 @@ export function alpha(hex: string, a: number): string {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
   return `rgba(${r},${g},${b},${a})`
 }
+
+/**
+ * A message's shape, the same in the app and on the web (the owner, 2026-12-12): the radius of its corners, and how
+ * far a card inside it (a call, a quote, a link's card, a picture or map) sits in from its edge. Such a card's corners
+ * are the radius less that inset, so the two curves run side by side. web/src/styles.css writes both again as --br and
+ * --qi, and tests/tokens.test.ts holds them equal.
+ */
+export const BUBBLE = { radius: 22, inset: 4 } as const

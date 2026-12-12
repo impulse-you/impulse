@@ -292,16 +292,10 @@ body {
 /* On an iPhone, WhatsApp's sizes, measured on the owner's screenshots (2026-12-04): messages 17, times 12. After the
    rule above, which would otherwise win. */
 .chat.chat-ios { --chat-text: 17px; --chat-time: 12px; }
-/* A message's corners. A card inside a message (a call, a quote, a link's card) sits 4 pixels in, with corners of the
-   message's less those 4, so the two curves run side by side (the owner, 2026-12-12: the inner looked rounder than the
-   outer). On a computer and Android the inner card keeps the 7 it had, so the message's own is 11. On an iPhone,
-   WhatsApp's 19. The app keeps its own rounder ones. */
-.chat { --br: 11px; }
-.chat.chat-ios { --br: 19px; }
-/* A panel inside a message (a quote, a link's small card) sits this far in from its edge, and its corner is the
-   message's less that, so the rim between them is even all round (on an iPhone WhatsApp's, 10 pixels at 3x, 2026-12-05). */
-.chat { --qi: 4px; }
-.chat.chat-ios { --qi: 3.33px; }
+/* A message's corners, and how far a card inside it (a call, a quote, a link's card, a picture or a map) sits in from
+   its edge: the Android app's, on every platform (the owner, 2026-12-12). A card's corners are the message's less that
+   inset, so the two curves run side by side. Both are shared/tokens.ts BUBBLE, held equal by tests/tokens.test.ts. */
+.chat { --br: 22px; --qi: 4px; }
 /* A message has no shadow: it is a flat shape on the paper, as in the Android app. */
 .chat { --chat-bshadow: 0 0 #0000; }
 /* On a computer, WhatsApp Web's (the owner's, measured 2026-12-04): messages 14 on lines of 20, times 12, the field the
