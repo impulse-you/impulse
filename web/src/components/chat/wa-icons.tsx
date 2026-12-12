@@ -1,5 +1,5 @@
 import { useId, type CSSProperties } from 'react'
-import { MARK_BOX, MARK_DOT, markPath } from '../../../../shared/mark.ts'
+import { MARK_BOX, MARK_DOT, MARK_RING, markPath } from '../../../../shared/mark.ts'
 import { DARK, LIGHT } from '../../../../shared/tokens.ts'
 
 /*
@@ -66,7 +66,11 @@ export function ImpulseAvatar({ className, tone, working }: { className?: string
   return (
     <svg viewBox={`0 0 ${MARK_BOX} ${MARK_BOX}`} aria-hidden style={style} className={`impulse-mark ${working ? 'impulse-mark-working' : ''} ${className ?? ''}`}>
       <rect width={MARK_BOX} height={MARK_BOX} className="impulse-mark-disc" />
-      <circle cx={MARK_BOX / 2} cy={MARK_BOX / 2} r={MARK_BOX / 2 - 0.6} className="impulse-mark-ring" />
+      {/* The hairline ring. Every place this picture is shown cuts it to a circle, so the ring is drawn on that
+          circle at twice its width: the half inside the cut is the ring, even all the way round, and it meets the
+          edge with nothing between. (Drawn just inside the square's edge it was cut flat at the top, the bottom and
+          each side: the owner's screenshot, 2026-12-12.) */}
+      <circle cx={MARK_BOX / 2} cy={MARK_BOX / 2} r={MARK_BOX / 2} strokeWidth={MARK_RING.width * 2} className="impulse-mark-ring" />
       <g transform={`translate(${(MARK_BOX * (1 - MARK_SCALE)) / 2} ${(MARK_BOX * (1 - MARK_SCALE)) / 2}) scale(${MARK_SCALE})`}>
         <path d={STROKE} pathLength={100} className="impulse-mark-stroke" />
         <circle cx={MARK_DOT.cx} cy={MARK_DOT.cy} r={MARK_DOT.r + 0.5} className="impulse-mark-dot" />
