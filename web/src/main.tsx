@@ -65,6 +65,7 @@ const Admin = lazyRouteComponent(() => import('./routes/admin'), 'Admin')
 const PageShare = lazyRouteComponent(() => import('./routes/page-share'), 'PageShare')
 const ImpulseChat = lazyRouteComponent(() => import('./routes/chats'), 'ImpulseChatPage')
 const GroupChat = lazyRouteComponent(() => import('./routes/chats'), 'GroupChatPage')
+const TopicChat = lazyRouteComponent(() => import('./routes/chats'), 'TopicChatPage')
 const Chats = lazyRouteComponent(() => import('./routes/chats'), 'ChatsPage')
 const JoinGroup = lazyRouteComponent(() => import('./routes/chats'), 'JoinGroupPage')
 
@@ -144,6 +145,8 @@ const takeDraft = ({ search }: { search: Record<string, unknown> }) => {
 }
 const chat = createRoute({ getParentRoute: () => workspace, path: '/chat', beforeLoad: takeDraft, component: ImpulseChat })
 const groupChat = createRoute({ getParentRoute: () => workspace, path: '/chat/$id', beforeLoad: chatOnly, component: GroupChat })
+// A thread of the person's chat with Impulse (issue #374), opened over the chat from a tap.
+const topicChat = createRoute({ getParentRoute: () => workspace, path: '/chat/topic/$id', beforeLoad: chatOnly, component: TopicChat })
 // A group's invite link is opened wherever the phone opens links (an iPhone never opens one in the Home Screen app),
 // so joining works in any browser; the page then says where the chat is.
 const joinGroup = createRoute({ getParentRoute: () => workspace, path: '/chat/join/$code', component: JoinGroup })
@@ -169,7 +172,7 @@ const vault = createRoute({ getParentRoute: () => workspace, path: '/vault', com
 const connections = createRoute({ getParentRoute: () => workspace, path: '/connections', component: Connections })
 const admin = createRoute({ getParentRoute: () => workspace, path: '/admin', component: Admin })
 
-const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, connectWa, linkICloud, shortcut, profile, getStarted, retiredStep, invite, pageShare, index, workspace.addChildren([chat, joinGroup, groupChat, chats, settings, ...settingsPages, retiredMemory, retiredReminders, vault, connections, admin])])
+const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, connectWa, linkICloud, shortcut, profile, getStarted, retiredStep, invite, pageShare, index, workspace.addChildren([chat, joinGroup, topicChat, groupChat, chats, settings, ...settingsPages, retiredMemory, retiredReminders, vault, connections, admin])])
 /** Something in a page broke while drawing. Say so plainly and offer the way out, not a blank screen. */
 function Broken({ reset }: { reset: () => void }) {
   return (

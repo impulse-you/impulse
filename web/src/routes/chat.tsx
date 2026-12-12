@@ -5,13 +5,13 @@
 import { useTitle } from '@/lib/page'
 import { startsTyping, useShortcuts } from '@/lib/shortcuts'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useRouter } from '@tanstack/react-router'
+import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { handOff, listBeneath, useBackClose, backByArrow } from '@/lib/back'
 import { longPress } from '@/lib/gesture'
-import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronsDown, MoreVertical, Phone, Search, UserPlus } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsDown, MoreVertical, Phone, Search, UserPlus } from 'lucide-react'
 import { useChat, type Pending } from '@/lib/use-chat'
-import { dayLabel, merge, newId, placeAll, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
+import { dayLabel, merge, newId, placeAll, timeLabel, topicLabel, TOPIC_WORDS, type ChatFile, type ChatItem } from '@/lib/chat'
 import { Bubble, memberSlots, MyFace, SenderPicture, type Status } from '@/components/chat/bubble'
 import { Composer, type ReplyTo } from '@/components/chat/composer'
 import { AboutPanel, CallDetails, DockPanels, MediaPanel, MessageInfo } from '@/components/chat/sheets'
@@ -49,9 +49,17 @@ import { labelOf } from '@/lib/label'
 import type { Recording } from '@/components/chat/voice'
 import { upload } from '@/lib/upload'
 
-export function Conversation({ thread }: { thread: string }) {
-  const chat = useChat(thread)
+/**
+ * A conversation: the person's chat with Impulse, a group's, or one thread of their own chat (`topic`, issue #374).
+ * In their own chat a reply starts a thread on the message, and the page becomes that thread once the server has
+ * made it. A thread shows only its messages, everything sent there stays in it, and its strip over the field closes it.
+ */
+export function Conversation({ thread, topic }: { thread: string; topic?: string }) {
   const navigate = useNavigate()
+  const where: 'chat' | 'topic' | 'group' = topic ? 'topic' : thread === 'impulse' ? 'chat' : 'group'
+  const chat = useChat(thread, topic, where === 'chat' ? (id) => void navigate({ to: '/chat/topic/$id', params: { id } }) : undefined)
+  // What is kept on the device for this conversation (its draft, its reply, how far it was read): a thread's apart.
+  const place = topic ? `${thread}:topic:${topic}` : thread
   const frame = useRef<HTMLDivElement>(null)
   // On a phone the chat is pinned to what is visible above the keyboard (lib/frame.ts).
   const keyboard = useVisibleFrame(frame)
@@ -62,7 +70,8 @@ export function Conversation({ thread }: { thread: string }) {
   const router = useRouter()
   const readSent = useRef<string | undefined>(undefined)
   // Back to the list: over the entry under this chat when there is one (so the phone's own Back matches), else to it.
-  const goBack = () => (listBeneath() ? backByArrow(router.history) : void navigate({ to: '/chats', replace: true, viewTransition: { types: ['chat-out'] } }))
+  // In a thread, Back closes it.
+  const goBack = () => (topic ? closeTopic() : listBeneath() ? backByArrow(router.history) : void navigate({ to: '/chats', replace: true, viewTransition: { types: ['chat-out'] } }))
   useEffect(() => readySounds(), [])
   // The owner's own phone reports how its keyboard moves, so its handling can be tuned from real numbers (lib/trace.ts).
   const admin = !!useMe().data?.admin
@@ -93,7 +102,7 @@ export function Conversation({ thread }: { thread: string }) {
   // A reply being written is kept with the draft, so leaving the chat and coming back does not lose it.
   const [reply, setReplyState] = useState<ReplyTo | undefined>(() => {
     try {
-      return JSON.parse(sessionStorage.getItem(replyKey(thread)) ?? 'null') ?? undefined
+      return JSON.parse(sessionStorage.getItem(replyKey(place)) ?? 'null') ?? undefined
     } catch {
       return undefined
     }
@@ -101,8 +110,8 @@ export function Conversation({ thread }: { thread: string }) {
   const setReply = (r: ReplyTo | undefined) => {
     setReplyState(r)
     try {
-      if (r) sessionStorage.setItem(replyKey(thread), JSON.stringify(r))
-      else sessionStorage.removeItem(replyKey(thread))
+      if (r) sessionStorage.setItem(replyKey(place), JSON.stringify(r))
+      else sessionStorage.removeItem(replyKey(place))
     } catch {
       /* kept for this visit only */
     }
@@ -209,7 +218,7 @@ export function Conversation({ thread }: { thread: string }) {
   }, [])
   const [readMark, setReadMark] = useState(() => {
     try {
-      return localStorage.getItem(readKey(thread)) ?? ''
+      return localStorage.getItem(readKey(place)) ?? ''
     } catch {
       return ''
     }
@@ -221,7 +230,7 @@ export function Conversation({ thread }: { thread: string }) {
     let away: string | null = null
     const on = () => {
       try {
-        if (document.visibilityState === 'hidden') away = localStorage.getItem(readKey(thread))
+        if (document.visibilityState === 'hidden') away = localStorage.getItem(readKey(place))
         else if (away !== null) (setReadMark(away), (away = null))
       } catch {
         /* nothing to keep it in */
@@ -231,7 +240,23 @@ export function Conversation({ thread }: { thread: string }) {
     return () => document.removeEventListener('visibilitychange', on)
   }, [thread])
   const isGroup = thread !== 'impulse'
-  const title = chat.info?.title ?? (isGroup ? 'Group' : 'Impulse')
+  // What the server is told of the message answered: in a group the quoted line, in their own chat the thread to start.
+  const answerBody = (on: ReplyTo | undefined) => (!on || topic ? {} : isGroup ? { replyTo: on.id } : { startTopic: on.id })
+  // A thread's name, or how many messages it has, for its title and the strip over its field.
+  const topicWords = topic ? (topicLabel(chat.items.find((i) => i.topic)?.topic ?? { id: topic, count: 0 }) ?? TOPIC_WORDS.reply) : undefined
+  // Closing a thread goes back to the chat it was opened from, or to the chat when it was opened straight (a notification).
+  const closeTopic = () => (router.history.canGoBack() ? backByArrow(router.history) : void navigate({ to: '/chat', replace: true }))
+  // In the main chat, the last message of each run of a thread's messages carries the line that opens the thread.
+  const runs = useMemo(() => {
+    const out = new Map<string, { id: string; words: string }>()
+    if (where !== 'chat') return out
+    chat.items.forEach((i, n) => {
+      const words = i.topic && chat.items[n + 1]?.topic?.id !== i.topic.id ? topicLabel(i.topic) : undefined
+      if (words) out.set(i.id, { id: i.topic!.id, words })
+    })
+    return out
+  }, [chat.items, where])
+  const title = topicWords ?? chat.info?.title ?? (isGroup ? 'Group' : 'Impulse')
   // The tab says which chat this is (and the unread count before it on a computer).
   useTitle(isGroup ? title : 'Chat')
   const names = useCallback(
@@ -358,7 +383,7 @@ export function Conversation({ thread }: { thread: string }) {
   useEffect(() => {
     if (!atBottom || !all.length || document.visibilityState !== 'visible') return
     try {
-      localStorage.setItem(readKey(thread), all.at(-1)!.at)
+      localStorage.setItem(readKey(place), all.at(-1)!.at)
     } catch {
       /* nothing to keep it in */
     }
@@ -485,11 +510,11 @@ export function Conversation({ thread }: { thread: string }) {
     setNewCount(0)
   }
 
-  const replyBody = reply ? { replyTo: reply.id } : {}
+  const replyBody = answerBody(reply)
   const sendText = (text: string, card?: { preview?: NonNullable<ChatItem['preview']>; off?: boolean }) => {
     const cid = newId()
     if (card?.preview) typedCards.current.set(cid, card.preview)
-    chat.send({ cid, kind: 'text', text, ...(reply ? { replyTo: reply } : {}), ...(card?.preview ? { preview: card.preview } : {}), body: { text, ...replyBody, ...(card?.off ? { noCard: true } : {}) } })
+    chat.send({ cid, kind: 'text', text, ...(reply && isGroup ? { replyTo: reply } : {}), ...(card?.preview ? { preview: card.preview } : {}), body: { text, ...replyBody, ...(card?.off ? { noCard: true } : {}) } })
     setReply(undefined)
     setAtBottom(true)
   }
@@ -503,11 +528,11 @@ export function Conversation({ thread }: { thread: string }) {
   const sendFiles = async (caption: string, files: File[], asDocument = false, quote = reply, cid = newId()) => {
     setPicked(undefined)
     setReply(undefined)
-    const replyBody = quote ? { replyTo: quote.id } : {}
+    const replyBody = answerBody(quote)
     const ready: Prepared[] = await Promise.all(files.map((f) => (asDocument ? Promise.resolve({ blob: f as Blob, mime: f.type || 'application/octet-stream', name: f.name }) : /^image\//.test(f.type) ? prepareImage(f) : /^video\//.test(f.type) ? prepareVideo(f) : Promise.resolve({ blob: f as Blob, mime: f.type || 'application/octet-stream', name: f.name }))))
     const describe = (x: Prepared, n: number) => ({ mime: x.mime, name: files[n]!.name, size: x.blob.size, ...(x.w && x.h ? { w: x.w, h: x.h } : {}), ...(x.thumb ? { thumb: x.thumb } : {}), ...(x.seconds !== undefined ? { seconds: x.seconds } : {}), ...(asDocument ? { doc: true } : {}) })
     const local: ChatFile[] = ready.map((x, n) => ({ url: URL.createObjectURL(x.blob), ...describe(x, n), ...(x.poster ? { poster: URL.createObjectURL(x.poster) } : {}) }))
-    const p: Pending = { cid, at: new Date().toISOString(), text: caption, kind: 'text', files: local, progress: 0, ...(quote ? { replyTo: quote } : {}), body: {}, again: () => (chat.drop(cid), void sendFiles(caption, files, asDocument, quote, cid)) }
+    const p: Pending = { cid, at: new Date().toISOString(), text: caption, kind: 'text', files: local, progress: 0, ...(quote && isGroup ? { replyTo: quote } : {}), body: {}, again: () => (chat.drop(cid), void sendFiles(caption, files, asDocument, quote, cid)) }
     chat.hold(p)
     setAtBottom(true)
     const stop = new AbortController()
@@ -545,9 +570,9 @@ export function Conversation({ thread }: { thread: string }) {
   }
 
   const sendVoice = async (r: Recording, quote = reply, cid = newId()) => {
-    const replyBody = quote ? { replyTo: quote.id } : {}
+    const replyBody = answerBody(quote)
     const url = URL.createObjectURL(r.blob)
-    const p: Pending = { cid, at: new Date().toISOString(), text: '', kind: 'voice', audio: { url, mime: r.mime, seconds: Math.round(r.seconds), ...(r.waveform ? { waveform: r.waveform } : {}) }, ...(quote ? { replyTo: quote } : {}), body: {}, again: () => (chat.drop(cid), void sendVoice(r, quote, cid)) }
+    const p: Pending = { cid, at: new Date().toISOString(), text: '', kind: 'voice', audio: { url, mime: r.mime, seconds: Math.round(r.seconds), ...(r.waveform ? { waveform: r.waveform } : {}) }, ...(quote && isGroup ? { replyTo: quote } : {}), body: {}, again: () => (chat.drop(cid), void sendVoice(r, quote, cid)) }
     chat.hold(p)
     setReply(undefined)
     setAtBottom(true)
@@ -568,7 +593,7 @@ export function Conversation({ thread }: { thread: string }) {
   const [placeOf, setPlaceOf] = useState<ChatItem>()
   const sendPlace = (place: Place) => {
     setLocating(false)
-    chat.send({ kind: 'location', text: '', location: place, ...(reply ? { replyTo: reply } : {}), body: { location: place, ...replyBody } })
+    chat.send({ kind: 'location', text: '', location: place, ...(reply && isGroup ? { replyTo: reply } : {}), body: { location: place, ...replyBody } })
     setReply(undefined)
     setAtBottom(true)
   }
@@ -608,7 +633,7 @@ export function Conversation({ thread }: { thread: string }) {
     () => () => {
       if (Date.now() - swipedAt.current < 1200) {
         try {
-          sessionStorage.removeItem(replyKey(thread))
+          sessionStorage.removeItem(replyKey(place))
         } catch {
           /* nothing kept */
         }
@@ -620,7 +645,8 @@ export function Conversation({ thread }: { thread: string }) {
     const i = allRef.current.find((x) => x.id === id)
     if (!i) return
     swipedAt.current = Date.now()
-    setReply(quoteOf(i))
+    // Inside a thread everything written is already in it.
+    if (!topic) setReply(quoteOf(i))
     composer.current?.focus()
   })
   // Press and hold (or right-click) a message for its reactions and actions. One set of handlers for the whole
@@ -682,12 +708,12 @@ export function Conversation({ thread }: { thread: string }) {
         // Measured from the owner's screenshot of WhatsApp at 3x (2026-12-03): round buttons and the name pill
         // 45 pt tall with a hairline, 15.67 pt from the sides, 7.67 pt apart, at the top of the page.
         <header className="absolute inset-x-0 top-0 z-20 flex items-center gap-[7.67px] bg-gradient-to-b from-[var(--chat-wall)] via-[var(--chat-wall)]/85 to-transparent px-[15.67px] pb-3 pt-[max(8px,calc(env(safe-area-inset-top)-0.33px))] text-[var(--chat-head-ink)]">
-          <button type="button" onClick={goBack} className="chat-glass flex size-[44.33px] shrink-0 items-center justify-center rounded-full" aria-label="Back to chats">
+          <button type="button" onClick={goBack} className="chat-glass flex size-[44.33px] shrink-0 items-center justify-center rounded-full" aria-label={topic ? TOPIC_WORDS.close : 'Back to chats'}>
             <ChevronLeft className="size-6" />
           </button>
           <ChatTitle pill title={title} isGroup={isGroup} picture={chat.info?.picture} members={chat.info?.members} busy={chat.busy} onOpen={() => setPanel({ kind: 'about' })} />
           <span className="flex-1" />
-          {isGroup ? null : (
+          {isGroup || topic ? null : (
             <>
               <button type="button" onClick={() => setCalling({})} className="chat-glass flex size-[44.33px] shrink-0 items-center justify-center rounded-full" aria-label="Voice call">
                 <Phone className="size-[21px]" />
@@ -717,11 +743,11 @@ export function Conversation({ thread }: { thread: string }) {
           </>
         ) : (
           <>
-            <button type="button" onClick={goBack} className="flex h-10 items-center rounded-full pl-1 hover:bg-[var(--chat-press)] sm:hidden" aria-label="Back to chats">
+            <button type="button" onClick={goBack} className="flex h-10 items-center rounded-full pl-1 hover:bg-[var(--chat-press)] sm:hidden" aria-label={topic ? TOPIC_WORDS.close : 'Back to chats'}>
               <ArrowLeft className="size-6" strokeWidth={1.75} />
             </button>
             <ChatTitle pill={false} title={title} isGroup={isGroup} picture={chat.info?.picture} members={chat.info?.members} busy={chat.busy} onOpen={() => setPanel({ kind: 'about' })} />
-            {isGroup ? null : (
+            {isGroup || topic ? null : (
               <>
                 <button type="button" onClick={() => setCalling({})} className="flex size-11 items-center justify-center rounded-full hover:bg-[var(--chat-press)]" aria-label="Voice call">
                   <Phone className="size-[21px]" strokeWidth={1.75} />
@@ -846,6 +872,12 @@ export function Conversation({ thread }: { thread: string }) {
                     onShare={canShare && !selecting ? shareItem : undefined}
                     onInfo={desk && !selecting ? (i) => setPanel({ kind: 'info', item: i }) : undefined}
                   />
+                  {runs.get(item.id) ? (
+                    // The line under a run of a thread's messages: its name or size, and a tap opens the thread.
+                    <Link to="/chat/topic/$id" params={{ id: runs.get(item.id)!.id }} className={cn('mx-4 mb-1 mt-0.5 flex w-fit items-center gap-0.5 text-[13px] font-semibold text-[var(--chat-ink-soft)] hover:underline', item.from === 'me' ? 'ml-auto' : '')}>
+                      {runs.get(item.id)!.words} <ChevronRight className="size-3.5" aria-hidden />
+                    </Link>
+                  ) : null}
                   </div>
                 </div>
               </div>
@@ -887,11 +919,12 @@ export function Conversation({ thread }: { thread: string }) {
         <MessageSelectionBar selected={selecting} items={all} onClear={() => setSelecting(undefined)} onStar={(ids, on) => (ids.forEach((id) => star(id, on)), setSelecting(undefined))} onForward={setForwarding} onDelete={setDeleting} />
       ) : (
         <Composer
-        reply={reply}
+        reply={topic ? { id: `topic:${topic}`, from: '', text: '' } : reply}
+        {...(topic ? { replyTitle: topicWords, replyClose: TOPIC_WORDS.close } : !isGroup && reply ? { replyTitle: TOPIC_WORDS.reply } : {})}
         replyColour={reply ? (reply.from === 'me' ? 'var(--chat-quote-me)' : `var(--chat-sender-${isGroup ? slot(reply.from) : 2})`) : undefined}
         names={names}
-        draftKey={draftKey(thread)}
-        onCancelReply={() => setReply(undefined)}
+        draftKey={draftKey(place)}
+        onCancelReply={topic ? closeTopic : () => setReply(undefined)}
         onSend={sendText}
         onFiles={(files, document) => setPicked({ files, document })}
         onLocation={() => setLocating(true)}
@@ -929,7 +962,7 @@ export function Conversation({ thread }: { thread: string }) {
           mine={action.item.from === 'me'}
           onClose={() => setAction(undefined)}
           onReact={(e) => (void chat.react(action.item.id, e), setAction(undefined))}
-          onReply={() => (setReply(quoteOf(action.item)), setAction(undefined), composer.current?.focus())}
+          onReply={() => (topic ? undefined : setReply(quoteOf(action.item)), setAction(undefined), composer.current?.focus())}
           // Each opens once the menu has gone, so an iPhone's swipe back from it shows the chat, not the menu (back.ts).
           onInfo={() => handOff(() => setAction(undefined), () => setPanel({ kind: 'info', item: action.item }))}
           onForward={() => handOff(() => setAction(undefined), () => setForwarding([action.item.id]))}
