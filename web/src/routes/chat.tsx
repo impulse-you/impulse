@@ -7,7 +7,7 @@ import { startsTyping, useShortcuts } from '@/lib/shortcuts'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useRouter } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { handOff, listBeneath, useBackClose } from '@/lib/back'
+import { handOff, listBeneath, useBackClose, backByArrow } from '@/lib/back'
 import { longPress } from '@/lib/gesture'
 import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronsDown, MoreVertical, Phone, Search, UserPlus } from 'lucide-react'
 import { useChat, type Pending } from '@/lib/use-chat'
@@ -62,7 +62,7 @@ export function Conversation({ thread }: { thread: string }) {
   const router = useRouter()
   const readSent = useRef<string | undefined>(undefined)
   // Back to the list: over the entry under this chat when there is one (so the phone's own Back matches), else to it.
-  const goBack = () => (listBeneath() ? router.history.back() : void navigate({ to: '/chats', replace: true, viewTransition: { types: ['chat-out'] } }))
+  const goBack = () => (listBeneath() ? backByArrow(router.history) : void navigate({ to: '/chats', replace: true, viewTransition: { types: ['chat-out'] } }))
   useEffect(() => readySounds(), [])
   // The owner's own phone reports how its keyboard moves, so its handling can be tuned from real numbers (lib/trace.ts).
   const admin = !!useMe().data?.admin
