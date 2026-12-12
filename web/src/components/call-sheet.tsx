@@ -2,6 +2,7 @@
 // buttons at the bottom (speaker where the browser can choose, mute, and the red End). The sound goes through
 // Impulse's own audio relay to the same voice every call uses.
 import { useBackClose } from '@/lib/back'
+import { callName } from '../../../shared/trusted.ts'
 import { useCheekProof } from '@/lib/cheek'
 import { habits } from '@/lib/habits'
 import { ImpulseAvatar } from '@/components/chat/wa-icons'
@@ -20,7 +21,11 @@ type Phase = 'asking' | 'calling' | 'connected' | 'ended' | 'failed'
 /** An iPhone's own habits for a call: the screen lock notice and staying awake (lib/habits.ts). */
 const ios = () => habits() === 'ios'
 
-export function CallSheet({ onClose }: { onClose: () => void }) {
+/** Who is called: nobody named for the person's own Impulse, or a trusted person, for theirs (issue #359). */
+export interface Callee { userId: string; name: string }
+
+export function CallSheet({ onClose, to }: { onClose: () => void; to?: Callee }) {
+  const who = callName(to)
   // Only the owner's phone reports what it lists (the server answers anyone else's report with a 404).
   const admin = !!useMe().data?.admin
   const diag = (body: object) => {
@@ -195,12 +200,12 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
         // The microphone first, with the browser's echo and noise handling on.
         l.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } })
       } catch {
-        return end('Allow the microphone to call Impulse.')
+        return end(`Allow the microphone to call ${who}.`)
       }
       if (cancelled) return end()
       let id: string
       try {
-        id = (await api<{ id: string }>('/call', {})).id
+        id = (await api<{ id: string }>('/call', to ? { to: to.userId } : {})).id
       } catch (e) {
         return end(e instanceof ApiError ? e.message : "Can't reach Impulse. Check your connection.")
       }
@@ -310,14 +315,14 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
   return (
     <>
     {asleep ? <Asleep onWake={() => (setAsleep(false), setNudge((n) => n + 1))} log={diag} /> : null}
-    <div ref={sheet} onPointerDown={() => setNudge((n) => n + 1)} role="dialog" aria-modal="true" aria-label="Call with Impulse" className="fixed inset-0 z-[70] flex flex-col items-center bg-gradient-to-b from-neutral-950 to-neutral-900 px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1rem,var(--status-clear))] text-white">
+    <div ref={sheet} onPointerDown={() => setNudge((n) => n + 1)} role="dialog" aria-modal="true" aria-label={`Call with ${who}`} className="fixed inset-0 z-[70] flex flex-col items-center bg-gradient-to-b from-neutral-950 to-neutral-900 px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1rem,var(--status-clear))] text-white">
       <div className="flex w-full items-center justify-between">
         <button type="button" onClick={() => setSmall(true)} className="flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Minimise call">
           <ChevronDown className="size-6" />
         </button>
         <span className="flex items-center gap-1.5 text-xs text-white/60">
           <svg viewBox="0 0 24 24" className="size-3.5" aria-hidden><path fill="currentColor" d="M12 1a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-1V6a5 5 0 0 0-5-5zm-3 8V6a3 3 0 1 1 6 0v3z" /></svg>
-          Impulse voice call
+          {who} voice call
         </span>
         <span className="size-10" />
       </div>
@@ -325,7 +330,7 @@ export function CallSheet({ onClose }: { onClose: () => void }) {
         <span className={cn('relative size-32 overflow-hidden rounded-full bg-ink', phase === 'calling' ? 'animate-pulse' : '')}>
           <ImpulseAvatar tone="dark" className="size-full" />
         </span>
-        <h2 className="mt-5 text-3xl font-medium">Impulse</h2>
+        <h2 className="mt-5 text-center text-3xl font-medium">{who}</h2>
         <p className="mt-2 text-base tabular-nums text-white/70" aria-live="polite">{status}</p>
         <p className={cn('mt-1 h-5 text-sm text-white/60 transition-opacity duration-200', route ? 'opacity-100' : 'opacity-0')} aria-live="polite">{route}</p>
         {why ? <p role="alert" className="mt-4 max-w-xs text-center text-sm text-red-300">{why}</p> : null}

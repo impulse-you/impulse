@@ -1,7 +1,9 @@
 // Connections (R10.4, R10.18): your link to connect, pending requests,
 // trusted people with what each may see, blocked people, and the switch that
 // pauses agent-to-agent messages for the whole account.
-import { REACH } from '../../../shared/trusted.ts'
+import { CALL_THEIR, REACH, callable } from '../../../shared/trusted.ts'
+import { CallSheet } from '@/components/call-sheet'
+import { handOff } from '@/lib/back'
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { canChat } from '@/lib/install'
@@ -38,6 +40,8 @@ export function Connections() {
   const [pending, setPending] = useState<string>()
   const [picked, setPicked] = useState<Contact>()
   const [newLink, setNewLink] = useState(false)
+  // The call to a trusted person's Impulse, opened from their sheet.
+  const [calling, setCalling] = useState<Contact>()
   const refresh = () => qc.invalidateQueries({ queryKey: ['connections'] })
   const act = async (c: Contact, action: string, done: string) => {
     setPending(`${c.connectionId}:${action}`)
@@ -186,12 +190,14 @@ export function Connections() {
       <Dialog open={!!picked} onOpenChange={(o) => !o && setPicked(undefined)}>
         <DialogContent title={picked?.name ?? ''} description={picked ? formatPhone(picked.phone) : undefined}>
           <div className="mt-2 grid gap-3">
+            {picked && callable(d).some((c) => c.userId === picked.userId) ? <Button onClick={() => handOff(() => setPicked(undefined), () => setCalling(picked))}>{CALL_THEIR}</Button> : null}
             <Button variant="outline" aria-busy={picked ? busy(picked, 'remove') : undefined} onClick={async () => { if (picked) { await act(picked, 'remove', `${picked.name} removed`); setPicked(undefined) } }}>Remove from trusted people</Button>
             <Button className="bg-bad/10 text-bad hover:bg-bad/15" aria-busy={picked ? busy(picked, 'block') : undefined} onClick={async () => { if (picked) { await act(picked, 'block', `${picked.name} blocked`); setPicked(undefined) } }}>Block</Button>
             <DialogClose asChild><Button variant="link" className="underline">Cancel</Button></DialogClose>
           </div>
         </DialogContent>
       </Dialog>
+      {calling ? <CallSheet to={calling} onClose={() => setCalling(undefined)} /> : null}
       <Confirm
         open={newLink}
         onOpenChange={setNewLink}

@@ -35,7 +35,8 @@ import { playSound, readySounds } from '@/lib/sounds'
 import { traceKeyboard } from '@/lib/trace'
 import { useMe } from '@/components/shell'
 import { Viewer, type Shown } from '@/components/chat/viewer'
-import { CallSheet } from '@/components/call-sheet'
+import { CallSheet, type Callee } from '@/components/call-sheet'
+import { CallWho } from '@/components/chat/call-who'
 import { PushAsk } from '@/components/chat/push-card'
 import { habits } from '@/lib/habits'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '@/components/ui/misc'
@@ -131,7 +132,8 @@ export function Conversation({ thread }: { thread: string }) {
       /* stays on the chat */
     }
   }, [thread])
-  const [calling, setCalling] = useState(false)
+  // The call that is open: to their own Impulse, or to the Impulse of a trusted person picked from the arrow.
+  const [calling, setCalling] = useState<false | { to?: Callee }>(false)
   const [dropping, setDropping] = useState(false)
   // Forward, Star and Delete, from the press-and-hold menu and from the viewer's bar.
   const [forwarding, setForwarding] = useState<string[]>()
@@ -686,9 +688,12 @@ export function Conversation({ thread }: { thread: string }) {
           <ChatTitle pill title={title} isGroup={isGroup} picture={chat.info?.picture} members={chat.info?.members} busy={chat.busy} onOpen={() => setPanel({ kind: 'about' })} />
           <span className="flex-1" />
           {isGroup ? null : (
-            <button type="button" onClick={() => setCalling(true)} className="chat-glass flex size-[44.33px] shrink-0 items-center justify-center rounded-full" aria-label="Voice call">
-              <Phone className="size-[21px]" />
-            </button>
+            <>
+              <button type="button" onClick={() => setCalling({})} className="chat-glass flex size-[44.33px] shrink-0 items-center justify-center rounded-full" aria-label="Voice call">
+                <Phone className="size-[21px]" />
+              </button>
+              <CallWho glass onPick={(to) => setCalling(to ? { to } : {})} />
+            </>
           )}
         </header>
       ) : (
@@ -717,9 +722,12 @@ export function Conversation({ thread }: { thread: string }) {
             </button>
             <ChatTitle pill={false} title={title} isGroup={isGroup} picture={chat.info?.picture} members={chat.info?.members} busy={chat.busy} onOpen={() => setPanel({ kind: 'about' })} />
             {isGroup ? null : (
-              <button type="button" onClick={() => setCalling(true)} className="flex size-11 items-center justify-center rounded-full hover:bg-[var(--chat-press)]" aria-label="Voice call">
-                <Phone className="size-[21px]" strokeWidth={1.75} />
-              </button>
+              <>
+                <button type="button" onClick={() => setCalling({})} className="flex size-11 items-center justify-center rounded-full hover:bg-[var(--chat-press)]" aria-label="Voice call">
+                  <Phone className="size-[21px]" strokeWidth={1.75} />
+                </button>
+                <CallWho onPick={(to) => setCalling(to ? { to } : {})} />
+              </>
             )}
             <button type="button" onClick={() => (setPanel(undefined), setFind(''))} className="hidden size-11 items-center justify-center rounded-full hover:bg-[var(--chat-press)] sm:flex" aria-label="Search">
               <Search className="size-[22px]" />
@@ -955,7 +963,7 @@ export function Conversation({ thread }: { thread: string }) {
           </button>
         </Sheet>
       ) : null}
-      {panel?.kind === 'call' && panel.item ? <CallDetails item={panel.item} onClose={() => setPanel(undefined)} onCall={isGroup ? undefined : () => (setPanel(undefined), setCalling(true))} /> : null}
+      {panel?.kind === 'call' && panel.item ? <CallDetails item={panel.item} onClose={() => setPanel(undefined)} onCall={isGroup ? undefined : () => (setPanel(undefined), setCalling({}))} /> : null}
       {panel?.kind === 'info' && panel.item ? (
         <MessageInfo
           item={panel.item}
@@ -977,7 +985,7 @@ export function Conversation({ thread }: { thread: string }) {
           subtitle={isGroup ? (chat.info?.members?.map((m) => m.name).join(', ') ?? '') : 'Your assistant'}
           invite={chat.info?.invite}
           onClose={() => setPanel(undefined)}
-          onCall={isGroup ? undefined : () => (setPanel(undefined), setCalling(true))}
+          onCall={isGroup ? undefined : () => (setPanel(undefined), setCalling({}))}
           onSearch={() => (setPanel(undefined), setFind(''))}
           onMedia={() => setPanel({ kind: 'media' })}
         />
@@ -989,7 +997,7 @@ export function Conversation({ thread }: { thread: string }) {
       {panel?.kind === 'media' ? <MediaPanel items={all} onClose={() => setPanel(undefined)} onOpen={(f) => (setPanel(undefined), openMedia(f))} /> : null}
       {locating ? <LocationPicker onSend={sendPlace} onClose={() => setLocating(false)} /> : null}
       {placeOf?.location ? <LocationView place={placeOf.location} who={names(placeOf.from)} when={`${dayLabel(placeOf.at)}, ${timeLabel(placeOf.at)}`} onClose={() => setPlaceOf(undefined)} /> : null}
-      {calling ? <CallSheet onClose={() => (setCalling(false), void chat.refresh())} /> : null}
+      {calling ? <CallSheet {...(calling.to ? { to: calling.to } : {})} onClose={() => (setCalling(false), void chat.refresh())} /> : null}
       {find !== undefined && !desk && !matches.length && find.length > 1 ? (
         <div className="pointer-events-none absolute inset-x-0 top-20 z-30 flex justify-center">
           <span className="rounded-full bg-ink px-3 py-1 text-xs text-paper">No matches</span>
