@@ -4,7 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useColorScheme } from 'react-native'
 import * as SystemUI from 'expo-system-ui'
-import { DARK, LIGHT, type Palette } from '@shared/tokens'
+import { alpha, DARK, LIGHT, type Palette } from '@shared/tokens'
 import { kept } from './lib/store'
 
 /** The font files loaded at start (app/_layout.tsx), by the names styles use. */
@@ -54,5 +54,5 @@ export const useTheme = () => useContext(Ctx)
 export function ring(c: Palette, dark: boolean) {
   return dark
     ? { borderWidth: 1, borderColor: c.line }
-    : { borderWidth: 1, borderColor: 'rgba(22,23,26,0.07)', shadowColor: '#16171a', shadowOpacity: 0.06, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 }
+    : { borderWidth: 1, borderColor: alpha(c.ink, 0.07), shadowColor: c.ink, shadowOpacity: 0.06, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 }
 }

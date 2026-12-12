@@ -1,4 +1,5 @@
 // Impulse on the home screen: what a phone needs to offer it as an app, and who is shown how to add it.
+import { LIGHT } from '../shared/tokens.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
@@ -12,7 +13,7 @@ const read = (p: string) => readFileSync(new URL(p.replace(/^\//, ''), pub))
 test('the manifest makes it an app: standalone, its own icons for every shape, and shortcuts', () => {
   const m = JSON.parse(read('manifest.webmanifest').toString())
   assert.deepEqual([m.name, m.short_name, m.display, m.start_url, m.scope, m.id], ['Impulse', 'Impulse', 'standalone', '/', '/', '/'])
-  assert.deepEqual([m.background_color, m.theme_color], ['#fbfbfa', '#fbfbfa'], 'the splash screen and the status bar match the page')
+  assert.deepEqual([m.background_color, m.theme_color], [LIGHT.paper, LIGHT.paper], 'the splash screen and the status bar match the page')
   const icons = m.icons as Array<{ src: string; sizes: string; purpose: string; type: string }>
   assert.deepEqual(icons.map((i) => `${i.sizes} ${i.purpose}`).sort(), ['192x192 any', '192x192 maskable', '512x512 any', '512x512 maskable'])
   for (const i of icons) {

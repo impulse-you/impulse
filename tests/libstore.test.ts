@@ -1,6 +1,7 @@
 // What Chat keeps on the phone: each chat's recent messages and the chat list (lib/chat-cache.ts), pictures kept
 // decoded (lib/warm.ts), light or dark (lib/theme.ts), and whether a passkey was offered (lib/passkey.ts). Storage is
 // a stand-in that can also refuse everything, as a browser set to keep nothing does.
+import { DARK, LIGHT } from '../shared/tokens.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { El, clock, media, noStorage, put, settle, storage, win, lib } from './helpers/browser.ts'
@@ -191,9 +192,9 @@ test('light or dark: the phone’s setting by default, or the choice made in Set
   assert.equal(theme.resolvedTheme(), 'dark')
   assert.equal(theme.resolvedTheme('light'), 'light')
   theme.setThemeChoice('light')
-  assert.deepEqual([s.local.getItem('impulse:theme'), s.root.dataset.theme, s.meta!.content], ['light', 'light', '#fbfbfa'])
+  assert.deepEqual([s.local.getItem('impulse:theme'), s.root.dataset.theme, s.meta!.content], ['light', 'light', LIGHT.paper])
   theme.setThemeChoice('system')
-  assert.deepEqual([s.local.getItem('impulse:theme'), s.root.dataset.theme, s.meta!.content], [null, 'dark', '#111214'])
+  assert.deepEqual([s.local.getItem('impulse:theme'), s.root.dataset.theme, s.meta!.content], [null, 'dark', DARK.paper])
   s.local.setItem('impulse:theme', 'sepia')
   assert.equal(theme.themeChoice(), 'system', 'anything else is System')
 })

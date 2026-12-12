@@ -6,8 +6,8 @@ cd "$(dirname "$0")/.."
 B=../web/public/brand
 O=assets/brand
 mkdir -p "$O"
-PAPER='#fbfbfa'
-DARK='#111214'
+# The paper of shared/tokens.ts (tests/tokens.test.ts holds this line to it).
+PAPER='#fbfaf7'
 
 # Impulse's picture in the chat and on the welcome screen: the round mark, light and dark.
 rsvg-convert -w 384 -h 384 "$B/impulse-avatar-light.svg" -o "$O/avatar-light.png"

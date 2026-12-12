@@ -2,26 +2,27 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/newsreader";
 
-/* Impulse's palette and type, shared with impulse.you: ink on paper,
-   Geist for the interface, Newsreader for headings. */
+/* Impulse's palette and type, shared with impulse.you: a brown-black ink on warm paper (Umber, issue #363),
+   neutral throughout with no accent colour, Geist for the interface, Newsreader for headings. The same values are
+   in shared/tokens.ts, and tests/tokens.test.ts holds the two equal. */
 @theme {
-  --color-ink: #16171a;
-  --color-ink-soft: #55575d;
-  /* Small print and placeholders. Dark enough to read: 5.1 to 1 on paper, 4.7 to 1 on mist (4.5 is the floor). */
-  --color-ink-faint: #696b71;
+  --color-ink: #3d312d;
+  --color-ink-soft: #655a54;
+  /* Small print and placeholders. Dark enough to read: 5.0 to 1 on paper, 4.5 to 1 on mist (4.5 is the floor). */
+  --color-ink-faint: #766b64;
   /* The edge of a field or an off switch: 3 to 1 against white, so the control can be found without colour or guesswork. */
-  --color-field: #8e9095;
-  --color-paper: #fbfbfa;
-  --color-mist: #f2f2f0;
-  --color-line: #e6e6e4;
-  --color-good: #1f7a4d;
-  --color-bad: #b4372f;
+  --color-field: #877d76;
+  --color-paper: #fbfaf7;
+  --color-mist: #f1efea;
+  --color-line: #e8e5df;
+  --color-good: #2f6f4f;
+  --color-bad: #a8402f;
   /* Cards, fields and menus on the paper: white in light, a step above the paper in dark. */
   --color-surface: #ffffff;
   /* A filled red button and a red toast: white text on it, in both themes. */
-  --color-danger: #b4372f;
-  /* A switch that is on. */
-  --color-on: #16171a;
+  --color-danger: #a8402f;
+  /* A switch that is on: the ink, in both themes. Its thumb is the paper. */
+  --color-on: #3d312d;
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-serif: "Newsreader Variable", Georgia, serif;
 }
@@ -30,24 +31,24 @@
  * Dark mode for the whole app (issue #220). <html data-theme> is set before the first paint from the choice in
  * Settings (System, Light, Dark; lib/theme.ts and the script in index.html), so the phone's setting and the
  * choice agree everywhere. Every dark style keys off it, never the media query directly. Text on these meets
- * 4.5 to 1: ink 15.6, ink-soft 7.5, ink-faint 5.3 on the surface.
+ * 4.5 to 1: ink 13.3, ink-soft 7.1, ink-faint 5.2 on the surface.
  */
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 html[data-theme='dark'] {
   color-scheme: dark;
-  --color-ink: #ededee;
-  --color-ink-soft: #a6a8ad;
-  --color-ink-faint: #8b8d93;
-  --color-field: #6f7177;
-  --color-paper: #111214;
-  --color-mist: #1d1e21;
-  --color-line: #2c2d31;
-  --color-good: #4cc38a;
-  --color-bad: #f2716a;
-  --color-surface: #18191c;
+  --color-ink: #ece6df;
+  --color-ink-soft: #b3a8a0;
+  --color-ink-faint: #9a8f87;
+  --color-field: #7f756d;
+  --color-paper: #191615;
+  --color-mist: #2a2523;
+  --color-line: #373130;
+  --color-good: #7fc49a;
+  --color-bad: #e88775;
+  --color-surface: #221e1c;
   /* Dark: a deep red under white text, and an on switch in Impulse's green (a white thumb on light ink was white on white). */
-  --color-danger: #c4382e;
-  --color-on: #21a35b;
+  --color-danger: #b8483a;
+  --color-on: #ece6df;
 }
 
 html, body, #root { min-height: 100%; }
@@ -365,7 +366,7 @@ html:not([data-theme='dark']) .chat.chat-ios {
 html[data-theme='dark'] .chat {
   color-scheme: dark;
   /* Theirs and mine a clear step above the app's dark paper, mine a step above theirs: on an Android phone's dark
-     screen theirs at the app's own mist (#1d1e21) did not show at all (the owner, 2026-12-04). */
+     screen theirs at the app's own mist did not show at all (the owner, 2026-12-04). */
   /* WhatsApp's dark colours, sampled from the owner's iPhone (2026-12-04), on Impulse's own dark page. */
   --chat-wall: var(--color-paper);
   --chat-link: #21c063;

@@ -3,6 +3,7 @@
 // public, and what its link's card shows. A page is edited in place: same
 // link, new version. The look is put on when the page is opened, so every
 // page, old or new, gets the current design.
+import { LIGHT, alpha } from '../../shared/tokens.ts'
 import { createHash, randomBytes } from 'node:crypto'
 import { and, desc, eq, lt, sql } from 'drizzle-orm'
 import jpeg from 'jpeg-js'
@@ -50,11 +51,11 @@ export function bodyOf(stored: string): { body: string; whole: boolean } {
 const CSS = (fonts: string) => `
 @font-face{font-family:Geist;src:url(${fonts}/geist.woff2) format("woff2");font-weight:100 900;font-display:swap}
 @font-face{font-family:Newsreader;src:url(${fonts}/newsreader.woff2) format("woff2");font-weight:200 800;font-display:swap}
-:root{--ink:#16171a;--soft:#55575d;--faint:#8b8d93;--paper:#fbfbfa;--mist:#f2f2f0;--line:#e6e6e4;--sans:Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;--serif:Newsreader,ui-serif,Georgia,serif}
+:root{--ink:${LIGHT.ink};--soft:${LIGHT.inkSoft};--faint:${LIGHT.inkFaint};--paper:${LIGHT.paper};--mist:${LIGHT.mist};--line:${LIGHT.line};--sans:Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;--serif:Newsreader,ui-serif,Georgia,serif}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 var(--sans);overflow-wrap:break-word}
 .top>div,main,body>footer{max-width:720px;margin:0 auto;padding-left:22px;padding-right:22px}
-.top{position:sticky;top:0;z-index:5;background:rgba(251,251,250,.9);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);color:var(--soft);font-size:13px}
+.top{position:sticky;top:0;z-index:5;background:${alpha(LIGHT.paper, 0.9)};-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);color:var(--soft);font-size:13px}
 .top>div{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:14px;padding-bottom:13px}
 .top img{height:20px;display:block;border-radius:0}
 .top span{display:flex;align-items:center;gap:12px}.top .share{color:var(--ink);font-weight:500;text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:5px 14px;background:#fff}

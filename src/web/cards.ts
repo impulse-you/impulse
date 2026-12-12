@@ -2,6 +2,7 @@
 // link and a trusted-people link are made to be pasted into a chat: without
 // these tags the card said only "Impulse" and described the workspace, which
 // tells the person receiving it nothing about what the link is.
+import { LIGHT } from '../../shared/tokens.ts'
 import { eq } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
 import { invites, users } from '../db/schema.ts'
@@ -49,5 +50,5 @@ export function withCard(html: string, card: Card, pathname: string): string {
 export async function invitePage(token: string, url: string): Promise<string> {
   const card = (await linkCard(`/c/${token}`))!
   const to = appLink(`/c/${encodeURIComponent(token)}`)
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(card.title)}</title>${cardTags(card, url)}<meta http-equiv="refresh" content="0;url=${esc(to)}"><style>body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#fbfbfa;color:#16171a;font:16px/1.5 ui-sans-serif,system-ui,sans-serif}a{color:inherit}</style></head><body><a href="${esc(to)}">Continue to Impulse</a></body></html>`
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(card.title)}</title>${cardTags(card, url)}<meta http-equiv="refresh" content="0;url=${esc(to)}"><style>body{margin:0;min-height:100dvh;display:grid;place-items:center;background:${LIGHT.paper};color:${LIGHT.ink};font:16px/1.5 ui-sans-serif,system-ui,sans-serif}a{color:inherit}</style></head><body><a href="${esc(to)}">Continue to Impulse</a></body></html>`
 }

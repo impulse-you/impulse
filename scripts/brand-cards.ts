@@ -6,6 +6,7 @@
 //   node scripts/brand-cards.ts trusted    (one)
 //
 // It needs Chromium at /usr/bin/chromium (or CHROMIUM=/path).
+import { LIGHT } from '../shared/tokens.ts'
 import { chromium } from 'playwright-core'
 import { readFileSync } from 'node:fs'
 
@@ -22,10 +23,10 @@ const esc = (s: string) => s.replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;
 const page = (c: { heading: string; line: string }) => `<!doctype html><html><head><meta charset="utf-8"><style>
 @font-face { font-family: Newsreader; src: url(${font('newsreader.woff2')}) format('woff2'); font-weight: 200 800; }
 @font-face { font-family: Geist; src: url(${font('geist.woff2')}) format('woff2'); font-weight: 100 900; }
-html, body { margin: 0; width: 1200px; height: 630px; background: #f2f2f0; overflow: hidden; }
-.h { position: absolute; left: 84px; top: 90px; font: 500 83px/1.15 Newsreader, serif; letter-spacing: -0.01em; color: #16171a; white-space: nowrap; }
-.l { position: absolute; left: 85px; top: 329px; font: 400 34px/1.4 Geist, sans-serif; color: #55575d; white-space: nowrap; }
-.r { position: absolute; left: 84px; right: 84px; top: 468px; height: 1px; background: #dcdcd9; }
+html, body { margin: 0; width: 1200px; height: 630px; background: ${LIGHT.mist}; overflow: hidden; }
+.h { position: absolute; left: 84px; top: 90px; font: 500 83px/1.15 Newsreader, serif; letter-spacing: -0.01em; color: ${LIGHT.ink}; white-space: nowrap; }
+.l { position: absolute; left: 85px; top: 329px; font: 400 34px/1.4 Geist, sans-serif; color: ${LIGHT.inkSoft}; white-space: nowrap; }
+.r { position: absolute; left: 84px; right: 84px; top: 468px; height: 1px; background: ${LIGHT.line}; }
 .g { position: absolute; left: 84px; top: 504px; height: 56px; }
 </style></head><body><div class="h">${esc(c.heading)}</div><div class="l">${esc(c.line)}</div><div class="r"></div><img class="g" src="${logo}"></body></html>`
 

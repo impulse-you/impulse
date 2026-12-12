@@ -1,6 +1,7 @@
 // What floats over the top of the conversation: no bar, only round buttons on the paper, with the messages
 // fading as they pass beneath. On the home screen there are three: search on the left, Impulse's picture in the
 // middle (it opens Settings, and turns into a spinning ring while Impulse works), and people on the right.
+import { alpha } from '@shared/tokens'
 import { type ReactNode } from 'react'
 import { View } from 'react-native'
 import { Image } from 'expo-image'
@@ -16,7 +17,7 @@ export const TOP = 64
 export function TopBar({ left, middle, right }: { left?: ReactNode; middle?: ReactNode; right?: ReactNode }) {
   const { c, dark } = useTheme()
   const insets = useSafeAreaInsets()
-  const clear = dark ? 'rgba(17,18,20,0)' : 'rgba(251,251,250,0)'
+  const clear = alpha(c.paper, 0)
   return (
     <View pointerEvents="box-none" style={{ position: 'absolute', top: 0, left: 0, right: 0 }}>
       <LinearGradient pointerEvents="none" colors={[c.paper, c.paper, clear]} locations={[0, 0.45, 1]} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: insets.top + TOP + 28 }} />
