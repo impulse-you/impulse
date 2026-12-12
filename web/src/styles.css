@@ -292,8 +292,11 @@ body {
 /* On an iPhone, WhatsApp's sizes, measured on the owner's screenshots (2026-12-04): messages 17, times 12. After the
    rule above, which would otherwise win. */
 .chat.chat-ios { --chat-text: 17px; --chat-time: 12px; }
-/* A message's corners: round, as the Android app's are, on every platform. A one-line message is a pill. */
-.chat { --br: 20px; }
+/* A message's corners, as they were before the colours changed (the owner, 2026-12-12: 20 everywhere was too round on
+   the web): WhatsApp's on each platform, measured on the owner's screenshots. The app keeps its own rounder ones. */
+.chat { --br: 10.56px; }
+.chat.chat-ios { --br: 19px; }
+.chat.chat-web { --br: 7.5px; }
 /* A panel inside a message (a quote, a link's small card) sits this far in from its edge, and on an iPhone its corner is
    the message's less that, so the rim between them is even all round, as WhatsApp's (10 pixels at 3x, 2026-12-05). */
 .chat { --qi: 4px; }
