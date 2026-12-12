@@ -28,7 +28,11 @@ export type Work = (progress: (done: number) => void) => Promise<Record<string, 
 
 export const sayAway = () => void api('/chat/away', {}).catch(() => undefined)
 
-export function useChat(thread: string) {
+/**
+ * One conversation: a chat (the person's own with Impulse, or a group's), or one thread of their own chat (`topic`).
+ * `onTopic` hears the thread a reply started, once the server has made it, so the screen can open it.
+ */
+export function useChat(thread: string, topic?: string, onTopic?: (id: string) => void) {
   const [items, setItems] = useState<ChatItem[]>([])
   const [more, setMore] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -41,7 +45,12 @@ export function useChat(thread: string) {
   moreRef.current = more
   const loadingOlder = useRef(false)
   const first = useRef(true)
-  const q = thread === 'impulse' ? '' : `thread=${encodeURIComponent(thread)}`
+  const inGroup = thread !== 'impulse'
+  const q = [inGroup ? `thread=${encodeURIComponent(thread)}` : '', topic ? `topic=${encodeURIComponent(topic)}` : ''].filter(Boolean).join('&')
+  // A thread is kept on the phone apart from the chat it is in.
+  const key = topic ? `${thread}:${topic}` : thread
+  const heard = useRef(onTopic)
+  heard.current = onTopic
 
   const poll = useCallback(async () => {
     try {
@@ -56,7 +65,7 @@ export function useChat(thread: string) {
         const from = got[0]?.at
         const before = from && old.length ? old.filter((x) => x.at < from) : got.length ? [] : old
         const all = merge(before, got)
-        void kept.set(cacheKey(thread), { items: all.slice(-KEEP), more: first.current ? !!data.more : moreRef.current || all.length > KEEP, ...(data.info ? { info: data.info } : {}) } satisfies Cached)
+        void kept.set(cacheKey(key), { items: all.slice(-KEEP), more: first.current ? !!data.more : moreRef.current || all.length > KEEP, ...(data.info ? { info: data.info } : {}) } satisfies Cached)
         return all
       })
       setPending((p) => p.filter((x) => !got.some((g) => g.cid === x.cid)))
@@ -71,7 +80,7 @@ export function useChat(thread: string) {
       if (e instanceof ApiError && e.status === 401) void api('/me').catch(() => undefined)
       setError(e instanceof ApiError ? e.message : OFFLINE)
     }
-  }, [q, thread])
+  }, [q, key])
 
   // One answer at a time: news that arrives while one is on its way asks once more after it, since that answer may
   // have been made before the change.
@@ -103,7 +112,7 @@ export function useChat(thread: string) {
   useEffect(() => {
     let live = true
     void (async () => {
-      const [c, unsent] = await Promise.all([kept.get<Cached>(cacheKey(thread)), kept.get<Pending[]>(unsentKey(thread))])
+      const [c, unsent] = await Promise.all([kept.get<Cached>(cacheKey(key)), kept.get<Pending[]>(unsentKey(key))])
       if (!live) return
       if (c && first.current) {
         setItems((now) => (now.length ? now : c.items))
@@ -120,7 +129,7 @@ export function useChat(thread: string) {
     return () => {
       live = false
     }
-  }, [thread])
+  }, [key])
 
   // The app's stream, saying a conversation is on screen while this one is.
   useEffect(() => {
@@ -174,15 +183,17 @@ export function useChat(thread: string) {
 
   const deliver = useCallback(async (p: Pending) => {
     try {
-      await api('/chat/send', { ...p.body, ...(q ? { thread } : {}) })
+      const r = await api<{ topic?: string }>('/chat/send', { ...p.body, ...(inGroup ? { thread } : {}), ...(topic ? { topic } : {}) })
       etag.current = undefined
+      // A reply that started a thread, or joined one: the screen becomes that thread.
+      if (r?.topic && p.body.startTopic) heard.current?.(r.topic)
       void refresh().catch(() => undefined)
     } catch (e) {
       // A message the server refused for good (too long, not allowed) is marked failed too: the person sees why.
       const refused = e instanceof ApiError && e.status > 0 && e.status < 500 && e.status !== 429 && e.status !== 401
       setPending((all) => all.map((x) => (x.cid === p.cid ? { ...x, failed: true, refused } : x)))
     }
-  }, [refresh, q, thread])
+  }, [refresh, inGroup, thread, topic])
   deliverRef.current = deliver
 
   // What is waiting is kept on the phone as it changes.
@@ -192,8 +203,8 @@ export function useChat(thread: string) {
     if (!wrote.current && !pending.length) return
     wrote.current = true
     const ready = pending.filter((p) => p.body.id === p.cid && !p.refused).map(({ failed: _f, ...rest }) => rest)
-    void (ready.length ? kept.set(unsentKey(thread), ready) : kept.remove(unsentKey(thread)))
-  }, [thread, pending])
+    void (ready.length ? kept.set(unsentKey(key), ready) : kept.remove(unsentKey(key)))
+  }, [key, pending])
 
   /** Shows a message at once and sends it. `body` carries what the server needs beyond the id. */
   const send = useCallback((p: Omit<Pending, 'cid' | 'at' | 'body'> & { body: Record<string, unknown>; cid?: string }) => {
@@ -253,12 +264,12 @@ export function useChat(thread: string) {
     // Shown at once on the message; the next answer brings the stored one.
     setItems((all) => all.map((x) => (x.id === id ? { ...x, reactions: [...(x.reactions ?? []).filter((r) => r.from !== 'me'), ...(emoji ? [{ emoji, from: 'me' }] : [])] } : x)))
     try {
-      await api('/chat/react', { id, emoji, ...(q ? { thread } : {}) })
+      await api('/chat/react', { id, emoji, ...(inGroup ? { thread } : {}) })
       etag.current = undefined
     } catch {
       /* the next answer puts it back as stored */
     }
-  }, [q, thread])
+  }, [inGroup, thread])
 
   return { items, more, busy, loaded, error, pending, info, loadOlder, send, sendWith, retry, drop, react, refresh }
 }

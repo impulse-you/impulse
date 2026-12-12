@@ -46,6 +46,7 @@ function Screens({ fonts }: { fonts: boolean }) {
         </Stack.Protected>
         <Stack.Protected guard={open}>
           <Stack.Screen name="group/[id]" />
+          <Stack.Screen name="topic/[id]" />
           <Stack.Screen name="search" options={{ animation: 'slide_from_left' }} />
           <Stack.Screen name="settings" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="people" options={{ animation: 'slide_from_bottom' }} />

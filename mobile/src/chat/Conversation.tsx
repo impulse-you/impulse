@@ -8,8 +8,9 @@ import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import { Image } from 'expo-image'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Clipboard from 'expo-clipboard'
-import { ArrowDown, X } from 'lucide-react-native'
-import { isVideo, type ChatFile, type ChatItem } from '@shared/chat'
+import { ArrowDown, ChevronRight, X } from 'lucide-react-native'
+import { router } from 'expo-router'
+import { isVideo, topicLabel, TOPIC_WORDS, type ChatFile, type ChatItem, type ChatTopic } from '@shared/chat'
 import { labelOf } from '@shared/label'
 import { reason } from '../lib/api'
 import { ready, type Picked } from '../lib/attach'
@@ -23,7 +24,8 @@ import { Button, Round, T } from '../ui/kit'
 import { Bubble } from './Bubble'
 import { Composer, type VoiceNote } from './Composer'
 import { MessageMenu } from './MessageMenu'
-import type { Rect } from './menu-rules'
+import { actionsFor, type Rect, type Where } from './menu-rules'
+import { SwipeReply } from './SwipeReply'
 import { Dots } from './Working'
 
 /** The line under the person's newest message. A message that failed says so on the bubble itself. */
@@ -41,18 +43,36 @@ export function StatusLine({ status }: { status: Status }) {
   )
 }
 
+/** Opens a thread of the person's own chat, over the chat. */
+export const openTopic = (id: string) => router.push({ pathname: '/topic/[id]', params: { id } })
+
+/** The line under a run of a thread's messages: its name or how many messages it has, and a tap opens it. */
+function RunLine({ topic, words, mine }: { topic: ChatTopic; words: string; mine: boolean }) {
+  const { c } = useTheme()
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={`Open thread, ${words}`} onPress={() => openTopic(topic.id)} hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: mine ? 'flex-end' : 'flex-start', marginTop: 5, marginHorizontal: 22 }}>
+      <T v="fine" tone="soft" style={{ fontFamily: F.semi }} numberOfLines={1}>{words}</T>
+      <ChevronRight size={14} color={c.inkSoft} />
+    </Pressable>
+  )
+}
+
 export interface ConversationProps {
   thread: string
+  /** One thread of the person's own chat, shown alone, and what closes it. */
+  topic?: { id: string; onClose: () => void } | undefined
   /** What floats over the top of the conversation (the round buttons), given whether Impulse is working. */
   top: (o: { busy: boolean; title?: string | undefined; info?: ThreadInfo | undefined; refresh: () => void }) => ReactNode
   /** How much room the floating top takes, so the oldest message can scroll clear of it. */
   topHeight: number
 }
 
-export function Conversation({ thread, top, topHeight }: ConversationProps) {
+export function Conversation({ thread, topic, top, topHeight }: ConversationProps) {
   const { c } = useTheme()
   const insets = useSafeAreaInsets()
-  const chat = useChat(thread)
+  const where: Where = topic ? 'topic' : thread === 'impulse' ? 'chat' : 'group'
+  // A reply in the person's own chat starts a thread, and the screen becomes it once the server has made it.
+  const chat = useChat(thread, topic?.id, where === 'chat' ? openTopic : undefined)
   const list = useRef<FlatList<Row>>(null)
   const [away, setAway] = useState(false)
   const [viewing, setViewing] = useState<ChatFile>()
@@ -60,23 +80,32 @@ export function Conversation({ thread, top, topHeight }: ConversationProps) {
   const [pressed, setPressed] = useState<ChatItem>()
   // Where the pressed message is on the screen, so the menu draws it again in place over the dim.
   const [pressedAt, setPressedAt] = useState<Rect>()
+  // The message the next one answers: in the person's own chat a thread is started on it, in a group it is quoted.
   const [replyTo, setReplyTo] = useState<{ id: string; text: string; from: string }>()
-  const rows = useMemo(() => rowsOf(chat.items, chat.pending, chat.busy).reverse(), [chat.items, chat.pending, chat.busy])
+  const rows = useMemo(() => rowsOf(chat.items, chat.pending, chat.busy, undefined, undefined, where === 'chat').reverse(), [chat.items, chat.pending, chat.busy, where])
+  // What the chip over the field says inside a thread: its name, or how many messages it has.
+  const shownTopic = useMemo(() => chat.items.find((i) => i.topic)?.topic, [chat.items])
+
   const names = useMemo(() => new Map((chat.info?.members ?? []).map((m) => [m.id, m.name])), [chat.info])
 
   const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => setAway(e.nativeEvent.contentOffset.y > 320), [])
   const toNewest = useCallback(() => list.current?.scrollToOffset({ offset: 0, animated: true }), [])
   const onImage = useCallback((f: ChatFile) => (isVideo(f) ? openLink(f.url) : setViewing(f)), [])
 
+  const quoting = where === 'group'
+  // What the server is told of the message answered: the thread to start on it, or in a group the quoted line.
+  const answer = (on: { id: string } | undefined) => (!on ? {} : quoting ? { replyTo: on.id } : { startTopic: on.id })
+  const reply = (item: ChatItem) => setReplyTo({ id: item.id, text: labelOf(item) || 'Message', from: item.from })
+
   const send = (text: string, picked: Picked[]) => {
     const answering = replyTo
     setReplyTo(undefined)
     toNewest()
-    if (!picked.length) return void chat.send({ kind: 'text', text, ...(answering ? { replyTo: answering } : {}), body: { text, ...(answering ? { replyTo: answering.id } : {}) } })
+    if (!picked.length) return void chat.send({ kind: 'text', text, ...(answering && quoting ? { replyTo: answering } : {}), body: { text, ...answer(answering) } })
     // With something attached the message is shown at once from the phone's own copies. Each item is made ready
     // and goes up in turn, and the message is then sent naming what went up, the words as its caption.
     const shown = picked.map((p) => ({ url: p.uri, mime: p.mime, name: p.name, ...(p.size ? { size: p.size } : {}), ...(p.w && p.h ? { w: p.w, h: p.h } : {}), ...(p.seconds ? { seconds: p.seconds } : {}), ...(p.kind === 'file' ? { doc: true } : {}) }))
-    chat.sendWith({ kind: 'text', text, files: shown, ...(answering ? { replyTo: answering } : {}) }, async (progress) => {
+    chat.sendWith({ kind: 'text', text, files: shown, ...(answering && quoting ? { replyTo: answering } : {}) }, async (progress) => {
       const files: Array<Record<string, unknown>> = []
       for (const [i, p] of picked.entries()) {
         const r = await ready(p)
@@ -84,7 +113,7 @@ export function Conversation({ thread, top, topHeight }: ConversationProps) {
         const poster = r.poster ? await upload(r.poster.uri, r.poster.mime, r.poster.name).then((x) => x.key).catch(() => undefined) : undefined
         files.push({ key: up.key, mime: r.mime, name: r.name, ...(r.size ? { size: r.size } : {}), ...(r.w && r.h ? { w: r.w, h: r.h } : {}), ...(r.thumb ? { thumb: r.thumb } : {}), ...(r.seconds ? { seconds: r.seconds } : {}), ...(r.doc ? { doc: true } : {}), ...(poster ? { poster } : {}) })
       }
-      return { text, files, ...(answering ? { replyTo: answering.id } : {}) }
+      return { text, files, ...answer(answering) }
     })
   }
   // A voice note is shown at once, from the phone's own copy, while it goes up. It is then sent naming what went
@@ -93,9 +122,9 @@ export function Conversation({ thread, top, topHeight }: ConversationProps) {
     const answering = replyTo
     setReplyTo(undefined)
     const audio = { url: note.uri, mime: 'audio/mp4', name: 'voice.m4a', size: sizeOf(note.uri), waveform: note.waveform, seconds: note.seconds }
-    chat.sendWith({ kind: 'voice', text: '', audio, ...(answering ? { replyTo: answering } : {}) }, async () => {
+    chat.sendWith({ kind: 'voice', text: '', audio, ...(answering && quoting ? { replyTo: answering } : {}) }, async () => {
       const up = await upload(note.uri, 'audio/mp4', 'voice.m4a')
-      return { voice: { key: up.key, mime: 'audio/mp4', waveform: note.waveform, seconds: note.seconds }, ...(answering ? { replyTo: answering.id } : {}) }
+      return { voice: { key: up.key, mime: 'audio/mp4', waveform: note.waveform, seconds: note.seconds }, ...answer(answering) }
     })
     toNewest()
   }
@@ -144,6 +173,7 @@ export function Conversation({ thread, top, topHeight }: ConversationProps) {
                 // The pressed message is drawn again over the dim by its menu, sometimes moved to fit: the one in the list
                 // is hidden meanwhile, so it is never seen twice.
                 <View style={{ opacity: pressed?.id === r.item.id ? 0 : 1 }}>
+                  <SwipeReply enabled={!!actionsFor(r.item, where)?.reply} onReply={() => reply(r.item)}>
                   <Bubble
                     item={r.item}
                     first={r.first}
@@ -157,7 +187,19 @@ export function Conversation({ thread, top, topHeight }: ConversationProps) {
                     onRetry={() => r.item.cid && chat.retry(r.item.cid)}
                     onLongPress={(held, at) => (setPressedAt(at), setPressed(held))}
                   />
-                  {r.status ? <StatusLine status={r.status} /> : null}
+                  </SwipeReply>
+                  {r.run && r.status && r.status.kind !== 'failed' ? (
+                    // The person's newest message ends a thread's run: its line sits beside how far the message got.
+                    <View style={{ flexDirection: 'row', alignSelf: 'flex-end', alignItems: 'center' }}>
+                      <RunLine topic={r.run.topic} words={r.run.words} mine={false} />
+                      <StatusLine status={r.status} />
+                    </View>
+                  ) : (
+                    <>
+                      {r.run ? <RunLine topic={r.run.topic} words={r.run.words} mine={r.item.from === 'me'} /> : null}
+                      {r.status ? <StatusLine status={r.status} /> : null}
+                    </>
+                  )}
                 </View>
               )
             }
@@ -178,7 +220,12 @@ export function Conversation({ thread, top, topHeight }: ConversationProps) {
           onSend={send}
           onVoice={sendVoice}
           above={
-            replyTo ? (
+            topic ? (
+              // Inside a thread: its name, or how many messages it has, and the way back to the chat.
+              <Chip words={shownTopic ? (topicLabel(shownTopic) ?? TOPIC_WORDS.reply) : TOPIC_WORDS.reply} close={TOPIC_WORDS.close} onClose={topic.onClose} />
+            ) : replyTo && !quoting ? (
+              <Chip words={TOPIC_WORDS.reply} line={replyTo.text} close="Do not reply" onClose={() => setReplyTo(undefined)} />
+            ) : replyTo ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 20, paddingRight: 10, paddingTop: 12 }}>
                 <View style={{ flex: 1, borderLeftWidth: 2, borderLeftColor: c.ink, paddingLeft: 10 }}>
                   <T v="fine" style={{ fontFamily: F.medium }}>{who(replyTo.from)}</T>
@@ -205,8 +252,9 @@ export function Conversation({ thread, top, topHeight }: ConversationProps) {
           if (pressed) void chat.react(pressed.id, emoji)
           setPressed(undefined)
         }}
+        where={where}
         onReply={() => {
-          if (pressed) setReplyTo({ id: pressed.id, text: labelOf(pressed) || 'Message', from: pressed.from })
+          if (pressed) reply(pressed)
           setPressed(undefined)
         }}
         onCopy={() => {
@@ -223,5 +271,21 @@ export function Conversation({ thread, top, topHeight }: ConversationProps) {
         </Pressable>
       </Modal>
     </KeyboardAvoidingView>
+  )
+}
+
+/** The chip over the field: "Reply in thread" with the message answered, or inside a thread its name. */
+function Chip({ words, line, close, onClose }: { words: string; line?: string; close: string; onClose: () => void }) {
+  const { c } = useTheme()
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 20, paddingRight: 10, paddingTop: 12 }}>
+      <View style={{ flex: 1 }}>
+        <T v="fine" style={{ fontFamily: F.medium }} numberOfLines={1}>{words}</T>
+        {line ? <T v="small" tone="soft" numberOfLines={1}>{line}</T> : null}
+      </View>
+      <Pressable accessibilityRole="button" accessibilityLabel={close} onPress={onClose} hitSlop={10} style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
+        <X size={18} color={c.inkSoft} />
+      </Pressable>
+    </View>
   )
 }
