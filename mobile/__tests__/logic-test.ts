@@ -14,7 +14,7 @@ import { NO_MICROPHONE, callLine, callStep, onCall, type CallAt, type CallEvent 
 import { SHORT_LINES, isLong } from '@/chat/transcript'
 import { bars } from '@/chat/bars'
 import { faceOf } from '@/chat/card-rules'
-import { actionsFor, QUICK } from '@/chat/menu-rules'
+import { MORE, MORE_PER_ROW, QUICK, actionsFor, alignTo, placeMenu } from '@/chat/menu-rules'
 import { level, MAX_SECONDS, MIN_SECONDS, shape, worthKeeping } from '@/chat/voice-shape'
 import { rowsOf } from '@/chat/rows'
 import { pendingItem, statusOf } from '@/chat/status'
@@ -194,22 +194,65 @@ describe('a voice note being recorded', () => {
 
 describe('what a long press on a message offers', () => {
 
-  test('a stored message with words can be answered, reacted to and copied', () => {
-    expect(actionsFor(item({ id: 'm1', text: 'Dinner at 8' }))).toEqual({ react: true, reply: true, copy: true })
+  test('a stored message with words can be answered, reacted to, copied and shared', () => {
+    expect(actionsFor(item({ id: 'm1', text: 'Dinner at 8' }))).toEqual({ react: true, reply: true, copy: true, share: true })
   })
 
-  test('one still being sent has no id on the server yet, so it can only be copied', () => {
-    expect(actionsFor(item({ id: 'p:c1', cid: 'c1', from: 'me', text: 'On my way' }))).toEqual({ react: false, reply: false, copy: true })
+  test('one still being sent has no id on the server yet, so it can only be copied and shared', () => {
+    expect(actionsFor(item({ id: 'p:c1', cid: 'c1', from: 'me', text: 'On my way' }))).toEqual({ react: false, reply: false, copy: true, share: true })
   })
 
-  test('a message with no words has nothing to copy, and a call or a note offers nothing', () => {
-    expect(actionsFor(item({ id: 'm2', kind: 'voice', text: '' }))).toEqual({ react: true, reply: true, copy: false })
+  test('a message with no words has nothing to copy or share, and a call or a note offers nothing', () => {
+    expect(actionsFor(item({ id: 'm2', kind: 'voice', text: '' }))).toEqual({ react: true, reply: true, copy: false, share: false })
     expect(actionsFor(item({ id: 'call:1', kind: 'call', text: '' }))).toBeUndefined()
     expect(actionsFor(item({ id: 'm3', kind: 'note', text: 'Asha joined' }))).toBeUndefined()
   })
 
-  test('the quick reactions are the six a messenger offers', () => {
-    expect(QUICK).toEqual(['👍', '❤️', '😂', '😮', '😢', '🙏'])
+  test("the quick reactions are Instinct's seven, and more are a tap away", () => {
+    // The owner's recording of Instinct's app, 2026-12-12.
+    expect(QUICK).toEqual(['❤️', '👍', '👎', '😂', '‼️', '❓', '🙏'])
+    expect(MORE.length).toBeGreaterThanOrEqual(18)
+    expect(MORE.length % MORE_PER_ROW).toBe(0)
+    for (const e of QUICK) expect(MORE).not.toContain(e)
+    expect(new Set(MORE).size).toBe(MORE.length)
+  })
+})
+
+describe('where the long-press menu sits', () => {
+  // The message stays where it was pressed, the reactions sit above it and the choices below, as in Instinct's app.
+  const screen = { width: 400, height: 900, top: 40, bottom: 24 }
+  const sizes = { pill: 52, card: 160, gap: 8 }
+
+  test('a message in the middle stays exactly where it was', () => {
+    const p = placeMenu({ ...screen, ...sizes, at: { x: 12, y: 400, width: 300, height: 80 } })
+    expect(p.y).toBe(400)
+    expect(p.shownHeight).toBe(80)
+    expect(p.pillY).toBe(400 - 8 - 52)
+    expect(p.cardY).toBe(400 + 80 + 8)
+  })
+
+  test('near the top it moves down so its reactions fit, and near the foot it moves up so its choices fit', () => {
+    expect(placeMenu({ ...screen, ...sizes, at: { x: 12, y: 50, width: 300, height: 80 } }).pillY).toBe(40 + 8)
+    const low = placeMenu({ ...screen, ...sizes, at: { x: 12, y: 780, width: 300, height: 80 } })
+    expect(low.cardY + 160).toBe(900 - 24 - 8)
+    expect(low.y).toBe(low.cardY - 8 - 80)
+  })
+
+  test('a message taller than the room left is shown cut, never pushing the menu off the screen', () => {
+    const p = placeMenu({ ...screen, ...sizes, at: { x: 12, y: 60, width: 300, height: 1200 } })
+    expect(p.pillY).toBe(48)
+    expect(p.cardY + 160).toBeLessThanOrEqual(900 - 24 - 8)
+    expect(p.shownHeight).toBe(p.cardY - 8 - p.y)
+    expect(p.shownHeight).toBeLessThan(1200)
+  })
+
+  test("theirs line up on the message's left edge and yours on its right, never past the screen's edge", () => {
+    expect(alignTo({ x: 12, width: 260 }, false, 336, 400)).toBe(12)
+    expect(alignTo({ x: 120, width: 268 }, true, 336, 400)).toBe(120 + 268 - 336)
+    // Wider than the room from the message's edge: kept inside the screen.
+    expect(alignTo({ x: 300, width: 40 }, false, 336, 400)).toBe(400 - 8 - 336)
+    expect(alignTo({ x: 4, width: 100 }, true, 336, 400)).toBe(8)
+    expect(alignTo({ x: 200, width: 188 }, true, 180, 400)).toBe(200 + 188 - 180)
   })
 })
 

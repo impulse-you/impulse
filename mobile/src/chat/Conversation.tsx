@@ -3,7 +3,7 @@
 // scrolled away, when a round arrow offers the way back. Under the person's newest message one small line says
 // how far it got: Sending, Delivered, or Read with the time Impulse took it up. No ticks.
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ActivityIndicator, FlatList, Modal, Pressable, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
+import { ActivityIndicator, FlatList, Modal, Pressable, Share, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import { Image } from 'expo-image'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -23,6 +23,7 @@ import { Button, Round, T } from '../ui/kit'
 import { Bubble } from './Bubble'
 import { Composer, type VoiceNote } from './Composer'
 import { MessageMenu } from './MessageMenu'
+import type { Rect } from './menu-rules'
 import { Dots } from './Working'
 
 /** The line under the person's newest message. A message that failed says so on the bubble itself. */
@@ -57,6 +58,8 @@ export function Conversation({ thread, top, topHeight }: ConversationProps) {
   const [viewing, setViewing] = useState<ChatFile>()
   /** The message a long press is about, and the one the next message answers. */
   const [pressed, setPressed] = useState<ChatItem>()
+  // Where the pressed message is on the screen, so the menu draws it again in place over the dim.
+  const [pressedAt, setPressedAt] = useState<Rect>()
   const [replyTo, setReplyTo] = useState<{ id: string; text: string; from: string }>()
   const rows = useMemo(() => rowsOf(chat.items, chat.pending, chat.busy).reverse(), [chat.items, chat.pending, chat.busy])
   const names = useMemo(() => new Map((chat.info?.members ?? []).map((m) => [m.id, m.name])), [chat.info])
@@ -131,13 +134,16 @@ export function Conversation({ thread, top, topHeight }: ConversationProps) {
             ListHeaderComponent={chat.busy ? <Dots /> : undefined}
             ListFooterComponent={chat.more ? <ActivityIndicator color={c.inkFaint} style={{ marginVertical: 16 }} /> : undefined}
             ListEmptyComponent={empty ? <T tone="faint" style={{ textAlign: 'center', padding: 32, transform: [{ scaleY: -1 }] }}>Say hello to get started.</T> : undefined}
+            extraData={pressed?.id}
             renderItem={({ item: r }) =>
               r.k === 'time' ? (
                 <T v="fine" tone="faint" style={{ textAlign: 'center', marginTop: 22, marginBottom: 4 }}>
                   <T v="fine" tone="soft" style={{ fontFamily: F.semi }}>{r.day}</T> {r.time}
                 </T>
               ) : (
-                <View>
+                // The pressed message is drawn again over the dim by its menu, sometimes moved to fit: the one in the list
+                // is hidden meanwhile, so it is never seen twice.
+                <View style={{ opacity: pressed?.id === r.item.id ? 0 : 1 }}>
                   <Bubble
                     item={r.item}
                     first={r.first}
@@ -149,7 +155,7 @@ export function Conversation({ thread, top, topHeight }: ConversationProps) {
                     onLink={openLink}
                     onImage={onImage}
                     onRetry={() => r.item.cid && chat.retry(r.item.cid)}
-                    onLongPress={setPressed}
+                    onLongPress={(held, at) => (setPressedAt(at), setPressed(held))}
                   />
                   {r.status ? <StatusLine status={r.status} /> : null}
                 </View>
@@ -188,6 +194,12 @@ export function Conversation({ thread, top, topHeight }: ConversationProps) {
       </View>
       <MessageMenu
         item={pressed}
+        at={pressedAt}
+        bubble={pressed ? <Bubble bare first={false} item={pressed} replyFrom={pressed.reply ? who(pressed.reply.from) : undefined} onLink={() => undefined} onImage={() => undefined} /> : null}
+        onShare={() => {
+          if (pressed?.text) void Share.share({ message: pressed.text }).catch(() => undefined)
+          setPressed(undefined)
+        }}
         onClose={() => setPressed(undefined)}
         onReact={(emoji) => {
           if (pressed) void chat.react(pressed.id, emoji)

@@ -2,11 +2,12 @@
 // the person's in an ink bubble on the right, with no tail, no ticks and no time on each. Everything Impulse can
 // send is drawn: words, pictures, files, a voice message, a place, an email, a call, a link's card, reactions and
 // the line a reply quotes.
+import type { Rect } from './menu-rules'
 import { SHORT_LINES, SHOW_LESS, SHOW_MORE, isLong } from './transcript'
 import { alpha } from '@shared/tokens'
-import { memo, useState, type ReactNode } from 'react'
+import { memo, useRef, useState, type ReactNode } from 'react'
 import Svg, { Circle } from 'react-native-svg'
-import { Pressable, View } from 'react-native'
+import { Pressable, View, type HostInstance } from 'react-native'
 import { Image } from 'expo-image'
 import { FileText, MapPin, Mail, Phone, PhoneMissed, RotateCw } from 'lucide-react-native'
 import { bigEmoji, callLabel, fileType, hostOf, isImage, isVideo, mapLink, size as fileSize, type ChatFile, type ChatItem } from '@shared/chat'
@@ -34,10 +35,14 @@ export interface BubbleProps {
   onLink: (url: string) => void
   onImage: (file: ChatFile) => void
   onRetry?: () => void
-  onLongPress?: (item: ChatItem) => void
+  /** A long press, with where the message is on the screen. */
+  onLongPress?: (item: ChatItem, at: Rect) => void
+  /** Only the message's own shape, with nothing round it: the long-press menu draws it over the dimmed chat. */
+  bare?: boolean
 }
 
-export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, label, failed, progress, onLink, onImage, onRetry, onLongPress }: BubbleProps) {
+export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, label, failed, progress, onLink, onImage, onRetry, onLongPress, bare }: BubbleProps) {
+  const held = useRef<HostInstance>(null)
   const { c, dark } = useTheme()
   const mine = item.from === 'me'
   if (item.kind === 'note') {
@@ -102,60 +107,68 @@ export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, lab
   }
 
   const card = item.preview && item.preview.title ? item.preview : undefined
+  // The message's own shape. The long-press menu draws it again, on its own (`bare`), over the dimmed chat.
+  const shape = (
+    <>
+      {big ? (
+        <T style={{ fontSize: 44, lineHeight: 54 }}>{item.text.trim()}</T>
+      ) : (
+        <View style={[{ backgroundColor: bg, borderRadius: 22, overflow: 'hidden' }, voice ? ring(c, dark) : null]}>
+          {pictures.length ? (
+            <View>
+              {/* A picture that was not sent is not opened: a tap anywhere on the message tries again. */}
+              <Pictures files={pictures} onImage={failed && onRetry ? onRetry : onImage} />
+              {typeof progress === 'number' ? <GoingUp done={progress} /> : null}
+            </View>
+          ) : null}
+          {item.reply || body || documents.length || card ? (
+            <View style={{ paddingHorizontal: 16, paddingVertical: 11, gap: 8 }}>
+              {item.reply ? (
+                <View style={{ borderLeftWidth: 2, borderLeftColor: soft, paddingLeft: 8 }}>
+                  <T v="fine" style={{ color: soft, fontFamily: F.medium }}>{replyFrom ?? 'Message'}</T>
+                  <T v="small" style={{ color: soft }} numberOfLines={2}>{item.reply.text}</T>
+                </View>
+              ) : null}
+              {body}
+              {documents.map((f, i) => (
+                <Pressable key={i} accessibilityRole="link" onPress={() => onLink(f.url)} style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                  <FileText size={22} color={fg} />
+                  <View style={{ flexShrink: 1 }}>
+                    <T style={{ color: fg, fontFamily: F.medium }} numberOfLines={1}>{f.name || 'Document'}</T>
+                    <T v="fine" style={{ color: soft }}>{[fileType(f), typeof f.size === 'number' ? fileSize(f.size) : ''].filter(Boolean).join(', ')}</T>
+                  </View>
+                </Pressable>
+              ))}
+              {card ? (
+                <Pressable accessibilityRole="link" onPress={() => onLink(card.url)} style={[{ borderRadius: 14, overflow: 'hidden', backgroundColor: c.surface }, ring(c, dark)]}>
+                  {card.image ? <Image source={{ uri: card.image }} style={{ width: '100%', aspectRatio: 1.91 }} contentFit="cover" /> : null}
+                  <View style={{ padding: 12, gap: 2 }}>
+                    <T v="small" style={{ fontFamily: F.medium }} numberOfLines={2}>{card.title}</T>
+                    {card.description ? <T v="fine" tone="soft" numberOfLines={2}>{card.description}</T> : null}
+                    <T v="fine" tone="faint">{card.site || hostOf(card.url)}</T>
+                  </View>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
+      )}
+    </>
+  )
+  if (bare) return shape
   return (
     <View style={{ marginTop: first ? 14 : 6, paddingHorizontal: 12, alignItems: mine ? 'flex-end' : 'flex-start' }}>
       {label ? <T v="fine" tone="faint" style={{ marginBottom: 4, marginHorizontal: 8 }}>{label}</T> : null}
       {sender && first ? <T v="fine" tone="soft" style={{ marginBottom: 4, marginHorizontal: 8, fontFamily: F.medium }}>{sender}</T> : null}
       <Pressable
+        ref={held}
         accessibilityLabel={`${mine ? 'You' : (sender ?? 'Impulse')}, ${labelOf(item) || 'message'}`}
-        onLongPress={() => onLongPress?.(item)}
+        onLongPress={() => held.current?.measureInWindow((x, y, width, height) => onLongPress?.(item, { x, y, width, height }))}
         onPress={failed ? onRetry : undefined}
         delayLongPress={280}
         style={{ maxWidth: '84%', opacity: failed ? 0.6 : 1 }}
       >
-        {big ? (
-          <T style={{ fontSize: 44, lineHeight: 54 }}>{item.text.trim()}</T>
-        ) : (
-          <View style={[{ backgroundColor: bg, borderRadius: 22, overflow: 'hidden' }, voice ? ring(c, dark) : null]}>
-            {pictures.length ? (
-              <View>
-                {/* A picture that was not sent is not opened: a tap anywhere on the message tries again. */}
-                <Pictures files={pictures} onImage={failed && onRetry ? onRetry : onImage} />
-                {typeof progress === 'number' ? <GoingUp done={progress} /> : null}
-              </View>
-            ) : null}
-            {item.reply || body || documents.length || card ? (
-              <View style={{ paddingHorizontal: 16, paddingVertical: 11, gap: 8 }}>
-                {item.reply ? (
-                  <View style={{ borderLeftWidth: 2, borderLeftColor: soft, paddingLeft: 8 }}>
-                    <T v="fine" style={{ color: soft, fontFamily: F.medium }}>{replyFrom ?? 'Message'}</T>
-                    <T v="small" style={{ color: soft }} numberOfLines={2}>{item.reply.text}</T>
-                  </View>
-                ) : null}
-                {body}
-                {documents.map((f, i) => (
-                  <Pressable key={i} accessibilityRole="link" onPress={() => onLink(f.url)} style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-                    <FileText size={22} color={fg} />
-                    <View style={{ flexShrink: 1 }}>
-                      <T style={{ color: fg, fontFamily: F.medium }} numberOfLines={1}>{f.name || 'Document'}</T>
-                      <T v="fine" style={{ color: soft }}>{[fileType(f), typeof f.size === 'number' ? fileSize(f.size) : ''].filter(Boolean).join(', ')}</T>
-                    </View>
-                  </Pressable>
-                ))}
-                {card ? (
-                  <Pressable accessibilityRole="link" onPress={() => onLink(card.url)} style={[{ borderRadius: 14, overflow: 'hidden', backgroundColor: c.surface }, ring(c, dark)]}>
-                    {card.image ? <Image source={{ uri: card.image }} style={{ width: '100%', aspectRatio: 1.91 }} contentFit="cover" /> : null}
-                    <View style={{ padding: 12, gap: 2 }}>
-                      <T v="small" style={{ fontFamily: F.medium }} numberOfLines={2}>{card.title}</T>
-                      {card.description ? <T v="fine" tone="soft" numberOfLines={2}>{card.description}</T> : null}
-                      <T v="fine" tone="faint">{card.site || hostOf(card.url)}</T>
-                    </View>
-                  </Pressable>
-                ) : null}
-              </View>
-            ) : null}
-          </View>
-        )}
+        {shape}
       </Pressable>
       {item.reactions?.length ? (
         <View style={[{ flexDirection: 'row', gap: 2, marginTop: -6, marginHorizontal: 10, paddingHorizontal: 8, height: 26, alignItems: 'center', borderRadius: 13, backgroundColor: c.surface }, ring(c, dark)]}>
