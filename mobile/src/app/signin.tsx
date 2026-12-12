@@ -163,6 +163,11 @@ export default function SignIn() {
             <Pressable accessibilityRole="button" onPress={() => void cfg.refetch()}>
               <T v="fine" tone="bad" style={{ textAlign: 'center' }}>Impulse could not be reached. Tap here to try again.</T>
             </Pressable>
+          ) : check.stuck ? (
+            // The check never answered, through every try.
+            <Pressable accessibilityRole="button" onPress={check.retry}>
+              <T v="fine" tone="bad" style={{ textAlign: 'center' }}>The check that you are human did not load. Tap here to try again.</T>
+            </Pressable>
           ) : waitingForCheck && e164 ? (
             <T v="fine" tone="faint" style={{ textAlign: 'center' }}>Checking that you are human. If a box appears above, tap it.</T>
           ) : null}

@@ -85,8 +85,8 @@ route('GET', '/app/check', async (_req, res) => {
     ? `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Impulse</title>
 <style>html,body{margin:0;background:transparent}body{display:flex;justify-content:center}</style></head><body><div id="check"></div>
 <script>${tell}
-function ready(){turnstile.render('#check',{sitekey:${JSON.stringify(key)},appearance:'interaction-only',callback:function(t){tell({token:t})},'expired-callback':function(){tell({expired:true})},'error-callback':function(c){tell({error:String(c||'')})}})}</script>
-<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=ready" async defer></script></body></html>`
+function ready(){turnstile.render('#check',{sitekey:${JSON.stringify(key)},appearance:'interaction-only',callback:function(t){tell({token:t})},'expired-callback':function(){tell({expired:true})},'timeout-callback':function(){tell({expired:true})},'before-interactive-callback':function(){tell({asking:true})},'error-callback':function(c){tell({error:String(c||'')})}})}</script>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=ready" async defer onerror="tell({error:'unreachable'})"></script></body></html>`
     : `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Impulse</title></head><body><script>${tell};tell({token:''})</script></body></html>`
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
   res.end(doc)

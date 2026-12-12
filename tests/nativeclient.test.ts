@@ -143,6 +143,10 @@ test('the page that shows only the human check carries the site key and hands th
   assert.ok(html.includes('0x4AAAAAAA-test'))
   assert.ok(html.includes('ReactNativeWebView'))
   assert.ok(html.includes('challenges.cloudflare.com/turnstile'))
+  // The page says when the check's script never arrives, and when it is showing its box and waiting for a tap, so
+  // the app can ask again in the first case and leave the person alone in the second.
+  assert.ok(html.includes("onerror=\"tell({error:'unreachable'})\""))
+  assert.ok(html.includes("'before-interactive-callback':function(){tell({asking:true})}"))
   // With no check set up (a developer's machine) the page says so at once, and the app goes on without a token.
   config.turnstile.siteKey = undefined
   const none = await (await fetch(`${(await import('./helpers/acct-standins.ts')).base}/app/check`)).text()

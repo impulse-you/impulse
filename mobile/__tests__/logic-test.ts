@@ -615,3 +615,22 @@ describe('calling Impulse from the top of the chat', () => {
     expect(callOf(undefined)).toBeUndefined()
   })
 })
+
+describe('a human check that fails or stays silent', () => {
+  const { retryAfter, CHECK_SILENCE_MS } = require('../src/lib/check-rules') as typeof import('../src/lib/check-rules')
+
+  test('is asked again by itself a few times, each wait longer than the last', () => {
+    expect(retryAfter(0)).toBe(2000)
+    expect(retryAfter(1)).toBe(4000)
+    expect(retryAfter(2)).toBe(8000)
+  })
+
+  test('and then the app stops and says so, for the person to try again', () => {
+    expect(retryAfter(3)).toBeUndefined()
+    expect(retryAfter(9)).toBeUndefined()
+  })
+
+  test('silence is given time before it counts as a failure', () => {
+    expect(CHECK_SILENCE_MS).toBeGreaterThanOrEqual(15000)
+  })
+})
