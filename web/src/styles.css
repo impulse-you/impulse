@@ -24,6 +24,9 @@
   --color-on: #16171a;
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-serif: "Newsreader Variable", Georgia, serif;
+  /* Where the list comes to sit beside the conversation: 900 pixels, so a tablet held upright is laid out as a phone
+     is. The same number as lib/width.ts (tests/width.test.ts holds them equal). Every `sm:` class follows it. */
+  --breakpoint-sm: 56.25rem;
 }
 
 /*
@@ -131,7 +134,7 @@ body {
  * ever is, it is cut off instead of letting the whole page slide left and right under the finger. Wide
  * tables scroll inside their own box.
  */
-@media (max-width: 639px) {
+@media (max-width: 899px) {
   html, body { overflow-x: clip; }
 }
 
@@ -511,7 +514,7 @@ html[data-theme='dark'] .chat.chat-web { --chat-bar-hover: rgb(255 255 255 / 0.1
 }
 /* A dialog on a computer (components/chat/sheet.tsx): its rows sit 8 in from its edges with corners of 12, the
    dialog's 20 less that, so each row's highlight follows the dialog's own curve; no lines between them. */
-@media (min-width: 640px) {
+@media (min-width: 900px) {
   .chat-sheet { padding: 8px; }
   .chat-sheet :where(button, a).w-full { border-radius: 12px; }
   .chat-sheet :where(button, a).w-full.border-t { border-top-color: transparent; }
