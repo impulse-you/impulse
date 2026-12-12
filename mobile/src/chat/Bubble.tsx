@@ -2,8 +2,9 @@
 // the person's in an ink bubble on the right, with no tail, no ticks and no time on each. Everything Impulse can
 // send is drawn: words, pictures, files, a voice message, a place, an email, a call, a link's card, reactions and
 // the line a reply quotes.
+import { SHORT_LINES, SHOW_LESS, SHOW_MORE, isLong } from './transcript'
 import { alpha } from '@shared/tokens'
-import { memo, type ReactNode } from 'react'
+import { memo, useState, type ReactNode } from 'react'
 import Svg, { Circle } from 'react-native-svg'
 import { Pressable, View } from 'react-native'
 import { Image } from 'expo-image'
@@ -82,7 +83,7 @@ export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, lab
             <T v="small" style={{ color: soft }}>{call.detail}</T>
           </View>
         </View>
-        {item.call.transcript ? <T v="small" style={{ color: soft }}>{item.call.transcript}</T> : null}
+        {item.call.transcript ? <Transcript text={item.call.transcript} soft={soft} strong={fg} /> : null}
       </View>
     )
   } else if (item.kind === 'email') {
@@ -200,6 +201,22 @@ function Pictures({ files, onImage }: { files: ChatFile[]; onImage: (f: ChatFile
           </Pressable>
         )
       })}
+    </View>
+  )
+}
+
+/** What was said on a call: its first lines, and the rest on a tap (chat/transcript.ts). */
+function Transcript({ text, soft, strong }: { text: string; soft: string; strong: string }) {
+  const [open, setOpen] = useState(false)
+  const long = isLong(text)
+  return (
+    <View style={{ gap: 4 }}>
+      <T v="small" style={{ color: soft }} numberOfLines={long && !open ? SHORT_LINES : undefined}>{text}</T>
+      {long ? (
+        <Pressable accessibilityRole="button" onPress={() => setOpen(!open)} hitSlop={8} style={{ alignSelf: 'flex-start' }}>
+          <T v="small" style={{ color: strong, fontFamily: F.medium }}>{open ? SHOW_LESS : SHOW_MORE}</T>
+        </Pressable>
+      ) : null}
     </View>
   )
 }
