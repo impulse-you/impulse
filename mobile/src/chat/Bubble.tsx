@@ -143,7 +143,7 @@ export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, lab
                 </Pressable>
               ))}
               {card ? (
-                <Pressable accessibilityRole="link" onPress={() => onLink(card.url)} style={[{ borderRadius: 14, overflow: 'hidden', backgroundColor: c.surface }, ring(c, dark)]}>
+                <Pressable accessibilityRole="link" onPress={() => onLink(card.url)} style={[{ borderRadius: BUBBLE.card, overflow: 'hidden', backgroundColor: c.surface }, ring(c, dark)]}>
                   {card.image ? <Image source={{ uri: card.image }} style={{ width: '100%', aspectRatio: 1.91 }} contentFit="cover" /> : null}
                   <View style={{ padding: 12, gap: 2 }}>
                     <T v="small" style={{ fontFamily: F.medium }} numberOfLines={2}>{card.title}</T>

@@ -295,7 +295,7 @@ body {
 /* A message's corners, and how far a card inside it (a call, a quote, a link's card, a picture or a map) sits in from
    its edge: the Android app's, on every platform (the owner, 2026-12-12). A card's corners are the message's less that
    inset, so the two curves run side by side. Both are shared/tokens.ts BUBBLE, held equal by tests/tokens.test.ts. */
-.chat { --br: 22px; --qi: 4px; --bx: 16px; --by: 11px; --bb: 11px; }
+.chat { --br: 22px; --qi: 4px; --bx: 16px; --by: 11px; --bb: 11px; --qr: 14px; }
 /* A message has no shadow: it is a flat shape on the paper, as in the Android app. */
 .chat { --chat-bshadow: 0 0 #0000; }
 /* On a computer, WhatsApp Web's (the owner's, measured 2026-12-04): messages 14 on lines of 20, times 12, the field the
