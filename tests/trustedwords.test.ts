@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { CALL_THEIR, REACH, callName, callTheir, callable, theirImpulse } from '../shared/trusted.ts'
+import { CALL_ALL, CALL_LIST, CALL_THEIR, REACH, callName, callTheir, callable, theirImpulse } from '../shared/trusted.ts'
 
 test('the switch that lets trusted people reach an Impulse says it covers a call, and that they are told', () => {
   assert.match(REACH.on, /they can call your Impulse/)
@@ -32,6 +32,8 @@ test('a call is named after whose Impulse it is to', () => {
   assert.equal(callName({ name: 'Asha Rao' }), "Asha's Impulse")
   assert.equal(callName({ name: '  ' }), 'Their Impulse', 'a name that is missing still reads as someone else')
   assert.equal(CALL_THEIR, 'Call their Impulse')
+  assert.equal(CALL_ALL, 'All trusted people')
+  assert.equal(CALL_LIST, 5)
 })
 
 test('only people trusted both ways can be called, and nobody while trusted people are paused', () => {

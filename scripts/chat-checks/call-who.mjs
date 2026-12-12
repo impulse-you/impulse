@@ -2,7 +2,8 @@
 // (the web app added to the home screen on both) and a computer. Beside the chat's call button a down arrow lists whose Impulse to call: Impulse first, then each
 // person trusted both ways. Picking one opens the call's screen named for them and asks the server for a call to
 // that person. With nobody trusted, or with trusted people paused, there is no arrow. On Connections, a trusted
-// person's sheet has "Call their Impulse", which closes the sheet and opens the same call. Back from the call's
+// person has a call button of their own, and their sheet has "Call their Impulse", which closes the sheet and opens
+// the same call. With many trusted people the arrow's list names the first five and points to Connections. Back from the call's
 // screen makes it small and leaves the page beneath where it was.
 //
 // Stand-ins, as the test browser has no Impulse to talk to: the list of trusted people (made-up names), and the
@@ -41,7 +42,7 @@ for (const [name, engine, device, platform] of DEVICES) {
     console.log(`${name}: its engine is not installed on this machine, so it was not checked (${String(e.message).split('\n')[0].slice(0, 80)})`)
     continue
   }
-  const open = async (connections) => {
+  const open = async (connections, old = false) => {
     const ctx = await browser.newContext({ ...device, ...(engine === chromium ? { permissions: ['microphone'] } : {}) })
     await ctx.addCookies([{ name: 'imp_s', value: token, url: base, httpOnly: true, sameSite: 'Lax' }])
     await ctx.addInitScript((platform) => {
@@ -59,8 +60,11 @@ for (const [name, engine, device, platform] of DEVICES) {
     const p = await ctx.newPage()
     const asked = []
     await p.route('**/api/connections', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ link: `${base}/c/x`, ...connections }) }))
-    await p.route('**/api/call', (r) => (asked.push(r.request().postDataJSON()), r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: '00000000-0000-4000-8000-00000000ca11' }) })))
-    await p.routeWebSocket(/\/api\/voice\/stream/, () => {})
+    // The server says whose Impulse the call is to. `old` is a server from before these calls, which says nothing.
+    await p.route('**/api/call', (r) => (asked.push(r.request().postDataJSON()), r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: '00000000-0000-4000-8000-00000000ca11', ...(old ? {} : { to: r.request().postDataJSON()?.to ?? null }) }) })))
+    let sockets = 0
+    await p.routeWebSocket(/\/api\/voice\/stream/, () => void sockets++)
+    p.sockets = () => sockets
     return { ctx, p, asked }
   }
   const arrow = (p) => p.getByRole('button', { name: 'Choose whose Impulse to call' })
@@ -85,7 +89,7 @@ for (const [name, engine, device, platform] of DEVICES) {
     say(`${name}: the server is asked for a call to that person`, JSON.stringify(asked) === JSON.stringify([{ to: 'u-mina' }]), asked)
     // Back makes the call small and leaves the chat beneath, at the same address.
     await p.goBack()
-    await p.waitForTimeout(600)
+    await call.waitFor({ state: 'detached', timeout: 8000 }).catch(() => {})
     say(`${name}: Back makes the call small, on the chat`, new URL(p.url()).pathname === '/chat' && (await call.count()) === 0, new URL(p.url()).pathname)
     await ctx.close()
   }
@@ -106,6 +110,41 @@ for (const [name, engine, device, platform] of DEVICES) {
     await p.goto(base + '/chat', { waitUntil: 'networkidle' })
     await p.waitForTimeout(1200)
     say(`${name}: with ${what} there is no arrow, and the call button is there`, (await arrow(p).count()) === 0 && (await p.getByRole('button', { name: 'Voice call', exact: true }).count()) === 1)
+    await ctx.close()
+  }
+  // ---- Many trusted people: the list stays short and points to Connections, where each has a call button.
+  {
+    const many = ['Asha Rao', 'Ravi Menon', 'Mina Okafor', 'Dev Shah', 'Lena Fischer', 'Omar Haddad', 'Sofia Marques', 'Kenji Mori', 'Priya Nair', 'Tom Baker'].map((name, i) => ({ userId: `m${i}`, name, phone: `+1202555010${i}`, myGrant: null, theirGrant: null, status: 'active', connectionId: `m${i}` }))
+    const { ctx, p, asked } = await open({ connectionsOn: true, contacts: many })
+    await p.goto(base + '/chat', { waitUntil: 'networkidle' })
+    await p.waitForTimeout(1200)
+    await arrow(p).click()
+    const items = await p.getByRole('menuitem').allInnerTexts()
+    const box = await p.getByRole('menu').boundingBox()
+    say(`${name}: with ten trusted people the list names five and then points to them all`, JSON.stringify(items) === JSON.stringify(['Impulse', "Asha's Impulse", "Ravi's Impulse", "Mina's Impulse", "Dev's Impulse", "Lena's Impulse", 'All trusted people']), items)
+    say(`${name}: and stays under half the screen`, !!box && box.height < p.viewportSize().height / 2, box)
+    await p.getByRole('menuitem', { name: 'All trusted people' }).click()
+    await p.waitForURL(/\/connections$/, { timeout: 8000 }).catch(() => {})
+    await p.getByRole('button', { name: "Call Kenji's Impulse" }).waitFor({ timeout: 8000 }).catch(() => {})
+    const buttons = await p.getByRole('button', { name: /^Call .+'s Impulse$/ }).count()
+    say(`${name}: that row opens Connections, where every trusted person has a call button`, new URL(p.url()).pathname === '/connections' && buttons === 10, { at: new URL(p.url()).pathname, buttons })
+    await p.getByRole('button', { name: "Call Kenji's Impulse" }).click()
+    const call = p.getByRole('dialog', { name: "Call with Kenji's Impulse" })
+    await call.waitFor({ timeout: 8000 }).catch(() => {})
+    await p.waitForTimeout(800)
+    say(`${name}: a tap on one calls that person's Impulse`, (await call.count()) === 1 && JSON.stringify(asked) === JSON.stringify([{ to: 'm7' }]), asked)
+    await ctx.close()
+  }
+  // ---- A server from before these calls would ring their own Impulse: the call is ended, never shown as someone's.
+  {
+    const { ctx, p } = await open({ connectionsOn: true, contacts: PEOPLE }, true)
+    await p.goto(base + '/chat', { waitUntil: 'networkidle' })
+    await p.waitForTimeout(1200)
+    await arrow(p).click()
+    await p.getByRole('menuitem', { name: "Asha's Impulse" }).click()
+    const told = p.getByText('Calling someone else’s Impulse is not available yet. Please try again in a little while.')
+    await told.waitFor({ timeout: 8000 }).catch(() => {})
+    say(`${name}: a server that does not say whose Impulse it rang gets no call, and the person is told`, (await told.count()) === 1 && p.sockets() === 0, { sockets: p.sockets() })
     await ctx.close()
   }
   // ---- Connections: the trusted person's sheet.
