@@ -39,8 +39,10 @@ export async function open(o: { onFrame: (ulaw: Uint8Array) => void; title: stri
   // there, on whatever the phone plays through, so neither failure stops it.
   A.AudioManager.setSystemOptions({ android: { mode: 'inCommunication' } })
   const session = await A.AudioManager.setAudioSessionActivity(true).then(() => true, () => false)
-  if (session) await A.AudioManager.setCommunicationDevice('earpiece').catch(() => console.warn('[call] this phone has no earpiece to use'))
-  else console.warn('[call] this phone gave no call session, so the call plays through its usual output')
+  // Said in the log as plain notes, not warnings: on a tablet or an emulator they are simply so, and a warning's
+  // banner in a development build covers the call's buttons.
+  if (session) await A.AudioManager.setCommunicationDevice('earpiece').catch(() => console.info('[call] this phone has no earpiece to use'))
+  else console.info('[call] this phone gave no call session, so the call plays through its usual output')
   await A.RecordingNotificationManager.show({ title: o.title, contentText: o.text }).catch(() => undefined)
 
   const context = new A.AudioContext()
