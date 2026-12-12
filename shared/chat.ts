@@ -43,6 +43,31 @@ export type ChatCard =
   | { kind: 'file'; page: string; title: string; link: string }
 
 /** One thing in the conversation, as the screen draws it. The server picks fields one by one: `meta` is never sent whole. */
+/** A thread of the person's own chat with Impulse (issue #374), as the chat shows it. */
+export interface ChatTopic {
+  id: string
+  name?: string
+  count: number
+}
+
+/**
+ * What the line under a run of a thread's messages says, and the chip over the field in the thread: its name, or how
+ * many messages it has. Nothing for a thread of one message (its first reply was never stored).
+ */
+export function topicLabel(t: ChatTopic): string | undefined {
+  if (t.count < 2) return undefined
+  return t.name ?? `${t.count} messages`
+}
+
+/** The words of threads, the same on the web and in the app. */
+export const TOPIC_WORDS = {
+  reply: 'Reply in thread',
+  conversations: 'Conversations',
+  none: 'No conversations yet',
+  noneMore: 'When you reply to a message in a thread, Impulse names the thread after a few messages and keeps it here.',
+  close: 'Close thread',
+} as const
+
 export interface ChatItem {
   /** The message's own id, or `call:<id>` for a call. */
   id: string
@@ -65,6 +90,8 @@ export interface ChatItem {
   forwarded?: boolean
   /** The message this one answers, as a quoted line. */
   reply?: { id: string; text: string; from: string }
+  /** The thread it is in, in the person's own chat with Impulse: its name once Impulse has given one, and its size. */
+  topic?: ChatTopic
   /** Reactions put on this message, by either side. */
   reactions?: Array<{ emoji: string; from: string }>
   email?: { subject: string; who: string }

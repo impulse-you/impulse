@@ -26,6 +26,13 @@ import { config } from '../config.ts'
 import { alertEach, alertLabelOf, labelOf, SEEN_EVERY_MS, type Labelled } from '../gateway/adapters/app.ts'
 import type { ChatFile, ChatItem, Preview } from '../../shared/chat.ts'
 import { cardOf } from './cardof.ts'
+import { listTopics, topicFor, topicsOf, TopicError } from '../chat/topics.ts'
+
+/** A thread that is not the person's, or a message that cannot start one, is not found, as if it did not exist. */
+const notFound = (err: unknown): never => {
+  if (err instanceof TopicError) throw new AuthError('Not found.', 404)
+  throw err
+}
 
 export function me(ctx: Ctx): User {
   if (!ctx.user) throw new AuthError('Please sign in.', 401)
@@ -181,12 +188,12 @@ const personCall = sql`(${t.calls.direction} = 'in' or ${t.calls.purpose} like '
  * not a row of its own: it is shown on the message it was put on. `before` is the time of the oldest thing
  * already shown. With `group`, the page is that app group's chat instead, seen by `userId`.
  */
-export async function history(userId: string, o: { before?: Date; now?: Date; group?: string } = {}): Promise<{ items: ChatItem[]; more: boolean }> {
+export async function history(userId: string, o: { before?: Date; now?: Date; group?: string; topic?: string } = {}): Promise<{ items: ChatItem[]; more: boolean }> {
   const now = o.now ?? new Date()
   const scope: SQL = o.group ? eq(t.messages.groupId, o.group) : and(eq(t.messages.userId, userId), isNull(t.messages.groupId))!
   const viewer = o.group ? userId : undefined
   const rows = (await orm().select().from(t.messages)
-    .where(and(scope, notInArray(t.messages.kind, ['contact_card', 'reaction']), o.before ? lt(t.messages.createdAt, o.before) : undefined))
+    .where(and(scope, notInArray(t.messages.kind, ['contact_card', 'reaction']), o.before ? lt(t.messages.createdAt, o.before) : undefined, o.topic ? eq(t.messages.topicId, o.topic) : undefined))
     .orderBy(desc(t.messages.createdAt)).limit(PAGE)) as Row[]
   const more = rows.length === PAGE
   const oldest = rows.at(-1)?.createdAt
@@ -199,7 +206,8 @@ export async function history(userId: string, o: { before?: Date; now?: Date; gr
     // Reactions on these messages, and reactions stored without their target (put on the message they answered).
     orm().select().from(t.messages).where(and(scope, eq(t.messages.kind, 'reaction'),
       sql`(${t.messages.meta}->>'target' in (${ids.length ? sql.join(ids.map((i) => sql`${i}`), sql`, `) : sql`NULL`}) or (${t.messages.meta}->>'target' is null and ${inSpan(t.messages.createdAt) ?? sql`true`}))`)).orderBy(asc(t.messages.createdAt)) as Promise<Row[]>,
-    o.group ? Promise.resolve([] as CallRow[]) : orm().select({ id: t.calls.id, medium: t.calls.medium, direction: t.calls.direction, status: t.calls.status, summary: t.calls.summary, startedAt: t.calls.startedAt, endedAt: t.calls.endedAt, purpose: t.calls.purpose, userId: t.calls.userId, calleeId: t.calls.calleeId, otherName: otherName(userId) }).from(t.calls)
+    // A call is never in a thread.
+    o.group || o.topic ? Promise.resolve([] as CallRow[]) : orm().select({ id: t.calls.id, medium: t.calls.medium, direction: t.calls.direction, status: t.calls.status, summary: t.calls.summary, startedAt: t.calls.startedAt, endedAt: t.calls.endedAt, purpose: t.calls.purpose, userId: t.calls.userId, calleeId: t.calls.calleeId, otherName: otherName(userId) }).from(t.calls)
       .where(and(mineOrToMine(userId), inArray(t.calls.medium, ['pstn', 'whatsapp', 'app']), personCall, inSpan(t.calls.startedAt))).orderBy(asc(t.calls.startedAt)),
   ])
   // The messages these answer, for the quoted line (looked up within this conversation only).
@@ -247,6 +255,13 @@ export async function history(userId: string, o: { before?: Date; now?: Date; gr
   const mine = await messageStates(userId, items.map((i) => i.id))
   const kept = items.filter((i) => !mine.get(i.id)?.hidden)
   for (const i of kept) if (mine.get(i.id)?.starred) i.starred = true
+  // Each message in a thread carries the thread, with its name and size, for the line under its run of messages.
+  const inTopic = new Map(rows.filter((r) => r.topicId).map((r) => [r.id, r.topicId!]))
+  const topics = await topicsOf([...inTopic.values()])
+  for (const i of kept) {
+    const tp = topics.get(inTopic.get(i.id) ?? '')
+    if (tp) i.topic = tp
+  }
   for (const c of calls) kept.push(callItem(c, now, userId))
   kept.sort((a, b) => a.at.localeCompare(b.at))
   return { items: kept, more }
@@ -396,16 +411,22 @@ route('GET', '/api/chat', async (req, res, ctx) => {
   if (at && Number.isNaN(at.getTime())) throw new AuthError('Bad request.')
   const thread = ctx.url.searchParams.get('thread')
   const groupId = thread && thread !== IMPULSE ? thread : undefined
+  // One thread of their own chat (chat/topics.ts): checked first, since its id goes into the answer's tag.
+  const topicAsked = ctx.url.searchParams.get('topic') || undefined
+  if (topicAsked && groupId) throw new AuthError('Bad request.')
+  const topic = topicAsked ? await topicFor(u.id, { topic: topicAsked }).catch(notFound) : undefined
   const now = new Date()
   // The newest page asked for again: when nothing it shows has changed, one read answers it (and marks the look).
   // Asking is being here: the chat is open, so messages appear in it with no notification.
-  const version = !at && (!groupId || UUID.test(groupId)) ? await versionOf(u.id, groupId, now) : undefined
+  const counted = !at && (!groupId || UUID.test(groupId)) ? await versionOf(u.id, groupId, now) : undefined
+  // A thread changes with the chat it is in, and its tag is its own, so the chat's tag never stands for it.
+  const version = counted && topic ? `${counted}.${topic}` : counted
   const asked = req.headers['if-none-match']
   if (version && typeof asked === 'string' && asked.startsWith(`"${version}.`)) return void res.writeHead(304, { etag: asked, 'cache-control': 'no-store' }).end()
   const g = await threadOf(u, thread)
   await ensureAppIdentity(u.id)
   if (!version) await markSeen(u.id, now)
-  const page = await history(u.id, { ...(at ? { before: at } : {}), ...(g ? { group: g.id } : {}) })
+  const page = await history(u.id, { ...(at ? { before: at } : {}), ...(g ? { group: g.id } : {}), ...(topic ? { topic } : {}) })
   const info = g ? { title: g.name ?? 'Group', ...(g.picture ? { picture: g.picture } : {}), isGroup: true, members: await groupMembersOf(g.id), invite: inviteLink(g.externalId) } : undefined
   const body = { ...page, ...(at ? {} : { busy: g ? await groupBusy(g.id) : await busy(u.id) }), ...(info ? { info } : {}) }
   const hash = createHash('sha256').update(JSON.stringify(body)).digest('base64url').slice(0, 22)
@@ -443,9 +464,12 @@ function ownFile(userId: string, f: unknown): Attachment | undefined {
  */
 route('POST', '/api/chat/send', async (_req, res, ctx) => {
   const u = me(ctx)
-  const b = body<{ id?: unknown; text?: unknown; replyTo?: unknown; files?: unknown; voice?: unknown; location?: unknown; thread?: unknown; noCard?: unknown }>(ctx)
+  const b = body<{ id?: unknown; text?: unknown; replyTo?: unknown; files?: unknown; voice?: unknown; location?: unknown; thread?: unknown; noCard?: unknown; topic?: unknown; startTopic?: unknown }>(ctx)
   if (typeof b.id !== 'string' || !UUID.test(b.id)) throw new AuthError('Bad request.')
   const g = await threadOf(u, b.thread)
+  // Threads are only in the person's own chat with Impulse (chat/topics.ts).
+  if (g && (b.topic || b.startTopic)) throw new AuthError('Bad request.')
+  const topic = g ? undefined : await topicFor(u.id, { topic: b.topic, startOn: b.startTopic }).catch(notFound)
   await sendAllowed(u.id)
   const text = typeof b.text === 'string' ? b.text.trim().slice(0, 4000) : ''
   const files = Array.isArray(b.files) ? b.files.slice(0, 10).map((f) => ownFile(u.id, f)) : []
@@ -465,7 +489,7 @@ route('POST', '/api/chat/send', async (_req, res, ctx) => {
   if (!text && !files.length && !voice && !location) throw new AuthError('Write something first.')
   await ensureAppIdentity(u.id)
   const replyTo = b.replyTo ? await ownProviderId(u.id, b.replyTo, g?.id) : undefined
-  const base = { id: `${u.id}:${b.id.toLowerCase()}`, channel: 'app' as const, from: u.id, threadId: g ? g.externalId : u.id, at: new Date(), ...(g ? { groupId: g.externalId } : {}) }
+  const base = { id: `${u.id}:${b.id.toLowerCase()}`, channel: 'app' as const, from: u.id, threadId: g ? g.externalId : u.id, at: new Date(), ...(g ? { groupId: g.externalId } : {}), ...(topic ? { topic } : {}) }
   const e: Inbound = voice
     ? { ...base, kind: 'voice_note', audio: voice, ...(replyTo ? { replyTo } : {}) }
     : location
@@ -480,13 +504,19 @@ route('POST', '/api/chat/send', async (_req, res, ctx) => {
     for (const job of mine) await runJob(job)
     // A message sent meanwhile waited for this one: it is handled now, after the answer, as a webhook's would be.
     if (mine.length) void nextInChat(item.thread!).catch((err) => console.error('[chat] next in chat', String(err).slice(0, 160)))
-    return json(res, 200, { ok: true })
+    return json(res, 200, { ok: true, ...(topic ? { topic } : {}) })
   }
   const r = await handleInbound(e)
   // The card was taken off before sending (✕ over it, as in WhatsApp): the message keeps none.
   if (b.noCard === true && text) await messages.noCard(base.id)
   if (r.action === 'group') await alertGroup(g, u.id, alertLabelOf(voice ? { kind: 'voice' } : location ? { kind: 'location', location } : { kind: 'text', text, files: files as Attachment[] }))
   json(res, 200, { ok: true, action: r.action })
+})
+
+/** The person's conversations: the threads of their chat that Impulse has named, the one used last first. */
+route('GET', '/api/topics', async (_req, res, ctx) => {
+  const u = me(ctx)
+  json(res, 200, { topics: await listTopics(u.id) })
 })
 
 /** A reaction from the person on a message in the chat (an empty one takes theirs away). */

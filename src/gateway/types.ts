@@ -31,6 +31,8 @@ interface InboundBase {
   bsuid?: string
   /** The sender's display name, when the channel shares it. */
   profileName?: string
+  /** The thread it was sent in, in the person's own chat in the Impulse app (chat/topics.ts). */
+  topic?: string
   /**
    * On Impulse's text line (channel `imessage`, through Linq): how this text came. An iPhone sends iMessage, every
    * other phone SMS or RCS. Kept with the message, so the line is not called iMessage to someone on Android.
@@ -65,9 +67,10 @@ export type Inbound =
   | (InboundBase & { kind: 'call'; callId: string; sdp?: string })
 
 export type Outbound =
-  | { kind: 'text'; text: string; replyTo?: string; attachments?: Attachment[]; effect?: 'confetti' | 'loud' }
+  /** topic: the thread of the person's own chat it is in, in the Impulse app only, so its notification opens it. */
+  | { kind: 'text'; text: string; replyTo?: string; attachments?: Attachment[]; effect?: 'confetti' | 'loud'; topic?: string }
   | { kind: 'reaction'; emoji: string; target: string }
-  | { kind: 'voice_note'; audio: Attachment; transcript: string }
+  | { kind: 'voice_note'; audio: Attachment; transcript: string; topic?: string }
   /** iMessage: share Impulse's contact card. Elsewhere it degrades to nothing. */
   | { kind: 'contact_card' }
 

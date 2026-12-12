@@ -191,6 +191,7 @@ export async function eraseAccount(userId: string, o: { pages?: string[]; shared
   const db = orm()
   const sharedKeys = [...new Set([...(o.shared ?? []), ...(await forgetBetween(userId))])]
   await db.delete(t.messages).where(eq(t.messages.userId, userId))
+  await db.delete(t.topics).where(eq(t.topics.userId, userId))
   await db.delete(t.questions).where(eq(t.questions.userId, userId))
   await db.delete(t.events).where(eq(t.events.userId, userId))
   await db.delete(t.jobs).where(eq(t.jobs.userId, userId))

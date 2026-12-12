@@ -157,6 +157,29 @@ export const passkeys = pgTable("passkeys", {
 	index("passkeys_user_id_idx").on(table.userId),
 ]);
 
+/**
+ * A thread in a person's own chat with Impulse, in the Impulse app (issue #374): a message, and everything sent in
+ * reply to it there. Impulse names one once it has a few messages, and named ones are listed as conversations.
+ * How many messages it has and when it was last used are read from messages (messages_topic_id_created_at), not
+ * kept here, so no row is written for every message. Kept as the person's messages are, until their account is
+ * deleted (web/account.ts), and it follows messages in any partitioning.
+ */
+export const topics = pgTable("topics", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id").notNull(),
+	/** The message the thread was started on (messages.id). */
+	rootId: text("root_id").notNull(),
+	/** A short name Impulse gives it, once it has a few messages. */
+	name: text(),
+	/** When Impulse was asked to name it: it is asked once. */
+	nameAskedAt: timestamp("name_asked_at", { precision: 3, mode: 'date' }),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	// A person's threads (the conversations list, the erase). One per message replied to.
+	index("topics_user_id_created_at").on(table.userId, table.createdAt),
+	uniqueIndex("topics_root_id").on(table.rootId),
+]);
+
 export const messages = pgTable("messages", {
 	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
 	userId: text("user_id"),
@@ -169,6 +192,9 @@ export const messages = pgTable("messages", {
 	body: text(),
 	meta: jsonb(),
 	taskId: text("task_id"),
+	// The thread a message belongs to in the person's own chat with Impulse, in the Impulse app (topics.id). The first
+	// message of a thread carries it too, from the moment someone replies in a thread on it.
+	topicId: text("topic_id"),
 	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
 	index("messages_group_id_created_at_idx").on(table.groupId, table.createdAt),
@@ -186,6 +212,8 @@ export const messages = pgTable("messages", {
 	// The last notice of a kind sent to a person (messages.lastNoticeAt: a task's progress line, the line saying a
 	// reply failed): without it, someone never sent one had every message read. Holds only notices.
 	index("messages_user_notice").on(table.userId, table.createdAt).where(sql`meta->>'notice' IS NOT NULL`).concurrently(),
+	// A thread's messages in order (its view, its count, when it was last used). Only messages in a thread are in it.
+	index("messages_topic_id_created_at").on(table.topicId, table.createdAt).where(sql`topic_id IS NOT NULL`).concurrently(),
 ]);
 
 export const seenEvents = pgTable("seen_events", {

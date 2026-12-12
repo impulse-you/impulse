@@ -90,6 +90,8 @@ interface Row {
   body: string | null
   meta: unknown
   createdAt: Date
+  /** The thread it was said in (chat/topics.ts); a group's messages are in none. */
+  topicId?: string | null
 }
 
 export class Conversation {
@@ -102,6 +104,8 @@ export class Conversation {
   private emails = new Map<string, string>()
   /** What the person did to a message in the app: starred it, or removed it from their own view. */
   private marks = new Map<string, { starred: boolean; hidden: boolean }>()
+  /** The names of their threads, by id. */
+  private topics = new Map<string, string>()
   private readonly c: Clock
   private readonly u: User
 
@@ -191,7 +195,9 @@ export class Conversation {
     const lines: string[] = ['---', `**${this.c.stamp(m.createdAt)}** · **${who}** · ${app}`, '']
     // What the person did to it, and whether it came forwarded: theirs to see, as the chat showed it.
     const mark = this.marks.get(m.id)
-    const notes = [meta.forwarded ? 'Forwarded' : '', mark?.starred ? 'You starred this' : '', mark?.hidden ? 'You removed this from your chat' : ''].filter(Boolean)
+    // The thread it was said in, by the name Impulse gave it, as the app lists it among their conversations.
+    const topic = m.topicId ? this.topics.get(m.topicId) : undefined
+    const notes = [meta.forwarded ? 'Forwarded' : '', mark?.starred ? 'You starred this' : '', mark?.hidden ? 'You removed this from your chat' : '', m.topicId ? (topic ? `In the conversation ${inline(topic)}` : 'In a thread') : ''].filter(Boolean)
     if (notes.length) lines.push(`*${notes.join(' · ')}*`, '')
     const audio = m.kind === 'voice_note' && meta.audio && typeof meta.audio === 'object' ? this.file(meta.audio as Record<string, unknown>, m.createdAt, text || undefined) : undefined
     if (m.kind === 'reaction') lines.push(`*Reacted ${inline(text)}*`)
@@ -275,6 +281,9 @@ export class Conversation {
     const marks = await orm().select({ id: t.messageState.messageId, starred: t.messageState.starredAt, hidden: t.messageState.hidden }).from(t.messageState)
       .where(and(eq(t.messageState.userId, u.id), or(isNotNull(t.messageState.starredAt), eq(t.messageState.hidden, true))))
     this.marks = new Map(marks.map((r) => [r.id, { starred: !!r.starred, hidden: r.hidden }]))
+    // Their threads' names: one row for each thread they replied in, read once (topics_user_id_created_at).
+    const named = await orm().select({ id: t.topics.id, name: t.topics.name }).from(t.topics).where(eq(t.topics.userId, u.id))
+    this.topics = new Map(named.filter((r) => r.name).map((r) => [r.id, r.name!]))
     let ci = 0
     let any = false
     for await (const page of this.pages(and(eq(t.messages.userId, u.id), isNull(t.messages.groupId))!)) {
@@ -341,7 +350,7 @@ export class Conversation {
     let after: { at: Date; id: string } | undefined
     for (;;) {
       const next = after ? or(gt(t.messages.createdAt, after.at), and(eq(t.messages.createdAt, after.at), gt(t.messages.id, after.id))) : undefined
-      const rows = await orm().select({ id: t.messages.id, channel: t.messages.channel, direction: t.messages.direction, kind: t.messages.kind, body: t.messages.body, meta: t.messages.meta, createdAt: t.messages.createdAt })
+      const rows = await orm().select({ id: t.messages.id, channel: t.messages.channel, direction: t.messages.direction, kind: t.messages.kind, body: t.messages.body, meta: t.messages.meta, createdAt: t.messages.createdAt, topicId: t.messages.topicId })
         .from(t.messages).where(next ? and(where, next) : where).orderBy(asc(t.messages.createdAt), asc(t.messages.id)).limit(PAGE)
       if (rows.length) yield rows
       if (rows.length < PAGE) return

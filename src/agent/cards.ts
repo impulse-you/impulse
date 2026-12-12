@@ -64,7 +64,7 @@ function showCard(user: User, state: TurnState): Tool {
       } else {
         return NO(`there is no "${String(i.kind)}" card. The kinds are ${KINDS.join(', ')}.`)
       }
-      const r = await sendToUser(user, { kind: 'text', text: words }, { origin: state.origin, channel: 'app', card, ...(state.userScheduled ? { userScheduled: true } : {}), ...(state.urgent ? { urgent: true } : {}) })
+      const r = await sendToUser(user, { kind: 'text', text: words }, { origin: state.origin, channel: 'app', card, ...(state.topic ? { topic: state.topic } : {}), ...(state.userScheduled ? { userScheduled: true } : {}), ...(state.urgent ? { urgent: true } : {}) })
       if (!r.sent) return NO('it could not be sent just now.')
       state.sent++
       return 'The card is in the chat. It shows its own state, so say nothing more about that.'
