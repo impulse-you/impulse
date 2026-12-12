@@ -239,6 +239,8 @@ export function Composer({ thread, onSend, onVoice, above }: { thread: string; o
     const say = text.trim()
     if (!ready) return
     onSend(say, picked)
+    // The draft goes at once, not after the pause it is kept with: a thread opened by this message must not find it.
+    void kept.remove(key)
     setText('')
     setPicked([])
     setHint(undefined)

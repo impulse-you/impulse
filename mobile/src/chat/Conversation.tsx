@@ -216,7 +216,8 @@ export function Conversation({ thread, topic, top, topHeight }: ConversationProp
       {/* The home bar's room under the field. With the keyboard up it is taken out of what the view rises by. */}
       <View style={{ paddingBottom: insets.bottom }}>
         <Composer
-          thread={thread}
+          // A thread keeps a draft of its own.
+          thread={topic ? `${thread}:topic:${topic.id}` : thread}
           onSend={send}
           onVoice={sendVoice}
           above={
