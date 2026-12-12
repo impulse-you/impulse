@@ -2,6 +2,7 @@
 // a bearer header on every call after. On start the app reads it and asks the server who it is: an answer shows
 // the app, "not signed in" clears it. With no connection the last known person is shown, so the app opens on a
 // train as it does at home, and the chat says what it could not load.
+import { endCall } from '@/call/session'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Me } from '@shared/me'
@@ -31,6 +32,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me>()
 
   const forget = useCallback(async () => {
+    // A call belongs to the person who started it: it ends when they sign out.
+    endCall()
     setToken(undefined)
     setMe(undefined)
     setStatus('out')

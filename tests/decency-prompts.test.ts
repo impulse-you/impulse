@@ -6,7 +6,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { MAIN_SYSTEM } from '../src/agent/prompts.ts'
 import { GROUP_SYSTEM } from '../src/groups/groups.ts'
-import { conciergePlan, personCallPlan } from '../src/voice/calls.ts'
+import { CALL_DECENCY, conciergePlan, personCallPlan } from '../src/voice/calls.ts'
+import { contactCallPlan } from '../src/voice/contact.ts'
 import { EVENING_RULE } from '../src/worker.ts'
 import { config } from '../src/config.ts'
 import { imageTools } from '../src/media/images.ts'
@@ -63,6 +64,10 @@ test('the group agent keeps the same floor in front of several people, mocks nob
 test('calls keep the same floor, with the person and with a business', () => {
   const own = personCallPlan(someone, 'c1', 'phone').instructions
   assert.match(own, /- Never swear, and never say anything sexual, crude, a slur or an insult, even when they talk that way\. If they ask for that, say no in a sentence, without a lecture, and carry on\. Never bring up religion, politics, their body or weight, a relationship, money trouble or a loss unless they do\.\n- Never take card numbers/)
+  // Someone trusted calling this person's Impulse hears the same floor (voice/contact.ts).
+  const other = { ...someone, id: 'u2', name: 'Ravi Menon' } as unknown as User
+  assert.ok(contactCallPlan(someone, other, 'c3').instructions.includes(CALL_DECENCY))
+  assert.match(own, new RegExp(CALL_DECENCY.slice(0, 40)))
   const business = conciergePlan(someone, 'c2', 'Book a table for two', 'Any time after 7 pm', null).instructions
   assert.match(business, /- Stay decent whatever the other side says: never swear, and never say anything sexual, crude, a slur or an insult\./)
 })

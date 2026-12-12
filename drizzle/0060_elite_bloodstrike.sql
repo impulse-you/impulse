@@ -1,0 +1,1 @@
+CREATE INDEX CONCURRENTLY "calls_callee_id_started_at" ON "calls" USING btree ("callee_id","started_at") WHERE callee_id IS NOT NULL;

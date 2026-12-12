@@ -1,6 +1,7 @@
 // Privacy: the choices about their data. Whether what goes wrong in their tasks helps improve Impulse, whether
 // trusted people's Impulses can reach theirs, the contacts connected from this phone, a copy of everything
 // Impulse keeps, and deleting what came from connected accounts.
+import { REACH } from '@shared/trusted'
 import { useState } from 'react'
 import { ScrollView } from 'react-native'
 import { router } from 'expo-router'
@@ -48,9 +49,9 @@ export default function Privacy() {
             right={<Toggle label="Improve Impulse for everyone" on={u.trainingOptIn} disabled={saving} onChange={(v) => void change({ trainingOptIn: v })} />}
           />
           <Row
-            label="Trusted people can reach your Impulse"
-            sub={u.connectionsOn ? 'Your Impulse can talk to the Impulse of each person you trust.' : 'Nobody’s Impulse can reach yours, and yours reaches none.'}
-            right={<Toggle label="Trusted people can reach your Impulse" on={u.connectionsOn} disabled={saving} onChange={(v) => void change({ connectionsOn: v })} />}
+            label={REACH.label}
+            sub={u.connectionsOn ? REACH.on : REACH.off}
+            right={<Toggle label={REACH.label} on={u.connectionsOn} disabled={saving} onChange={(v) => void change({ connectionsOn: v })} />}
           />
         </Card>
 

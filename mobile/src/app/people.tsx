@@ -5,18 +5,22 @@
 // Connecting the phone's contacts is explained here first, in full, and the phone's own question is asked only by
 // the tap on "Connect contacts" that follows the explanation. Saying no leaves everything else on this screen
 // working: people can still be added by the link.
+import { CALL_THEIR } from '@shared/trusted'
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, Linking, Pressable, ScrollView, Share, View } from 'react-native'
 import { router } from 'expo-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ellipsis, Link2, Users } from 'lucide-react-native'
+import { Ellipsis, Link2, Phone, Users } from 'lucide-react-native'
 import { api, reason } from '@/lib/api'
 import { askForContacts, syncContacts, syncIfDue } from '@/lib/contacts'
 import { CONTACTS_DISCLOSURE, inviteText } from '@/lib/phonebook-rules'
 import { useSession } from '@/lib/session'
 import { Button, ErrorLine, Round, Screen, T } from '@/ui/kit'
 import { Person, Small } from '@/ui/person'
-import { Card, Heading, SheetTop } from '@/ui/rows'
+import { Card, Heading, Row, SheetTop } from '@/ui/rows'
+import { CallBar } from '@/call/CallBar'
+import { canCall } from '@/call/engine'
+import { startCall, type Callee } from '@/call/session'
 import { F, useTheme } from '@/theme'
 
 interface Trusted { userId: string; name: string; phone: string; status: 'active' | 'pending_mine' | 'pending_theirs' | 'blocked'; connectionId: string }
@@ -88,6 +92,12 @@ export default function People() {
   const blocked = all.filter((p) => p.status === 'blocked')
   const known = (book.data?.people ?? []).filter((p) => p.state !== 'trusted')
   const loading = network.isLoading || book.isLoading
+  // A call inside the app needs the app's own build (it is not in Expo Go), so the buttons show only there.
+  const calls = canCall()
+  const call = (to?: Callee) => {
+    startCall(to)
+    router.push('/call')
+  }
 
   return (
     <Screen edges={['top']}>
@@ -113,6 +123,15 @@ export default function People() {
         ) : null}
         <ErrorLine>{error}</ErrorLine>
 
+        {calls ? (
+          <>
+            <CallBar />
+            <Card>
+              <Row icon={<Phone size={20} color={c.ink} />} label="Call Impulse" sub="Talk to your own Impulse." onPress={() => call()} />
+            </Card>
+          </>
+        ) : null}
+
         {asking.length ? (
           <>
             <Heading>Asking to connect</Heading>
@@ -134,6 +153,7 @@ export default function People() {
               <Card>
                 {trusted.map((p) => (
                   <Person key={p.connectionId} name={p.name} phone={p.phone}>
+                    {calls ? <Small label={CALL_THEIR} strong onPress={() => call({ userId: p.userId, name: p.name })} /> : null}
                     <Small label="Remove" busy={working === `r${p.userId}`} onPress={() => void act(`r${p.userId}`, `/connections/${p.connectionId}/remove`, { userId: p.userId })} />
                   </Person>
                 ))}

@@ -10,6 +10,7 @@ import { stateOf } from '@/lib/notify-state'
 import { batches, dueForSync, initials, prepare } from '@/lib/phonebook-rules'
 import { readEvents } from '@/lib/sse'
 import { tooOld } from '@/lib/version'
+import { NO_MICROPHONE, callLine, callStep, onCall, type CallAt, type CallEvent } from '@/call/steps'
 import { bars } from '@/chat/bars'
 import { faceOf } from '@/chat/card-rules'
 import { actionsFor, QUICK } from '@/chat/menu-rules'
@@ -618,5 +619,69 @@ describe('a human check that fails or stays silent', () => {
 
   test('silence is given time before it counts as a failure', () => {
     expect(CHECK_SILENCE_MS).toBeGreaterThanOrEqual(15000)
+  })
+})
+
+describe('a call inside the app', () => {
+  const walk = (events: CallEvent[], from: CallAt = 'idle') => events.reduce<{ at: CallAt; did: string[] }>((s, e) => {
+    const next = callStep(s.at, e)
+    return { at: next.at, did: next.do ? [...s.did, next.do] : s.did }
+  }, { at: from, did: [] })
+
+  it('asks for the microphone, rings, is live from the first sound, and ends', () => {
+    expect(walk(['start'])).toEqual({ at: 'asking', did: ['ask'] })
+    expect(walk(['start', 'allowed'])).toEqual({ at: 'ringing', did: ['ask', 'ring'] })
+    expect(walk(['start', 'allowed', 'answered'])).toEqual({ at: 'live', did: ['ask', 'ring'] })
+    expect(walk(['start', 'allowed', 'answered', 'hangup'])).toEqual({ at: 'ended', did: ['ask', 'ring', 'stop'] })
+    // Impulse saying goodbye closes the socket: that is the call ending, not a failure.
+    expect(walk(['start', 'allowed', 'answered', 'dropped'])).toEqual({ at: 'ended', did: ['ask', 'ring', 'stop'] })
+    expect(walk(['start', 'allowed', 'answered', 'error']).at).toBe('ended')
+  })
+
+  it('fails without the microphone, and when it never gets through', () => {
+    expect(walk(['start', 'refused'])).toEqual({ at: 'failed', did: ['ask'] })
+    expect(walk(['start', 'error']).at).toBe('failed')
+    expect(walk(['start', 'allowed', 'dropped'])).toEqual({ at: 'failed', did: ['ask', 'ring', 'stop'] })
+    expect(walk(['start', 'allowed', 'error'])).toEqual({ at: 'failed', did: ['ask', 'ring', 'stop'] })
+  })
+
+  it('can be ended while it is still asking or ringing', () => {
+    expect(walk(['start', 'hangup'])).toEqual({ at: 'ended', did: ['ask'] })
+    expect(walk(['start', 'allowed', 'hangup'])).toEqual({ at: 'ended', did: ['ask', 'ring', 'stop'] })
+  })
+
+  it('never starts a second call over one that is going on, and stops only once', () => {
+    for (const at of ['asking', 'ringing', 'live'] as const) expect(callStep(at, 'start')).toEqual({ at })
+    for (const at of ['ended', 'failed', 'idle'] as const) {
+      expect(callStep(at, 'hangup')).toEqual({ at })
+      expect(callStep(at, 'dropped')).toEqual({ at })
+      expect(callStep(at, 'answered')).toEqual({ at })
+    }
+    // Sound that arrives late, after the answer, changes nothing.
+    expect(callStep('live', 'answered')).toEqual({ at: 'live' })
+    expect(callStep('asking', 'answered')).toEqual({ at: 'asking' })
+    expect(callStep('ringing', 'allowed')).toEqual({ at: 'ringing' })
+  })
+
+  it('is forgotten when its screen is left, and can be made again', () => {
+    expect(callStep('ended', 'done')).toEqual({ at: 'idle' })
+    expect(callStep('failed', 'done')).toEqual({ at: 'idle' })
+    expect(callStep('live', 'done')).toEqual({ at: 'live' })
+    expect(callStep('ended', 'start')).toEqual({ at: 'asking', do: 'ask' })
+    expect(callStep('failed', 'start')).toEqual({ at: 'asking', do: 'ask' })
+  })
+
+  it('says where the call is, in whole sentences with no colon but the clock', () => {
+    expect(onCall('asking') && onCall('ringing') && onCall('live')).toBe(true)
+    expect(onCall('idle') || onCall('ended') || onCall('failed')).toBe(false)
+    expect(callLine('asking', 0)).toBe('Asking for the microphone')
+    expect(callLine('ringing', 0)).toBe('Calling')
+    expect(callLine('live', 0)).toBe('0:00')
+    expect(callLine('live', 605)).toBe('10:05')
+    expect(callLine('ended', 30)).toBe('Call ended')
+    expect(callLine('failed', 0)).toBe('The call did not connect. Please try again.')
+    expect(callLine('failed', 0, NO_MICROPHONE)).toBe(NO_MICROPHONE)
+    expect(callLine('idle', 0)).toBe('')
+    expect(NO_MICROPHONE).not.toMatch(/[:;\u2014]/)
   })
 })

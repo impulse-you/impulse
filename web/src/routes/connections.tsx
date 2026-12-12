@@ -1,11 +1,14 @@
 // Connections (R10.4, R10.18): your link to connect, pending requests,
 // trusted people with what each may see, blocked people, and the switch that
 // pauses agent-to-agent messages for the whole account.
+import { CALL_THEIR, REACH, callTheir, callable } from '../../../shared/trusted.ts'
+import { CallSheet } from '@/components/call-sheet'
+import { handOff } from '@/lib/back'
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { canChat } from '@/lib/install'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, ChevronRight, Copy, RefreshCw } from 'lucide-react'
+import { Check, ChevronRight, Copy, Phone, RefreshCw } from 'lucide-react'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Empty, Row, Section } from '@/components/ui/card'
@@ -37,6 +40,8 @@ export function Connections() {
   const [pending, setPending] = useState<string>()
   const [picked, setPicked] = useState<Contact>()
   const [newLink, setNewLink] = useState(false)
+  // The call to a trusted person's Impulse, opened from their sheet.
+  const [calling, setCalling] = useState<Contact>()
   const refresh = () => qc.invalidateQueries({ queryKey: ['connections'] })
   const act = async (c: Contact, action: string, done: string) => {
     setPending(`${c.connectionId}:${action}`)
@@ -65,7 +70,7 @@ export function Connections() {
       {heading}
 
       <Section title="Agent messages">
-        <Row title={d.connectionsOn ? 'Active' : 'Paused'} detail={d.connectionsOn ? 'Your Impulse can talk to each connection’s Impulse.' : 'No one’s Impulse can reach yours, and yours reaches none.'}>
+        <Row title={d.connectionsOn ? 'Active' : 'Paused'} detail={d.connectionsOn ? REACH.on : REACH.off}>
           <Switch
             checked={d.connectionsOn}
             aria-label="Agent messages"
@@ -120,14 +125,25 @@ export function Connections() {
           // One short line each, as Instinct shows them: what each may see is the same default for everyone, and
           // Impulse explains it when asked. Tapping a person offers to remove or block them.
           by('active').map((c) => (
-            <button key={c.userId} type="button" onClick={() => setPicked(c)} className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left hover:bg-mist/60" aria-label={`${c.name}, ${formatPhone(c.phone)}`}>
-              <Initials name={c.name} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[15px] font-medium">{c.name}</span>
-                <span className="block truncate text-sm text-ink-soft">{formatPhone(c.phone)}</span>
-              </span>
-              <ChevronRight className="size-5 shrink-0 text-ink-faint" aria-hidden />
-            </button>
+            // The row opens the person's sheet. The call button beside it is its own control, as in the Android app's
+            // Trusted Network, so calling one of many people is one tap and not a long list to read.
+            <div key={c.userId} className="flex items-center hover:bg-mist/60">
+              <button type="button" onClick={() => setPicked(c)} className="flex min-h-14 min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-2 text-left" aria-label={`${c.name}, ${formatPhone(c.phone)}`}>
+                <Initials name={c.name} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[15px] font-medium">{c.name}</span>
+                  <span className="block truncate text-sm text-ink-soft">{formatPhone(c.phone)}</span>
+                </span>
+              </button>
+              {d.connectionsOn ? (
+                <button type="button" onClick={() => setCalling(c)} aria-label={callTheir(c.name.split(' ')[0] || c.name)} title={callTheir(c.name.split(' ')[0] || c.name)} className="mr-1 flex size-11 shrink-0 items-center justify-center rounded-full text-ink hover:bg-mist">
+                  <Phone className="size-5" strokeWidth={1.75} />
+                </button>
+              ) : null}
+              <button type="button" onClick={() => setPicked(c)} tabIndex={-1} aria-hidden className="flex h-14 w-9 shrink-0 items-center justify-start">
+                <ChevronRight className="size-5 text-ink-faint" />
+              </button>
+            </div>
           ))
         ) : (
           <Empty>No one yet. Share your link, or ask Impulse to connect with someone.</Empty>
@@ -185,12 +201,14 @@ export function Connections() {
       <Dialog open={!!picked} onOpenChange={(o) => !o && setPicked(undefined)}>
         <DialogContent title={picked?.name ?? ''} description={picked ? formatPhone(picked.phone) : undefined}>
           <div className="mt-2 grid gap-3">
+            {picked && callable(d).some((c) => c.userId === picked.userId) ? <Button onClick={() => handOff(() => setPicked(undefined), () => setCalling(picked))}>{CALL_THEIR}</Button> : null}
             <Button variant="outline" aria-busy={picked ? busy(picked, 'remove') : undefined} onClick={async () => { if (picked) { await act(picked, 'remove', `${picked.name} removed`); setPicked(undefined) } }}>Remove from trusted people</Button>
             <Button className="bg-bad/10 text-bad hover:bg-bad/15" aria-busy={picked ? busy(picked, 'block') : undefined} onClick={async () => { if (picked) { await act(picked, 'block', `${picked.name} blocked`); setPicked(undefined) } }}>Block</Button>
             <DialogClose asChild><Button variant="link" className="underline">Cancel</Button></DialogClose>
           </div>
         </DialogContent>
       </Dialog>
+      {calling ? <CallSheet to={calling} onClose={() => setCalling(undefined)} /> : null}
       <Confirm
         open={newLink}
         onOpenChange={setNewLink}

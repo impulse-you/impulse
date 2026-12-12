@@ -18,6 +18,7 @@
 #
 # The number must already have an account with a name and an email on that server, so signing in lands on the chat.
 # The three notification flows are run only with NOTIFICATIONS=1: they need Firebase and a model that answers.
+# The call flow is run only with CALLS=1: it needs the stand-in voice, and SERVER_PORT naming its port.
 set -euo pipefail
 LOG=${1:?usage: scripts/phone-flows.sh <server log> [phone]}
 PHONE=${2:-2025550142}
@@ -39,6 +40,10 @@ maestro test 04-back.yaml
 maestro test 05-voice-note.yaml
 maestro test 06-plus-menu.yaml
 maestro test 10-group.yaml
+# A call needs the stand-in voice in front of the server (scripts/call-standin.mjs) and one trusted person, Ravi.
+if [ "${CALLS:-}" = 1 ]; then
+  maestro test 11-call.yaml
+fi
 if [ "${NOTIFICATIONS:-}" = 1 ]; then
   maestro test 07-notification-app-closed.yaml
   maestro test 08-notification-swiped-away.yaml
