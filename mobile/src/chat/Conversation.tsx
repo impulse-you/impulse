@@ -2,8 +2,8 @@
 // above the composer, older ones load on scrolling up, and the screen stays at the newest unless the person has
 // scrolled away, when a round arrow offers the way back. Under the person's newest message one small line says
 // how far it got: Sending, Delivered, or Read with the time Impulse took it up. No ticks.
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Pressable, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ActivityIndicator, FlatList, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 import { Image } from 'expo-image'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Clipboard from 'expo-clipboard'
@@ -15,6 +15,7 @@ import { ready, type Picked } from '../lib/attach'
 import { sizeOf, upload } from '../lib/upload'
 import { openLink } from '../lib/open'
 import { useChat, type ThreadInfo } from '../lib/use-chat'
+import { footRoom, keyboardEvents } from './foot'
 import { rowsOf, type Row } from './rows'
 import { readWords, type Status } from './status'
 import { F, useTheme } from '../theme'
@@ -97,6 +98,16 @@ export function Conversation({ thread, top, topHeight }: ConversationProps) {
   }
   const who = (from: string) => (from === 'me' ? 'You' : from === 'impulse' ? 'Impulse' : (names.get(from) ?? 'Someone'))
 
+  const [keyboardUp, setKeyboardUp] = useState(() => Keyboard.isVisible())
+  useEffect(() => {
+    const events = keyboardEvents(Platform.OS)
+    const up = Keyboard.addListener(events.up, () => setKeyboardUp(true))
+    const down = Keyboard.addListener(events.down, () => setKeyboardUp(false))
+    return () => {
+      up.remove()
+      down.remove()
+    }
+  }, [])
   const empty = chat.loaded && !rows.length
   return (
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: c.paper }}>
@@ -162,7 +173,8 @@ export function Conversation({ thread, top, topHeight }: ConversationProps) {
         ) : null}
       </View>
       {chat.loaded && chat.error ? <T v="fine" tone="faint" style={{ textAlign: 'center', paddingBottom: 6, paddingHorizontal: 24 }}>{chat.error}</T> : null}
-      <View style={{ paddingBottom: insets.bottom }}>
+      {/* The home bar's room under the field, and none while the keyboard is up: the keyboard covers that strip. */}
+      <View style={{ paddingBottom: footRoom(keyboardUp, insets.bottom) }}>
         <Composer
           thread={thread}
           onSend={send}

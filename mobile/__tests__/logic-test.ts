@@ -11,6 +11,7 @@ import { batches, dueForSync, initials, prepare } from '@/lib/phonebook-rules'
 import { readEvents } from '@/lib/sse'
 import { tooOld } from '@/lib/version'
 import { NO_MICROPHONE, callLine, callStep, onCall, type CallAt, type CallEvent } from '@/call/steps'
+import { footRoom, keyboardEvents } from '@/chat/foot'
 import { bars } from '@/chat/bars'
 import { faceOf } from '@/chat/card-rules'
 import { actionsFor, QUICK } from '@/chat/menu-rules'
@@ -683,5 +684,23 @@ describe('a call inside the app', () => {
     expect(callLine('failed', 0, NO_MICROPHONE)).toBe(NO_MICROPHONE)
     expect(callLine('idle', 0)).toBe('')
     expect(NO_MICROPHONE).not.toMatch(/[:;\u2014]/)
+  })
+})
+
+describe("the room under the message field", () => {
+  it('is the room the phone keeps for its home bar, and nothing while the keyboard is up', () => {
+    // The owner's iPhone, 2026-12-12: the home bar's room stayed under the field with the keyboard up, where the
+    // keyboard already covers the home bar, leaving a band of empty paper between the two.
+    expect(footRoom(false, 34)).toBe(34)
+    expect(footRoom(true, 34)).toBe(0)
+    expect(footRoom(false, 0)).toBe(0)
+    expect(footRoom(true, 0)).toBe(0)
+  })
+
+  it('follows the keyboard as it starts to move on an iPhone, and once it has moved on Android', () => {
+    // An iPhone says when the keyboard is about to move, so the room changes with the slide and not after it.
+    // Android says only once it has moved.
+    expect(keyboardEvents('ios')).toEqual({ up: 'keyboardWillShow', down: 'keyboardWillHide' })
+    expect(keyboardEvents('android')).toEqual({ up: 'keyboardDidShow', down: 'keyboardDidHide' })
   })
 })
