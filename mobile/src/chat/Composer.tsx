@@ -37,11 +37,16 @@ const LIVE_BARS = 40
 
 export interface VoiceNote { uri: string; seconds: number; waveform: number[] }
 
-export function Composer({ thread, onSend, onVoice, above }: { thread: string; onSend: (text: string, picked: Picked[]) => void; /** Given when this chat takes voice notes. */ onVoice?: (note: VoiceNote) => void; /** A bar above the field (the message being replied to). */ above?: ReactNode }) {
+export function Composer({ thread, onSend, onVoice, above, focus = 0 }: { /** Each time it changes the field takes the cursor and the keyboard opens (a reply was started). */ focus?: number; thread: string; onSend: (text: string, picked: Picked[]) => void; /** Given when this chat takes voice notes. */ onVoice?: (note: VoiceNote) => void; /** A bar above the field (the message being replied to). */ above?: ReactNode }) {
   const { c, dark } = useTheme()
   const [text, setText] = useState('')
   const key = `${PERSON}draft:${thread}`
   const loaded = useRef(false)
+  const field = useRef<ComponentRef<typeof TextInput>>(null)
+  // A reply started by a swipe or the menu opens the keyboard at once, as in Instinct's app (the owner, 2026-12-12).
+  useEffect(() => {
+    if (focus) field.current?.focus()
+  }, [focus])
   useEffect(() => {
     void kept.get<string>(key).then((d) => {
       loaded.current = true
@@ -320,6 +325,7 @@ export function Composer({ thread, onSend, onVoice, above }: { thread: string; o
             </View>
           ) : (
             <TextInput
+              ref={field}
               value={text}
               onChangeText={setText}
               placeholder="Message"

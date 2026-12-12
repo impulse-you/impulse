@@ -110,7 +110,9 @@ export function Conversation({ thread, topic, top, topHeight }: ConversationProp
   const quoting = where === 'group'
   // What the server is told of the message answered: the thread to start on it, or in a group the quoted line.
   const answer = (on: { id: string } | undefined) => (!on ? {} : quoting ? { replyTo: on.id } : { startTopic: on.id })
-  const reply = (item: ChatItem) => setReplyTo({ id: item.id, text: labelOf(item) || 'Message', from: item.from })
+  // Starting a reply also puts the cursor in the field, so the keyboard is up as soon as the swipe or the menu ends.
+  const [focusTick, setFocusTick] = useState(0)
+  const reply = (item: ChatItem) => (setReplyTo({ id: item.id, text: labelOf(item) || 'Message', from: item.from }), setFocusTick((n) => n + 1))
 
   const send = (text: string, picked: Picked[]) => {
     const answering = replyTo
@@ -230,6 +232,7 @@ export function Conversation({ thread, topic, top, topHeight }: ConversationProp
         <Composer
           // A thread keeps a draft of its own.
           thread={topic ? `${thread}:topic:${topic.id}` : thread}
+          focus={focusTick}
           onSend={send}
           onVoice={sendVoice}
           above={
