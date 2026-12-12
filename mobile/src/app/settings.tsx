@@ -68,7 +68,7 @@ export default function Settings() {
   return (
     <Screen edges={['top']}>
       <View style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 1 }} pointerEvents="box-none">
-        <Screen edges={['top']} style={{ flex: 0, backgroundColor: 'transparent' }}>
+        <Screen edges={['top']} pointerEvents="box-none" style={{ flex: 0, backgroundColor: 'transparent' }}>
           <SheetTop onClose={() => router.back()} />
         </Screen>
       </View>
@@ -76,7 +76,10 @@ export default function Settings() {
         <View style={{ alignItems: 'center', gap: 12, paddingTop: 14, paddingBottom: 8 }}>
           {/* A tap on the mark writes "im" once, as the pen does while Impulse replies (the owner, 2026-12-12). */}
           <Pressable accessibilityRole="button" accessibilityLabel="Impulse" onPress={() => setWrote((n) => n + 1)} style={[{ width: 84, height: 84, borderRadius: 42, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center' }, ring(c, dark)]}>
-            <Mark size={84} wrote={wrote} />
+            {/* The drawing takes no touch of its own, so a tap anywhere in the circle, the empty part too, reaches the button. */}
+            <View pointerEvents="none">
+              <Mark size={84} wrote={wrote} />
+            </View>
           </Pressable>
           <T accessibilityRole="header" style={{ fontFamily: F.semi, fontSize: 24, lineHeight: 30 }}>Impulse</T>
         </View>

@@ -79,10 +79,10 @@ export function Round({ label, children, size = 44, style, ...rest }: Omit<Press
 }
 
 /** A screen on the paper, clear of the status bar and the gesture bar. */
-export function Screen({ children, style, edges = ['top', 'bottom'] }: { children: ReactNode; style?: StyleProp<ViewStyle>; edges?: Array<'top' | 'bottom'> }) {
+export function Screen({ children, style, edges = ['top', 'bottom'], pointerEvents }: { children: ReactNode; style?: StyleProp<ViewStyle>; edges?: Array<'top' | 'bottom'>; /** 'box-none' for one floating over a page, so its empty space lets touches through. */ pointerEvents?: 'box-none' }) {
   const { c } = useTheme()
   return (
-    <SafeAreaView edges={edges} style={[{ flex: 1, backgroundColor: c.paper }, style]}>
+    <SafeAreaView edges={edges} pointerEvents={pointerEvents} style={[{ flex: 1, backgroundColor: c.paper }, style]}>
       {children}
     </SafeAreaView>
   )
