@@ -6,7 +6,7 @@
 import { useEffect } from 'react'
 import Animated, { cancelAnimation, Easing, useAnimatedProps, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated'
 import Svg, { Circle, G, Path } from 'react-native-svg'
-import { MARK_BOX, MARK_DOT, MARK_WRITE_MS, MARK_WRITE_REST, markLength, markPath, markWeight } from '@shared/mark'
+import { MARK_BOX, MARK_DOT, MARK_RING, MARK_WRITE_MS, MARK_WRITE_REST, markLength, markPath, markWeight } from '@shared/mark'
 import { useTheme } from '../theme'
 
 const Stroke = Animated.createAnimatedComponent(Path)
@@ -39,7 +39,7 @@ export function Mark({ size, working = false, disc = true }: { size: number; wor
   const weight = markWeight(size * scale) / scale
   return (
     <Svg width={size} height={size} viewBox={`0 0 ${MARK_BOX} ${MARK_BOX}`} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      {disc ? <Circle cx={MARK_BOX / 2} cy={MARK_BOX / 2} r={MARK_BOX / 2 - 0.6} fill={c.surface} stroke={c.line} strokeWidth={1.2} /> : null}
+      {disc ? <Circle cx={MARK_BOX / 2} cy={MARK_BOX / 2} r={MARK_RING.r} fill={c.surface} stroke={c.line} strokeWidth={MARK_RING.width} /> : null}
       <G transform={`translate(${pad} ${pad}) scale(${scale})`}>
         <Stroke d={D} fill="none" stroke={c.ink} strokeWidth={weight * scale} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={[LENGTH, LENGTH]} animatedProps={written} />
         <Circle cx={MARK_DOT.cx} cy={MARK_DOT.cy} r={Math.max(MARK_DOT.r, weight * scale * 0.82)} fill={c.ink} />

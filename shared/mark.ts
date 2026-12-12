@@ -22,6 +22,13 @@ export const MARK_CURVES: Array<[number, number, number, number, number, number]
   [42.1, 44.7, 41.8, 31.1, 47.2, 30.8],
   [52.1, 31.2, 48.3, 44.2, 56.1, 41.8],
 ]
+/**
+ * The hairline ring round the mark where it sits on a disc: its radius and its width, in the box's units. The whole
+ * width is inside the box, with a little to spare. Drawn with its outer edge on the box's own edge, the box cut it
+ * flat at the top, the bottom and each side (the owner's screenshot, 2026-12-12).
+ */
+export const MARK_RING = { r: 30.8, width: 1.2 }
+
 /** The i's dot. */
 export const MARK_DOT = { cx: 19.2, cy: 19.1, r: 2.3 }
 
@@ -78,7 +85,9 @@ export function markSvg(o: MarkPicture): string {
   const off = (s - MARK_BOX * k) / 2
   const w = o.weight ?? markWeight(s * o.scale)
   const line = o.ground?.line ? ` stroke="${o.ground.line}" stroke-width="${Math.max(1, s / 64)}"` : ''
-  const half = o.ground?.line ? Math.max(1, s / 64) / 2 : 0
+  // A line is drawn wholly inside the picture: in by its own width, so its outer edge stops half a width short of the
+  // picture's edge and is never cut by it.
+  const half = o.ground?.line ? Math.max(1, s / 64) : 0
   const ground = !o.ground ? ''
     : o.ground.shape === 'disc' ? `<circle cx="${s / 2}" cy="${s / 2}" r="${s / 2 - half}" fill="${o.ground.fill}"${line}/>`
     : `<rect x="${half}" y="${half}" width="${s - 2 * half}" height="${s - 2 * half}"${o.ground.shape === 'rounded' ? ` rx="${Math.round(s * 0.22)}"` : ''} fill="${o.ground.fill}"${line}/>`

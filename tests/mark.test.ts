@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { MARK_BOX, MARK_CURVES, MARK_DOT, MARK_START, markLength, markPath, markPoints, markSvg, markWeight } from '../shared/mark.ts'
+import { MARK_BOX, MARK_CURVES, MARK_DOT, MARK_RING, MARK_START, markLength, markPath, markPoints, markSvg, markWeight } from '../shared/mark.ts'
 import { DARK, LIGHT } from '../shared/tokens.ts'
 import { MARK_FILES } from '../scripts/brand-mark.ts'
 
@@ -40,7 +40,8 @@ test('a picture of the mark carries the stroke, the dot, its ground and nothing 
   const plain = markSvg({ size: 64, scale: 1, ink: '#000000' })
   assert.ok(plain.includes(`d="${markPath()}"`) && plain.includes('stroke="#000000"') && !plain.includes('<rect') && plain.split('<circle').length === 2)
   const disc = markSvg({ size: 128, scale: 0.7, ink: LIGHT.ink, ground: { shape: 'disc', fill: LIGHT.surface, line: LIGHT.line } })
-  assert.match(disc, /<circle cx="64" cy="64" r="63" fill="#ffffff" stroke="#e8e5df" stroke-width="2"\/>/)
+  // The ring's whole width is inside the picture: its outer edge stops short of the picture's edge.
+  assert.match(disc, /<circle cx="64" cy="64" r="62" fill="#ffffff" stroke="#e8e5df" stroke-width="2"\/>/)
   assert.match(disc, /scale\(1\.4\)/)
   assert.ok(markSvg({ size: 32, scale: 0.8, ink: LIGHT.ink, ground: { shape: 'rounded', fill: LIGHT.paper } }).includes('rx="7"'))
 })
@@ -61,5 +62,26 @@ test('the printed "im" is gone: no old avatar or icon file is left or named', ()
   for (const gone of ['impulse-avatar-light.svg', 'impulse-avatar-dark.svg', 'impulse-icon-light.svg', 'impulse-icon-dark.svg']) assert.ok(!brand.includes(gone), gone)
   for (const p of ['web/index.html', 'src/pages/pages.ts', 'web/src/components/chat/wa-icons.tsx', 'mobile/scripts/brand.sh']) {
     assert.ok(!/impulse-(avatar|icon)-(light|dark)/.test(readFileSync(root + p, 'utf8')), p)
+  }
+})
+
+test("the ring round the mark is whole: no part of it is cut by its picture's edge", () => {
+  // The owner's screenshot, 2026-12-12: the ring was drawn with its outer edge exactly on the edge of its square, so
+  // the square cut it flat at the top, the bottom and each side.
+  assert.ok(MARK_RING.r + MARK_RING.width / 2 <= MARK_BOX / 2 - 0.4, `the ring reaches ${MARK_RING.r + MARK_RING.width / 2} of ${MARK_BOX / 2}`)
+  // The web's avatar and the app's both draw it from that one measure.
+  for (const p of ['web/src/components/chat/wa-icons.tsx', 'mobile/src/ui/Mark.tsx']) {
+    const src = readFileSync(root + p, 'utf8')
+    assert.ok(src.includes('MARK_RING.width'), p)
+    assert.ok(!/MARK_BOX \/ 2 - 0\.6/.test(src), `${p} no longer draws its ring half over the edge of its square`)
+  }
+  // The app's picture stands alone, so its ring is wholly inside. The web's is always cut to a circle by what holds
+  // it, so its ring is drawn on that circle at twice the width, and the half inside the cut is the ring.
+  assert.ok(readFileSync(root + 'mobile/src/ui/Mark.tsx', 'utf8').includes('r={MARK_RING.r}'))
+  assert.ok(readFileSync(root + 'web/src/components/chat/wa-icons.tsx', 'utf8').includes('r={MARK_BOX / 2} strokeWidth={MARK_RING.width * 2}'))
+  // And the picture files: in each disc the ring's outer edge is inside the picture.
+  for (const [path, make] of Object.entries(MARK_FILES)) {
+    const m = /viewBox="0 0 (\d+) \d+".*?<circle cx="[\d.]+" cy="[\d.]+" r="([\d.]+)" fill="[^"]+" stroke="[^"]+" stroke-width="([\d.]+)"/.exec(make())
+    if (m) assert.ok(Number(m[2]) + Number(m[3]) / 2 < Number(m[1]) / 2, path)
   }
 })
