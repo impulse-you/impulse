@@ -12,10 +12,11 @@ appId: you.impulse.app
 - assertVisible: "Welcome to Impulse"
 - tapOn: "Phone number"
 - inputText: ${PHONE}
-# The server refuses a code to a device it first saw a moment ago. A person takes longer than this to type.
+# Send code is offered once the human check has passed. While it has not, a line under the button says so. The
+# server also refuses a code to a device it first saw a moment ago, and the check takes longer than that.
 - extendedWaitUntil:
-    visible: "Send code"
-    timeout: 5000
+    notVisible: "Checking that you are human.*"
+    timeout: 90000
 - tapOn: "Send code"
 - extendedWaitUntil:
     visible: "Enter your code"

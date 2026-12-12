@@ -25,7 +25,9 @@ PORT=${SERVER_PORT:-3111}
 cd "$(dirname "$0")/../flows"
 
 adb reverse "tcp:$PORT" "tcp:$PORT" >/dev/null
-adb reverse tcp:8081 tcp:8081 >/dev/null
+# The app looks for its bundler on its own port 8081. METRO_PORT names the port it really runs on here, when 8081 is
+# taken by another bundler.
+adb reverse tcp:8081 "tcp:${METRO_PORT:-8081}" >/dev/null
 
 maestro test -e PHONE="$PHONE" 01-sign-in-ask.yaml
 # The newest code the server made for this number.
@@ -36,6 +38,7 @@ maestro test 03-send-message.yaml
 maestro test 04-back.yaml
 maestro test 05-voice-note.yaml
 maestro test 06-plus-menu.yaml
+maestro test 10-group.yaml
 if [ "${NOTIFICATIONS:-}" = 1 ]; then
   maestro test 07-notification-app-closed.yaml
   maestro test 08-notification-swiped-away.yaml

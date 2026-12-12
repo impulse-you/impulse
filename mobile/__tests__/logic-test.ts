@@ -522,3 +522,101 @@ describe('what may be attached to one message', () => {
     expect(sentAsIs('image/heic')).toBe(false)
   })
 })
+
+describe('the human check on the sign-in screen', () => {
+  const { answerFor } = require('../src/lib/check-rules') as typeof import('../src/lib/check-rules')
+
+  test('until the server has said whether a check is set up, there is no answer to send, so Send code waits', () => {
+    expect(answerFor(undefined, undefined)).toBeUndefined()
+    expect(answerFor(undefined, 'tok')).toBeUndefined()
+  })
+
+  test('where a check is set up, the answer is the one it gave, and there is none until it has', () => {
+    expect(answerFor(true, undefined)).toBeUndefined()
+    expect(answerFor(true, 'tok-123')).toBe('tok-123')
+  })
+
+  test("where none is set up (a developer's machine) the empty answer goes at once", () => {
+    expect(answerFor(false, undefined)).toBe('')
+    expect(answerFor(false, 'stale')).toBe('')
+  })
+})
+
+describe('a link to a file Impulse made', () => {
+  const { filePlace } = require('../src/lib/links') as typeof import('../src/lib/links')
+  const files = 'https://files.example.test'
+
+  test("on Impulse's files address it is Impulse's own, to open inside the app", () => {
+    expect(filePlace('https://files.example.test/ab12cd34-a-weekend-in-the-hills', files)).toBe('https://files.example.test/ab12cd34-a-weekend-in-the-hills')
+    expect(filePlace('https://files.example.test/ab12cd34?x=1', files)).toBe('https://files.example.test/ab12cd34?x=1')
+  })
+
+  test('any other address is not, however alike it looks', () => {
+    for (const url of ['https://files.example.test.evil.example/x', 'https://evil.example/files.example.test', 'http://files.example.test/x', 'https://files.example.test@evil.example/x', 'not a link']) expect(filePlace(url, files)).toBeUndefined()
+  })
+
+  test('with no files address known, nothing is taken for one', () => {
+    expect(filePlace('https://files.example.test/ab12cd34', undefined)).toBeUndefined()
+    expect(filePlace('https://files.example.test/ab12cd34', '')).toBeUndefined()
+  })
+})
+
+describe('the accounts that can be connected', () => {
+  const { ready, soonLabel } = require('@shared/connectors') as typeof import('@shared/connectors')
+
+  test('one that is set up, or already connected, is offered. The rest are coming soon', () => {
+    expect(ready({ connected: false, available: true })).toBe(true)
+    expect(ready({ connected: true, available: false })).toBe(true)
+    expect(ready({ connected: false, available: false })).toBe(false)
+    // An older server said nothing of it: nothing is offered that may not work.
+    expect(ready({ connected: false })).toBe(false)
+  })
+
+  test('one still being tried out says so', () => {
+    expect(soonLabel({ beta: false })).toBe('Coming soon')
+    expect(soonLabel({ beta: true })).toBe('Beta, coming soon')
+  })
+})
+
+describe('a group chat', () => {
+  const { exitWords, groupName, GROUP_NAME_MAX } = require('@shared/groups') as typeof import('@shared/groups')
+
+  test('its name is kept tidy, and a name of spaces is no name', () => {
+    expect(groupName('  Weekend   trip ')).toBe('Weekend trip')
+    expect(groupName('   ')).toBe('')
+    expect(groupName('x'.repeat(GROUP_NAME_MAX + 9))).toHaveLength(GROUP_NAME_MAX)
+  })
+
+  test('exiting one with others in it is an exit, and they are told they can come back', () => {
+    const w = exitWords('Weekend trip', false)
+    expect(w.title).toBe('Exit "Weekend trip"?')
+    expect(w.button).toBe('Exit group')
+    expect(w.text).toMatch(/come back with its invite link/)
+  })
+
+  test('exiting one alone deletes it, and the person is told so before', () => {
+    const w = exitWords('Weekend trip', true)
+    expect(w.title).toBe('Delete "Weekend trip"?')
+    expect(w.button).toBe('Delete group')
+    expect(w.text).toMatch(/deletes the group and everything said in it/)
+  })
+})
+
+describe('a human check that fails or stays silent', () => {
+  const { retryAfter, CHECK_SILENCE_MS } = require('../src/lib/check-rules') as typeof import('../src/lib/check-rules')
+
+  test('is asked again by itself a few times, each wait longer than the last', () => {
+    expect(retryAfter(0)).toBe(2000)
+    expect(retryAfter(1)).toBe(4000)
+    expect(retryAfter(2)).toBe(8000)
+  })
+
+  test('and then the app stops and says so, for the person to try again', () => {
+    expect(retryAfter(3)).toBeUndefined()
+    expect(retryAfter(9)).toBeUndefined()
+  })
+
+  test('silence is given time before it counts as a failure', () => {
+    expect(CHECK_SILENCE_MS).toBeGreaterThanOrEqual(15000)
+  })
+})

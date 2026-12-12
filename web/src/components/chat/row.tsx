@@ -38,15 +38,8 @@ export interface ChatRow {
   alone?: boolean
 }
 
-/**
- * What exiting a group is called and what it does, asked before it is done: said once here for the list and for
- * the group's own screen. Someone alone in a group is deleting it, with everything said in it, and is told so.
- */
-export function exitWords(name: string, alone: boolean): { title: string; text: string; button: string } {
-  return alone
-    ? { title: `Delete "${name}"?`, text: 'You are the only one in it, so exiting deletes the group and everything said in it. Its invite link stops working. This cannot be undone.', button: 'Delete group' }
-    : { title: `Exit "${name}"?`, text: 'You stop getting its messages, and the others see that you left. You can come back with its invite link.', button: 'Exit group' }
-}
+// What exiting a group is called and what it does is the app's too (shared/groups.ts).
+export { exitWords } from '../../../../shared/groups.ts'
 export type RowAction = 'unread' | 'read' | 'pin' | 'unpin' | 'mute' | 'unmute' | 'archive' | 'unarchive' | 'leave' | 'more'
 
 /** What a row's swipes show on an iPhone, as WhatsApp's: Unread and Pin to the right, More and Archive to the left. */

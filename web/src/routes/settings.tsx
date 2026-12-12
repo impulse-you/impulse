@@ -3,6 +3,7 @@
 // opening a page of its own (owner, 2026-12-05: "it's just cluttered, unclutter it smartly"). Those pages are in
 // settings-pages.tsx and are exported from here, so they arrive in the same file of code as Settings and a row
 // opens its page at once.
+import { ready, SOON_HEADING, soonLabel } from '../../../shared/connectors.ts'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -219,7 +220,7 @@ export function Settings() {
         {connectors.data ? (
           <>
             {/* What works today first, with its logo; what is on the way is folded away below, with no logo. */}
-            {connectors.data.connectors.filter((c) => c.connected || c.available).map((c) => (
+            {connectors.data.connectors.filter(ready).map((c) => (
               <div key={c.id}>
                 <Row
                   wide
@@ -278,16 +279,16 @@ export function Settings() {
                 ) : null}
               </div>
             ))}
-            {connectors.data.connectors.some((c) => !c.connected && !c.available) ? (
+            {connectors.data.connectors.some((c) => !ready(c)) ? (
               <details className="group">
                 <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 py-3 text-sm text-ink-soft [&::-webkit-details-marker]:hidden">
-                  More coming soon
+                  {SOON_HEADING}
                   <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden />
                 </summary>
                 <ul className="divide-y divide-line/70 border-t border-line/70">
-                  {connectors.data.connectors.filter((c) => !c.connected && !c.available).map((c) => (
+                  {connectors.data.connectors.filter((c) => !ready(c)).map((c) => (
                     <li key={c.id} className="px-4 py-3">
-                      <div className="text-[15px] font-medium">{c.name}<Tag>{c.beta ? 'Beta, coming soon' : 'Coming soon'}</Tag></div>
+                      <div className="text-[15px] font-medium">{c.name}<Tag>{soonLabel(c)}</Tag></div>
                       <div className="text-sm leading-relaxed text-ink-soft">{c.description}</div>
                     </li>
                   ))}
