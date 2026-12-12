@@ -21,6 +21,7 @@ interface FileItem { id: string; title: string; at: string; kind: string; public
 const LOOKS: Array<{ value: ThemeChoice; label: string }> = [{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]
 
 export default function Settings() {
+  const [wrote, setWrote] = useState(0)
   const { c, dark, choice, setChoice } = useTheme()
   const session = useSession()
   const me = session.me
@@ -73,9 +74,10 @@ export default function Settings() {
       </View>
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, gap: 16 }}>
         <View style={{ alignItems: 'center', gap: 12, paddingTop: 14, paddingBottom: 8 }}>
-          <View style={[{ width: 84, height: 84, borderRadius: 42, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center' }, ring(c, dark)]}>
-            <Mark size={84} />
-          </View>
+          {/* A tap on the mark writes "im" once, as the pen does while Impulse replies (the owner, 2026-12-12). */}
+          <Pressable accessibilityRole="button" accessibilityLabel="Impulse" onPress={() => setWrote((n) => n + 1)} style={[{ width: 84, height: 84, borderRadius: 42, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center' }, ring(c, dark)]}>
+            <Mark size={84} wrote={wrote} />
+          </Pressable>
           <T accessibilityRole="header" style={{ fontFamily: F.semi, fontSize: 24, lineHeight: 30 }}>Impulse</T>
         </View>
 

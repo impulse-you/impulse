@@ -2,7 +2,8 @@
 // from the same numbers as the web client's and the pictures Android shows, so there is one mark everywhere.
 //
 // While Impulse works the pen writes the mark again and again: the stroke is drawn from its start to its end, rests,
-// and starts over. With "reduce motion" on in the phone's settings it stays still.
+// and starts over. Each time `wrote` changes it is written once (a tap on the mark in Settings). With "reduce motion"
+// on in the phone's settings it stays still.
 import { useEffect } from 'react'
 import Animated, { cancelAnimation, Easing, useAnimatedProps, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated'
 import Svg, { Circle, G, Path } from 'react-native-svg'
@@ -19,7 +20,7 @@ const SCALE = 0.84
  * `size` is the whole picture's width. With `disc` it sits on a round surface with a hairline, as an avatar. Without,
  * it is the mark alone, for a button that already has its own round surface.
  */
-export function Mark({ size, working = false, disc = true }: { size: number; working?: boolean; disc?: boolean }) {
+export function Mark({ size, working = false, disc = true, wrote = 0 }: { size: number; working?: boolean; disc?: boolean; wrote?: number }) {
   const { c } = useTheme()
   const still = useReducedMotion()
   const offset = useSharedValue(0)
@@ -33,6 +34,12 @@ export function Mark({ size, working = false, disc = true }: { size: number; wor
     }
     return () => cancelAnimation(offset)
   }, [working, still, offset])
+  // Written once more, from nothing to whole, each time it is asked (not while it is already writing again and again).
+  useEffect(() => {
+    if (!wrote || working || still) return
+    offset.value = LENGTH
+    offset.value = withTiming(0, { duration: MARK_WRITE_MS * (1 - MARK_WRITE_REST), easing: Easing.inOut(Easing.ease) })
+  }, [wrote, working, still, offset])
   const written = useAnimatedProps(() => ({ strokeDashoffset: offset.value }))
   const scale = disc ? SCALE : 1
   const pad = (MARK_BOX * (1 - scale)) / 2
