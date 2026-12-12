@@ -805,7 +805,8 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
           </div>
         ) : null}
         {chat.loaded && !all.length ? <Welcome isGroup={isGroup} onPick={sendText} /> : null}
-        {!isGroup && chat.loaded ? (
+        {/* Said once at the top of their own chat, not again in each of its threads. */}
+        {!isGroup && !topic && chat.loaded ? (
           <div className="mx-auto my-3 max-w-sm rounded-[11px] bg-[var(--chat-note)] px-3 py-2 text-center text-[12.5px] leading-snug text-[var(--chat-ink-soft)]">
             Your whole conversation with Impulse, from every app, is here. Messages sent on WhatsApp, Messages, Telegram or email are marked.
           </div>

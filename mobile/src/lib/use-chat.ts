@@ -51,6 +51,9 @@ export function useChat(thread: string, topic?: string, onTopic?: (id: string) =
   const key = topic ? `${thread}:${topic}` : thread
   const heard = useRef(onTopic)
   heard.current = onTopic
+  // Replies written on this screen: only one of those opens its thread. One kept from before and sent again when the
+  // chat opens (the screen was left before its answer came) must not pull the person back into a thread they closed.
+  const written = useRef(new Set<string>())
 
   const poll = useCallback(async () => {
     try {
@@ -186,7 +189,7 @@ export function useChat(thread: string, topic?: string, onTopic?: (id: string) =
       const r = await api<{ topic?: string }>('/chat/send', { ...p.body, ...(inGroup ? { thread } : {}), ...(topic ? { topic } : {}) })
       etag.current = undefined
       // A reply that started a thread, or joined one: the screen becomes that thread.
-      if (r?.topic && p.body.startTopic) heard.current?.(r.topic)
+      if (r?.topic && p.body.startTopic && written.current.delete(p.cid)) heard.current?.(r.topic)
       void refresh().catch(() => undefined)
     } catch (e) {
       // A message the server refused for good (too long, not allowed) is marked failed too: the person sees why.
@@ -210,6 +213,7 @@ export function useChat(thread: string, topic?: string, onTopic?: (id: string) =
   const send = useCallback((p: Omit<Pending, 'cid' | 'at' | 'body'> & { body: Record<string, unknown>; cid?: string }) => {
     const cid = p.cid ?? Crypto.randomUUID()
     const one: Pending = { ...p, cid, at: new Date().toISOString(), body: { ...p.body, id: cid } }
+    written.current.add(cid)
     setPending((all) => [...all, one])
     void deliver(one)
     return cid
@@ -239,6 +243,7 @@ export function useChat(thread: string, topic?: string, onTopic?: (id: string) =
   const sendWith = useCallback((p: Omit<Pending, 'cid' | 'at' | 'body'>, todo: Work) => {
     const cid = Crypto.randomUUID()
     const one: Pending = { ...p, cid, at: new Date().toISOString(), body: {}, progress: 0 }
+    written.current.add(cid)
     works.current.set(cid, todo)
     setPending((all) => [...all, one])
     void work(one)

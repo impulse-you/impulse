@@ -72,6 +72,9 @@ export function useChat(thread: string, topic?: string, onTopic?: (id: string) =
   const key = topic ? `${thread}:topic:${topic}` : thread
   const heard = useRef(onTopic)
   heard.current = onTopic
+  // Replies written on this screen: only one of those opens its thread. One kept from before and sent again when the
+  // chat opens (the page was left before its answer came) must not pull the person back into a thread they closed.
+  const written = useRef(new Set<string>())
   // What the phone already holds of this chat is shown at once; the server's answer follows behind it (lib/chat-cache.ts).
   const [cached] = useState(() => readCache(key))
   const [items, setItems] = useState<ChatItem[]>(() => cached?.items ?? [])
@@ -208,7 +211,7 @@ export function useChat(thread: string, topic?: string, onTopic?: (id: string) =
         const r = await api<{ topic?: string }>('/chat/send', { ...p.body, ...(inGroup ? { thread } : {}), ...(topic ? { topic } : {}) })
         etag.current = undefined
         // A reply that started a thread, or joined one: the page becomes that thread.
-        if (r?.topic && p.body.startTopic) heard.current?.(r.topic)
+        if (r?.topic && p.body.startTopic && written.current.delete(p.cid)) heard.current?.(r.topic)
         void refresh().catch(() => {})
       } catch (e) {
         // A message the server refused for good (too long, not allowed) is marked failed too: the person sees why.
@@ -233,6 +236,7 @@ export function useChat(thread: string, topic?: string, onTopic?: (id: string) =
     (p: Omit<Pending, 'cid' | 'at' | 'body'> & { body: Record<string, unknown>; cid?: string }) => {
       const cid = p.cid ?? newId()
       const one: Pending = { ...p, cid, at: new Date().toISOString(), body: { ...p.body, id: cid } }
+      written.current.add(cid)
       setPending((all) => [...all, one])
       void deliver(one)
       return cid
@@ -253,7 +257,7 @@ export function useChat(thread: string, topic?: string, onTopic?: (id: string) =
   )
 
   /** Shows a message written elsewhere on this device (a file still uploading) before it is sent. */
-  const hold = useCallback((p: Pending) => setPending((all) => [...all.filter((x) => x.cid !== p.cid), p]), [])
+  const hold = useCallback((p: Pending) => (written.current.add(p.cid), setPending((all) => [...all.filter((x) => x.cid !== p.cid), p])), [])
   const drop = useCallback((cid: string) => setPending((all) => all.filter((x) => x.cid !== cid)), [])
 
   const react = useCallback(
