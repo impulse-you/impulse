@@ -1,6 +1,7 @@
 // Connections (R10.4, R10.18): your link to connect, pending requests,
 // trusted people with what each may see, blocked people, and the switch that
 // pauses agent-to-agent messages for the whole account.
+import { REACH } from '../../../shared/trusted.ts'
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { canChat } from '@/lib/install'
@@ -65,7 +66,7 @@ export function Connections() {
       {heading}
 
       <Section title="Agent messages">
-        <Row title={d.connectionsOn ? 'Active' : 'Paused'} detail={d.connectionsOn ? 'Your Impulse can talk to each connection’s Impulse.' : 'No one’s Impulse can reach yours, and yours reaches none.'}>
+        <Row title={d.connectionsOn ? 'Active' : 'Paused'} detail={d.connectionsOn ? REACH.on : REACH.off}>
           <Switch
             checked={d.connectionsOn}
             aria-label="Agent messages"
