@@ -14,7 +14,7 @@ import { reason } from '../lib/api'
 import { ready, type Picked } from '../lib/attach'
 import { sizeOf, upload } from '../lib/upload'
 import { openLink } from '../lib/open'
-import { useChat } from '../lib/use-chat'
+import { useChat, type ThreadInfo } from '../lib/use-chat'
 import { rowsOf, type Row } from './rows'
 import { readWords, type Status } from './status'
 import { F, useTheme } from '../theme'
@@ -42,7 +42,7 @@ export function StatusLine({ status }: { status: Status }) {
 export interface ConversationProps {
   thread: string
   /** What floats over the top of the conversation (the round buttons), given whether Impulse is working. */
-  top: (o: { busy: boolean; title?: string | undefined }) => ReactNode
+  top: (o: { busy: boolean; title?: string | undefined; info?: ThreadInfo | undefined; refresh: () => void }) => ReactNode
   /** How much room the floating top takes, so the oldest message can scroll clear of it. */
   topHeight: number
 }
@@ -154,7 +154,7 @@ export function Conversation({ thread, top, topHeight }: ConversationProps) {
             }
           />
         )}
-        {top({ busy: chat.busy, title: chat.info?.title })}
+        {top({ busy: chat.busy, title: chat.info?.title, info: chat.info, refresh: () => void chat.refresh().catch(() => undefined) })}
         {away ? (
           <Round label="Go to the newest message" onPress={toNewest} style={{ position: 'absolute', right: 16, bottom: 12 }}>
             <ArrowDown size={20} color={c.ink} />
