@@ -62,6 +62,7 @@ const ConnectWhatsApp = lazyRouteComponent(() => import('./routes/connect-whatsa
 const LinkICloud = lazyRouteComponent(() => import('./routes/link-icloud'), 'LinkICloud')
 const Shortcut = lazyRouteComponent(() => import('./routes/shortcut'), 'Shortcut')
 const Admin = lazyRouteComponent(() => import('./routes/admin'), 'Admin')
+const Design = lazyRouteComponent(() => import('./routes/design'), 'Design')
 const PageShare = lazyRouteComponent(() => import('./routes/page-share'), 'PageShare')
 const ImpulseChat = lazyRouteComponent(() => import('./routes/chats'), 'ImpulseChatPage')
 const GroupChat = lazyRouteComponent(() => import('./routes/chats'), 'GroupChatPage')
@@ -171,8 +172,10 @@ const retiredReminders = createRoute({ getParentRoute: () => workspace, path: '/
 const vault = createRoute({ getParentRoute: () => workspace, path: '/vault', component: Vault })
 const connections = createRoute({ getParentRoute: () => workspace, path: '/connections', component: Connections })
 const admin = createRoute({ getParentRoute: () => workspace, path: '/admin', component: Admin })
+// The design system's catalog, for the owner (issue #394, docs/design.md).
+const design = createRoute({ getParentRoute: () => workspace, path: '/design', component: Design })
 
-const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, connectWa, linkICloud, shortcut, profile, getStarted, retiredStep, invite, pageShare, index, workspace.addChildren([chat, joinGroup, topicChat, groupChat, chats, settings, ...settingsPages, retiredMemory, retiredReminders, vault, connections, admin])])
+const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, connectWa, linkICloud, shortcut, profile, getStarted, retiredStep, invite, pageShare, index, workspace.addChildren([chat, joinGroup, topicChat, groupChat, chats, settings, ...settingsPages, retiredMemory, retiredReminders, vault, connections, admin, design])])
 /** Something in a page broke while drawing. Say so plainly and offer the way out, not a blank screen. */
 function Broken({ reset }: { reset: () => void }) {
   return (
