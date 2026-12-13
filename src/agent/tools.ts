@@ -92,6 +92,9 @@ export function localToDate(s: string, timeZone: string): Date {
 export const MEMORY_TIDY_AT = 60
 
 /** What a page calls the person it was made for. */
+/** How many tasks a check-in or the morning brief may begin on its own for one person in a day. */
+export const OWN_WORK_A_DAY = 2
+
 export const firstName = (u: User): string | undefined => u.name?.trim().split(/\s+/)[0] || undefined
 
 /** The original name of a file they sent, when it came with one. */
@@ -338,6 +341,9 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         const held = await heldFor(user.id, state.fired, str(i.reply_to))
         if (held && !held.sites.length) return `Not started. They have saved no sign-in for ${held.site || 'that service'}, so this is not done without their word. Tell them what is due and by when, offer to do it for them, and say what you would need (their sign-in for the service, saved in the vault, never typed in chat).`
         const onItsOwn = !!held || (!i.reply_to && !state.userScheduled && ['checkin', 'finding', 'reminder', 'brief'].includes(state.origin))
+        // Reading and drafting ahead of a check-in or the morning brief (a doc that needs a file read) is kept to a few a
+        // day for one person, so work nobody asked for never crowds out what they do ask for.
+        if (onItsOwn && !held && !state.userScheduled && (state.origin === 'checkin' || state.origin === 'brief') && !(await allow(`ownwork:${user.id}`, OWN_WORK_A_DAY, windows.DAY))) return `Not started: you have already begun ${OWN_WORK_A_DAY} things on your own for them today. Offer it in your message instead, and start it if they say so.`
         const instructions = `${String(i.instructions)}${given.length ? `\n\nLinks the person (or group) gave, use these first: ${given.join(' ')}` : ''}${forGroup}${onItsOwn ? `\n\n${ON_ITS_OWN}\n${ON_ITS_OWN_RULES}` : ''}${held ? `\n${onlyOnLine(held.sites)}` : ''}`
         const t = await tasks.create(user.id, String(i.title), str(i.reply_to) ?? null, state.channel ?? null, instructions, i.fast !== true)
         // A yes ahead of time named here belongs to this task, or to the schedule that went off for it.
@@ -662,7 +668,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'set_pace',
-      description: 'Set how much the person hears from you unasked, when they say so: pace "less" (work they asked for and things with a clock on them; no check-ins), "more" (the defaults plus now and then a useful idea), "urgent" (only what cannot wait) or "normal" (the defaults). turn_off and turn_on switch one kind: "nightly" (the note the night before something is on), "thursday" (the weekend check-in), "mail" (mail that needs them), "follow_ups" (a word after something you helped with), "ideas". Reminders they asked for, results of work, questions you are blocked on, things they asked you to watch and connection requests always come through. Takes effect at once.',
+      description: 'Set how much the person hears from you unasked, when they say so: pace "less" (work they asked for and things with a clock on them; no check-ins), "more" (the defaults plus now and then a useful idea), "urgent" (only what cannot wait) or "normal" (the defaults). turn_off and turn_on switch one kind: "nightly" (the note the night before something is on), "thursday" (the weekend check-in), "mail" (mail that needs them), "follow_ups" (a word after something you helped with), "ideas", "prep_docs" (a doc you make them ahead of a meeting or a call), "morning" (the morning message with what is on their plate). Reminders they asked for, results of work, questions you are blocked on, things they asked you to watch and connection requests always come through. Takes effect at once.',
       input_schema: { type: 'object', properties: { pace: { type: 'string', enum: ['more', 'normal', 'less', 'urgent'] }, turn_off: { type: 'array', items: { type: 'string', enum: Object.keys(SWITCHES) } }, turn_on: { type: 'array', items: { type: 'string', enum: Object.keys(SWITCHES) } } }, additionalProperties: false },
       async run(i) {
         const now = prefsOf(await users.byId(user.id))

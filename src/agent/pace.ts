@@ -26,11 +26,13 @@
 export type Pace = 'more' | 'normal' | 'less' | 'urgent'
 /** What an unprompted message is about. */
 /** `people`: the one-time suggestion to bring the people they plan with (see people/nudge.ts). */
-export type Kind = 'work' | 'time_sensitive' | 'mail' | 'night_before' | 'weekend' | 'follow_up' | 'idea' | 'people'
-export const KINDS: Kind[] = ['work', 'time_sensitive', 'mail', 'night_before', 'weekend', 'follow_up', 'idea', 'people']
+/** `prep`: a doc made unasked before an event that matters, with its link (worker.ts initiativeCheck, pages/doc.ts). */
+/** `brief`: the morning message, prepared overnight (brief/). */
+export type Kind = 'work' | 'time_sensitive' | 'mail' | 'night_before' | 'weekend' | 'follow_up' | 'idea' | 'people' | 'prep' | 'brief'
+export const KINDS: Kind[] = ['work', 'time_sensitive', 'mail', 'night_before', 'weekend', 'follow_up', 'idea', 'people', 'prep', 'brief']
 
 /** The kinds a person can turn off by name, as they would say it. */
-export const SWITCHES: Record<string, Kind> = { nightly: 'night_before', thursday: 'weekend', mail: 'mail', follow_ups: 'follow_up', ideas: 'idea' }
+export const SWITCHES: Record<string, Kind> = { nightly: 'night_before', thursday: 'weekend', mail: 'mail', follow_ups: 'follow_up', ideas: 'idea', prep_docs: 'prep', morning: 'brief' }
 
 export interface Proactive {
   pace?: Pace
@@ -47,10 +49,10 @@ const AT_PACE: Record<Pace, Kind[]> = {
   urgent: ['time_sensitive'],
   // What they asked for and what has a clock on it; no check-ins.
   less: ['work', 'time_sensitive', 'mail'],
-  // Instinct's defaults.
-  normal: ['work', 'time_sensitive', 'mail', 'night_before', 'weekend', 'follow_up', 'people'],
+  // Instinct's defaults: its morning message, and a doc made ahead of what matters (the owner's recording, 2026-12-13).
+  normal: ['work', 'time_sensitive', 'mail', 'night_before', 'weekend', 'follow_up', 'people', 'prep', 'brief'],
   // The same, and now and then a useful idea.
-  more: ['work', 'time_sensitive', 'mail', 'night_before', 'weekend', 'follow_up', 'idea', 'people'],
+  more: ['work', 'time_sensitive', 'mail', 'night_before', 'weekend', 'follow_up', 'idea', 'people', 'prep', 'brief'],
 }
 
 /** Whether something of this kind may be raised unasked with this person, given the pace they set. */

@@ -541,6 +541,8 @@ export const pages = {
   /** Every one of a person's page ids (to erase what is kept under each with the account). */
   ids: async (userId: string): Promise<string[]> => (await orm().select({ id: table.id }).from(table).where(eq(table.userId, userId))).map((r) => r.id),
   list: (userId: string) => orm().select().from(table).where(eq(table.userId, userId)).orderBy(desc(table.updatedAt)).limit(30),
+  /** Their docs changed in the last `days` days, newest first, for what a wake knows of its earlier work. */
+  recentDocs: (userId: string, days = 7) => orm().select({ id: table.id, title: table.title, sourceRef: table.sourceRef, madeUnasked: table.madeUnasked, updatedAt: table.updatedAt }).from(table).where(and(eq(table.userId, userId), eq(table.kind, 'doc'), sql`${table.updatedAt} > now() - ${days} * interval '1 day'`)).orderBy(desc(table.updatedAt)).limit(10),
   /**
    * A person's files, newest first, a page at a time: `limit` of them changed before `before`. One more than asked
    * is read, to say whether there are more. Their rows are found by pages_user_id; one person has tens of them.

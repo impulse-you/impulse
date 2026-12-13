@@ -129,7 +129,8 @@ export async function syncCalendar(connectorId: string, o: { full?: boolean; now
 // ---- Reading the calendar -----------------------------------------------------------------------------------
 
 /** An event as the background readers print it. `start` is Google's: a date-time with its offset, or a date. */
-export interface CalEvent { start: string; title: string; location?: string; attendees?: number; repeats?: boolean }
+/** One event as the readers see it. `id` is Google's event id, so a doc made for it can name it (pages.sourceRef). */
+export interface CalEvent { id?: string; start: string; title: string; location?: string; attendees?: number; repeats?: boolean }
 
 /** A moment as a date-time in a zone, with that zone's offset ("2026-12-07T09:30:00+05:30"). */
 export function isoIn(d: Date, timeZone: string): string {
@@ -168,9 +169,12 @@ async function trustedCopy(userId: string, account: string | undefined, now: Dat
  * the call is acting on (currentAccount), or the main one. From the copy when it can be trusted, otherwise from Google
  * exactly as the readers did before. Times from the copy are given in `timeZone`.
  */
-export async function upcomingEvents(userId: string, from: Date, to: Date, o: { max: number; account?: string; timeZone?: string; now?: Date }): Promise<CalEvent[]> {
+export async function upcomingEvents(userId: string, from: Date, to: Date, o: { max: number; account?: string; timeZone?: string; now?: Date; copyOnly?: boolean }): Promise<CalEvent[]> {
   const account = (o.account ?? currentAccount.getStore())?.toLowerCase()
   const copy = await trustedCopy(userId, account, o.now ?? new Date())
+  // A read made on every wake or check asks Google nothing: with no live copy it finds nothing (AGENTS: Google is
+  // read by push, and the copy is live for everyone really active).
+  if (!copy && o.copyOnly) return []
   if (copy) {
     // An all-day event holds its dates as midnight UTC (schema.ts), and lasts from the start of its first day to the
     // start of the day after its last in the person's own zone, as Google reads it in the calendar's: compared as
@@ -183,6 +187,7 @@ export async function upcomingEvents(userId: string, from: Date, to: Date, o: { 
           ELSE e.starts < $4 AND e.ends > $3 END
       ORDER BY e.starts, e.event_id LIMIT $5`, [userId, copy, from, to, o.max])
     return rows.map((r) => ({
+      id: r.eventId,
       start: r.allDay ? r.starts.toISOString().slice(0, 10) : isoIn(r.starts, o.timeZone ?? 'UTC'),
       title: r.title,
       ...(r.location ? { location: r.location } : {}),
@@ -192,6 +197,7 @@ export async function upcomingEvents(userId: string, from: Date, to: Date, o: { 
   const read = () => gapi(userId, `${CAL}?singleEvents=true&orderBy=startTime&maxResults=${o.max}&timeMin=${from.toISOString()}&timeMax=${to.toISOString()}`)
   const d = o.account ? await currentAccount.run(o.account, read) : await read()
   return ((d.items ?? []) as Json[]).map((e) => ({
+    ...(e.id ? { id: String(e.id) } : {}),
     start: String(e.start?.dateTime ?? e.start?.date),
     title: String(e.summary ?? ''),
     ...(e.location ? { location: String(e.location) } : {}),
