@@ -77,6 +77,7 @@ function standIn(page, state) {
     if (path === '/api/pages') return json({ more: false, items: [{ id: 'p1', title: 'A weekend in the hills, two hotels compared', at: minutesAgo(60 * 24), kind: 'page', public: false, link: 'https://app.impulse.you/p/p1' }, { id: 'p2', title: 'A 7-day vegetarian meal plan', at: minutesAgo(60 * 24 * 10), kind: 'page', public: true, link: 'https://files.impulse.you/p2-meal-plan' }] })
     if (path === '/api/tasks') return json({ items: TASKS })
     if (path === '/api/tasks/t1-suggested') return json(TASK)
+    if (path === '/api/questions/q1') return json({ id: 'q1', text: 'Which mentor slot should I book for you?', options: [{ label: 'Yogesh, Mon 8:20 PM', reason: 'Investor pitch mentor, two days before your call.' }, { label: 'Nrupul, Tue 8:00 PM', reason: 'Tech and finance mentor, one day before your call.' }], answered: false })
     if (path === '/api/chats') return json({ chats: [{ id: 'impulse', name: 'Impulse', isGroup: false, unread: 0 }, ...(state.groups ?? [])] })
     if (path === '/api/chat/search') return json({ items: [{ id: 's1', at: minutesAgo(60 * 30), from: 'impulse', text: 'Dinner is booked for 8 at the place by the lake.', thread: 'impulse', chat: 'Impulse' }, { id: 's2', at: minutesAgo(60 * 80), from: 'me', text: 'Can you move dinner to Saturday?', thread: 'g1', chat: 'Weekend trip' }] })
     if (path === '/api/chat/stream') return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'text/event-stream' }, body: 'data: {"t":"ready"}\n\n' })
@@ -139,6 +140,7 @@ for (const dark of [false, true]) {
     impulse('k5', 3, 'A weekend in the hills', { card: { kind: 'file', page: 'p1', title: 'A weekend in the hills, two hotels compared', link: 'https://app.impulse.you/p/p1' } }),
   ]
   await look('15-cards', { dark, signedIn: true, state: { chat: { items: withCards } } })
+  await look('24-choice-task', { dark, signedIn: true, state: { chat: { items: [impulse('c1', 5, 'Compare car insurance renewal options', { card: { kind: 'task', task: 't1-suggested' } }), impulse('c2', 4, 'Which mentor slot should I book for you?', { card: { kind: 'choice', question: 'q1' } })] } } })
   const toSettings = async (page) => { await page.getByLabel('Settings').click(); await page.waitForTimeout(900) }
   const row = (name) => async (page) => { await toSettings(page); await page.getByText(name, { exact: true }).click(); await page.waitForTimeout(1000) }
   await look('16-account', { dark, signedIn: true, act: row('Your account') })
