@@ -33,14 +33,14 @@ export default function Tasks() {
     <Screen edges={['top']}>
       <SheetTop title="Tasks" onClose={() => router.back()} back={<ChevronLeft size={22} color={c.ink} />} />
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, gap: 12 }}>
-        {list.isLoading ? <ActivityIndicator color={c.inkFaint} style={{ marginTop: 30 }} /> : null}
+        {list.isLoading ? <ActivityIndicator color={c.inkFaint} style={{ marginTop: 32 }} /> : null}
         {list.isError ? <T tone="soft" style={{ textAlign: 'center', padding: 24 }}>Your tasks could not be loaded. Check your connection.</T> : null}
         {list.data
           ? GROUPS.map((g) => {
               const rows = items.filter((t) => taskGroup(t.status) === g.id)
               if (!rows.length && !g.empty) return null
               return (
-                <View key={g.id} style={{ gap: 10 }}>
+                <View key={g.id} style={{ gap: 12 }}>
                   <Heading>{rows.length ? `${g.title} · ${rows.length}` : g.title}</Heading>
                   {rows.length ? (
                     <Card>
@@ -49,7 +49,7 @@ export default function Tasks() {
                       ))}
                     </Card>
                   ) : (
-                    <T tone="soft" style={{ paddingHorizontal: 6 }}>{g.empty}</T>
+                    <T tone="soft" style={{ paddingHorizontal: 8 }}>{g.empty}</T>
                   )}
                 </View>
               )

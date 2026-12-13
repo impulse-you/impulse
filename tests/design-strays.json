@@ -35,6 +35,9 @@
   "web/src/routes/signin.tsx": {
     "drawn": 1
   },
+  "web/src/routes/tasks.tsx": {
+    "drawn": 1
+  },
   "web/src/styles.css": {
     "drawn": 7
   }

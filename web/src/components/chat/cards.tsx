@@ -27,22 +27,22 @@ export function ChoiceCard({ id }: { id: string }) {
     void attempt(async () => qc.setQueryData(['choice', id], await api<Choice>(`/questions/${encodeURIComponent(id)}`, { pick: picked === -1 ? null : picked }))).finally(() => setBusy(false))
   }
   return (
-    <fieldset className="w-[20rem] max-w-full space-y-1 rounded-2xl bg-surface p-4 text-ink ring-1 ring-line">
+    <fieldset className="w-[20rem] max-w-full space-y-1 rounded-card bg-surface p-4 text-ink ring-1 ring-line">
       <legend className="sr-only">{v.text}</legend>
       <p className="mb-2 font-medium">{v.text}</p>
       {rows.map((r) => (
-        <label key={r.n} className={cn('flex cursor-pointer items-center gap-3 rounded-xl px-1 py-2', v.answered && chosen !== r.n ? 'opacity-50' : '', v.answered ? 'cursor-default' : 'hover:bg-mist')}>
+        <label key={r.n} className={cn('flex cursor-pointer items-center gap-3 rounded-card px-1 py-2', v.answered && chosen !== r.n ? 'opacity-50' : '', v.answered ? 'cursor-default' : 'hover:bg-mist')}>
           <span className="min-w-0 flex-1">
             <span className="block">{r.label}</span>
-            {r.reason ? <span className="block text-sm text-ink-soft">{r.reason}</span> : null}
+            {r.reason ? <span className="block text-small text-ink-soft">{r.reason}</span> : null}
           </span>
           <input type="radio" name={`choice-${id}`} className="size-5 accent-[var(--color-ink)]" checked={chosen === r.n} disabled={v.answered} onChange={() => setPicked(r.n)} />
         </label>
       ))}
       {v.answered ? (
-        <p className="pt-1 text-center text-sm text-ink-soft">{v.chose === null || v.chose === undefined ? 'You said not yet.' : 'Your answer is the go-ahead for that one.'}</p>
+        <p className="pt-1 text-center text-small text-ink-soft">{v.chose === null || v.chose === undefined ? 'You said not yet.' : 'Your answer is the go-ahead for that one.'}</p>
       ) : (
-        <button type="button" disabled={picked === undefined || busy} onClick={confirm} className="mt-2 h-11 w-full rounded-full bg-ink text-sm font-medium text-paper disabled:bg-mist disabled:text-ink-faint">
+        <button type="button" disabled={picked === undefined || busy} onClick={confirm} className="mt-2 h-11 w-full rounded-full bg-ink text-small font-medium text-paper disabled:bg-mist disabled:text-ink-faint">
           {busy ? 'Sending' : 'Confirm'}
         </button>
       )}
@@ -64,17 +64,17 @@ export function TaskCard({ id }: { id: string }) {
     }).finally(() => setBusy(false))
   }
   return (
-    <div className="w-[20rem] max-w-full space-y-2.5 rounded-2xl bg-surface p-4 text-ink ring-1 ring-line">
-      <span className="grid size-9 place-items-center rounded-xl ring-1 ring-line" aria-hidden><Lightbulb className="size-[18px]" /></span>
+    <div className="w-[20rem] max-w-full space-y-2.5 rounded-card bg-surface p-4 text-ink ring-1 ring-line">
+      <span className="grid size-9 place-items-center rounded-card ring-1 ring-line" aria-hidden><Lightbulb className="size-[18px]" /></span>
       <Link to="/t/$id" params={{ id }} className="block font-medium hover:underline">{t.title}</Link>
-      {t.why ? <p className="line-clamp-4 text-sm text-ink-soft">{t.why}</p> : null}
+      {t.why ? <p className="line-clamp-4 text-small text-ink-soft">{t.why}</p> : null}
       {t.can.start ? (
         <div className="flex gap-2 pt-1">
-          <button type="button" disabled={busy} onClick={() => act('hide')} className="h-11 flex-1 rounded-full text-sm font-medium ring-1 ring-line hover:bg-mist">Hide</button>
-          <button type="button" disabled={busy} onClick={() => act('start')} className="h-11 flex-1 rounded-full bg-ink text-sm font-medium text-paper">Start</button>
+          <button type="button" disabled={busy} onClick={() => act('hide')} className="h-11 flex-1 rounded-full text-small font-medium ring-1 ring-line hover:bg-mist">Hide</button>
+          <button type="button" disabled={busy} onClick={() => act('start')} className="h-11 flex-1 rounded-full bg-ink text-small font-medium text-paper">Start</button>
         </div>
       ) : (
-        <p className="text-sm text-ink-faint">{TASK_LABEL[t.status]}</p>
+        <p className="text-small text-ink-faint">{TASK_LABEL[t.status]}</p>
       )}
     </div>
   )
