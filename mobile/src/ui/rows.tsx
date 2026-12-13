@@ -62,12 +62,16 @@ export function Row({ icon, label, sub, value, right, danger, onPress, disabled 
   )
 }
 
+/** A switch's track and knob: the knob sits in the middle of the track, the same gap all round. */
+const TRACK = 28
+const KNOB = 22
+
 /** A switch in Impulse's look: a pill that is the ink when on, with a knob the colour of the paper. */
 export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange: (next: boolean) => void; label: string; disabled?: boolean }) {
   const { c } = useTheme()
   return (
-    <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: on, disabled: !!disabled }} aria-checked={on} disabled={disabled} onPress={() => onChange(!on)} hitSlop={10} style={{ width: 46, height: 28, borderRadius: 14, padding: 4, backgroundColor: on ? c.on : c.field, opacity: disabled ? 0.5 : 1, alignItems: on ? 'flex-end' : 'flex-start' }}>
-      <View style={{ width: 22, height: 22, borderRadius: RADIUS.round, backgroundColor: c.paper }} />
+    <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: on, disabled: !!disabled }} aria-checked={on} disabled={disabled} onPress={() => onChange(!on)} hitSlop={10} style={{ width: 46, height: TRACK, borderRadius: RADIUS.round, padding: (TRACK - KNOB) / 2, backgroundColor: on ? c.on : c.field, opacity: disabled ? 0.5 : 1, alignItems: on ? 'flex-end' : 'flex-start' }}>
+      <View style={{ width: KNOB, height: KNOB, borderRadius: RADIUS.round, backgroundColor: c.paper }} />
     </Pressable>
   )
 }

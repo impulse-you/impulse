@@ -83,3 +83,11 @@ test('a focus ring takes its colour only while it shows, never the field\'s rest
   const loose = walk(new URL('../web/src/', import.meta.url)).flatMap((s) => [...s.matchAll(/(\S+:)ring-\d+ ring-\[/g)].map((m) => m[0]))
   assert.deepEqual(loose, [])
 })
+
+test("the app's switch keeps its knob in the middle of its track", () => {
+  // The review of #401: the track's padding moved from 3 to 4 onto the spacing scale, which left 20 for a 22 knob.
+  const rows = readFileSync(new URL('../mobile/src/ui/rows.tsx', import.meta.url), 'utf8')
+  const [track, knob] = [Number(rows.match(/const TRACK = (\d+)/)?.[1]), Number(rows.match(/const KNOB = (\d+)/)?.[1])]
+  assert.ok(track > knob)
+  assert.match(rows, /height: TRACK, borderRadius: RADIUS\.round, padding: \(TRACK - KNOB\) \/ 2/)
+})
