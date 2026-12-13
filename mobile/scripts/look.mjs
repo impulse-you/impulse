@@ -32,6 +32,12 @@ const base = `http://127.0.0.1:${server.address().port}`
 
 const minutesAgo = (n) => new Date(Date.now() - n * 60_000).toISOString()
 const ME = { user: { id: 'u1', phone: '+12025550142', name: 'Asha Rao', email: 'asha@example.com', status: 'active', agentEmail: 'asha@mail.impulse.you', timeZone: 'America/New_York', country: 'US', homeChannel: 'whatsapp', trainingOptIn: false, connectionsOn: true, autopayLimit: 0, currency: null, chatted: true, appInstalled: true }, channels: [{ channel: 'whatsapp', address: '+12025550142' }], numbers: { whatsapp: '+12025550100' } }
+const TASKS = [
+  { id: 't2-working', title: 'Prepare for your mentor chat', status: 'running', line: 'Your chat with Prateek is at 6 this evening.', at: minutesAgo(20), doc: { id: 'p3', title: 'Questions for your mentor chat' } },
+  { id: 't3-waiting', title: 'Book a mentor slot before Friday', status: 'waiting_on_user', line: 'Which mentor slot should I book?', at: minutesAgo(40) },
+  { id: 't1-suggested', title: 'Compare car insurance renewal options', status: 'suggested', line: 'Your policy renews on 24 December.', at: minutesAgo(60) },
+]
+const TASK = { ...TASKS[2], why: 'Your car insurance renews on 24 December, and last year it went up by a fifth when it renewed by itself.', noticedAt: minutesAgo(60 * 9), steps: [{ text: 'Find this year\u2019s renewal quote' }, { text: 'Compare three other insurers' }], offer: "Once you start it, I'll compare three quotes and report back.", updates: [{ text: 'Your insurer sent the renewal quote.', source: { label: 'Gmail, 9 Dec', kind: 'mail' }, at: minutesAgo(60 * 30) }], can: { start: true, hide: true, done: true, remind: true } }
 const impulse = (id, min, text, more = {}) => ({ id, at: minutesAgo(min), from: 'impulse', channel: 'app', kind: 'text', text, ...more })
 const CHAT = {
   more: false,
@@ -69,6 +75,8 @@ function standIn(page, state) {
     if (path === '/api/vault/v1') return json({ section: 'login', label: 'Amazon', sites: ['amazon.com'], fields: { username: 'asha' }, kept: ['password'] })
     if (path === '/api/me/exports') return json({ current: { id: 'e1', status: 'ready', createdAt: minutesAgo(90), readyAt: minutesAgo(60), expiresAt: minutesAgo(-60 * 24 * 6), size: 18400000, downloadedAt: null }, history: [] })
     if (path === '/api/pages') return json({ more: false, items: [{ id: 'p1', title: 'A weekend in the hills, two hotels compared', at: minutesAgo(60 * 24), kind: 'page', public: false, link: 'https://app.impulse.you/p/p1' }, { id: 'p2', title: 'A 7-day vegetarian meal plan', at: minutesAgo(60 * 24 * 10), kind: 'page', public: true, link: 'https://files.impulse.you/p2-meal-plan' }] })
+    if (path === '/api/tasks') return json({ items: TASKS })
+    if (path === '/api/tasks/t1-suggested') return json(TASK)
     if (path === '/api/chats') return json({ chats: [{ id: 'impulse', name: 'Impulse', isGroup: false, unread: 0 }, ...(state.groups ?? [])] })
     if (path === '/api/chat/search') return json({ items: [{ id: 's1', at: minutesAgo(60 * 30), from: 'impulse', text: 'Dinner is booked for 8 at the place by the lake.', thread: 'impulse', chat: 'Impulse' }, { id: 's2', at: minutesAgo(60 * 80), from: 'me', text: 'Can you move dinner to Saturday?', thread: 'g1', chat: 'Weekend trip' }] })
     if (path === '/api/chat/stream') return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'text/event-stream' }, body: 'data: {"t":"ready"}\n\n' })
@@ -137,6 +145,8 @@ for (const dark of [false, true]) {
   await look('17-privacy', { dark, signedIn: true, state: { book: true }, act: row('Privacy') })
   await look('18-connectors', { dark, signedIn: true, act: row('Connectors') })
   await look('19-vault', { dark, signedIn: true, act: row('Vault') })
+  await look('22-tasks', { dark, signedIn: true, act: row('Tasks') })
+  await look('23-task', { dark, signedIn: true, act: async (page) => { await row('Tasks')(page); await page.getByText('Compare car insurance renewal options', { exact: true }).last().click({ force: true }); await page.waitForTimeout(1000) } })
   await look('20-vault-item', { dark, signedIn: true, act: async (page) => { await row('Vault')(page); await page.getByText('Amazon', { exact: true }).last().click({ force: true }); await page.waitForTimeout(1000) } })
   await look('21-export', { dark, signedIn: true, act: async (page) => { await row('Privacy')(page); await page.getByText('Download my data', { exact: true }).last().click({ force: true }); await page.waitForTimeout(1000) } })
   await look('6-profile', { dark, signedIn: true, state: { me: { ...ME, user: { ...ME.user, name: null, email: null } } } })

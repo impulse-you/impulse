@@ -45,6 +45,16 @@
               "scheme": "https",
               "host": "app.impulse.you",
               "pathPrefix": "/v/"
+            },
+            {
+              "scheme": "https",
+              "host": "app.impulse.you",
+              "pathPrefix": "/t/"
+            },
+            {
+              "scheme": "https",
+              "host": "app.impulse.you",
+              "pathPrefix": "/tasks"
             }
           ],
           "category": [
