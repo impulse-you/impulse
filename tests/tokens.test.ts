@@ -175,3 +175,12 @@ test("in the dark theme Impulse's replies and the message field stand apart from
   assert.ok(contrast(DARK.line, DARK.paper) >= 1.45, 'a hairline against the page')
   assert.ok(contrast(DARK.inkFaint, DARK.mist) >= 4.5, 'and the faintest words on a reply still read')
 })
+
+test("what sits inside one's own message takes its colours from that message, never from the page's ink and paper", () => {
+  // The owner's iPhone, 2026-12-13: in dark a call or a quote in one's own message was a light panel with light words,
+  // mixed from the page's ink and paper, which no longer match one's own message there.
+  const sheet = readFileSync(new URL('../web/src/styles.css', import.meta.url), 'utf8')
+  const out = [...sheet.matchAll(/(--chat-[a-z-]*-out):\s*([^;]+);/g)]
+  assert.ok(out.length > 5)
+  for (const [, name, value] of out) assert.doesNotMatch(value!, /var\(--color-(ink|paper)\)/, `${name}: ${value}`)
+})
