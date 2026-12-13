@@ -23,7 +23,7 @@
   --color-danger: #a8402f;
   /* A switch that is on: the ink, in both themes. Its thumb is the paper. */
   --color-on: #3d312d;
-  /* One's own message and its words: the ink with the paper on it. In dark, a deep warm brown instead (below). */
+  /* One's own message and its words: the ink with the paper on it. In dark, the same Umber ink (below). */
   --color-mine: #3d312d;
   --color-mine-ink: #fbfaf7;
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
@@ -55,8 +55,8 @@ html[data-theme='dark'] {
   /* Dark: a deep red under white text. A switch that is on is the ink here too, with the paper for its thumb. */
   --color-danger: #b8483a;
   --color-on: #ece6df;
-  /* One's own message: a deep warm brown with the ink on it, never the light ink as a bubble, which glared. */
-  --color-mine: #4a3530;
+  /* One's own message: the light theme's Umber ink with the dark ink on it, never the light ink as a bubble, which glared. */
+  --color-mine: #3d312d;
   --color-mine-ink: #ece6df;
 }
 
@@ -496,7 +496,7 @@ html:active-view-transition-type(chat-out)::view-transition-new(root) { animatio
  * sizes and gestures above and below are unchanged. The one colour kept is the blue of a read tick.
  *
  * Your own bubble is the palette's `mine` with `mineInk` on it, as in the Android app: the ink with the paper on it
- * in light, and a deep warm brown with the ink on it in dark (a light bubble glared there). What sits inside it (a
+ * in light, and the same Umber ink with the dark theme's light ink on it in dark (a light bubble glared there). What sits inside it (a
  * quote, a link card, a voice note) takes its colours from the `.chat-mine` rule below, which sets them from these
  * two for everything within.
  */

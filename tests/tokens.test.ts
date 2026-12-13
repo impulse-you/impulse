@@ -160,6 +160,8 @@ test("in the dark theme one's own message is a deep warm colour with light words
   const ticks = [...sheet.matchAll(/--chat-tick-read:\s*(#[0-9a-f]{6})/g)].map((m) => m[1]!)
   assert.ok(ticks.length > 0)
   for (const t of ticks) for (const bg of [LIGHT.mine, DARK.mine]) assert.ok(contrast(t, bg) >= 3, `tick ${t} on ${bg}`)
+  // It is Impulse's own Umber ink in both themes, not a colour taken from another product (the owner, 2026-12-13).
+  assert.equal(DARK.mine, LIGHT.ink)
   // In light, one's own message stays the ink with the paper on it.
   assert.deepEqual([LIGHT.mine, LIGHT.mineInk], [LIGHT.ink, LIGHT.paper])
 })

@@ -26,8 +26,8 @@ export interface Palette {
   /** A switch that is on. */
   on: string
   /**
-   * The person's own message, and its words. In light the ink with the paper on it. In dark a deep warm brown with
-   * the ink on it, never the light ink as a bubble, which glared in the dark (the owner, 2026-12-13).
+   * The person's own message, and its words. In light the ink with the paper on it. In dark the same Umber ink with
+   * the dark theme's light ink on it, never the light ink as a bubble, which glared in the dark (the owner, 2026-12-13).
    */
   mine: string
   mineInk: string
@@ -63,7 +63,7 @@ export const DARK: Palette = {
   surface: '#221e1c',
   danger: '#b8483a',
   on: '#ece6df',
-  mine: '#4a3530',
+  mine: '#3d312d',
   mineInk: '#ece6df',
 }
 
