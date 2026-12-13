@@ -31,6 +31,9 @@ export interface Palette {
    */
   mine: string
   mineInk: string
+  /** Impulse's replies in the chat: the mist in light, and in dark a neutral grey, so one's own warm messages stand
+   * apart from them (the owner, 2026-12-13). */
+  theirs: string
 }
 
 export const LIGHT: Palette = {
@@ -48,6 +51,7 @@ export const LIGHT: Palette = {
   on: '#3d312d',
   mine: '#3d312d',
   mineInk: '#fbfaf7',
+  theirs: '#f1efea',
 }
 
 export const DARK: Palette = {
@@ -65,6 +69,7 @@ export const DARK: Palette = {
   on: '#ece6df',
   mine: '#3d312d',
   mineInk: '#ece6df',
+  theirs: '#262524',
 }
 
 /** A palette colour with some of what is behind it showing through, for a shadow, a hairline or a fade. */

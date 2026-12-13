@@ -26,6 +26,8 @@
   /* One's own message and its words: the ink with the paper on it. In dark, the same Umber ink (below). */
   --color-mine: #3d312d;
   --color-mine-ink: #fbfaf7;
+  /* Impulse's replies: the mist in light, a neutral grey in dark (below). */
+  --color-theirs: #f1efea;
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-serif: "Newsreader Variable", Georgia, serif;
   /* Where the list comes to sit beside the conversation: 900 pixels, so a tablet held upright is laid out as a phone
@@ -58,6 +60,8 @@ html[data-theme='dark'] {
   /* One's own message: the light theme's Umber ink with the dark ink on it, never the light ink as a bubble, which glared. */
   --color-mine: #3d312d;
   --color-mine-ink: #ece6df;
+  /* Impulse's replies: a neutral grey, so one's own warm messages stand apart from them. */
+  --color-theirs: #262524;
 }
 
 html, body, #root { min-height: 100%; }
@@ -510,7 +514,7 @@ html:active-view-transition-type(chat-out)::view-transition-new(root) { animatio
   --chat-head-ink: var(--color-ink);
   --chat-field: var(--color-surface);
   --chat-field-line: var(--color-line);
-  --chat-in: var(--color-mist);
+  --chat-in: var(--color-theirs);
   --chat-in-ink: var(--color-ink);
   --chat-out: var(--mine-bg);
   --chat-out-ink: var(--mine-fg);
