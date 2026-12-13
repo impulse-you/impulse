@@ -18,6 +18,8 @@ export function fit(message: Outbound, channel: Pick<Channel, 'capabilities'>): 
       const out: Outbound = { kind: 'text', text: message.text }
       if (message.replyTo && c.threadedReplies) out.replyTo = message.replyTo
       if (message.effect && c.effects) out.effect = message.effect
+      // Options to pick from: a channel with a list of its own draws them; the rest send the words, which number them.
+      if (message.choices && !message.attachments?.length) out.choices = message.choices
       if (message.attachments?.length) {
         if (c.attachments) out.attachments = message.attachments
         else out.text = [message.text, ...message.attachments.map((a) => a.url)].filter(Boolean).join('\n')
@@ -80,7 +82,13 @@ export function parts(m: Outbound, c: Capabilities): Outbound[] {
   const opening = { ...(m.replyTo ? { replyTo: m.replyTo } : {}), ...(m.effect ? { effect: m.effect } : {}) }
   const texts = (first: boolean): Outbound[] => splitText(m.text, c.maxText ?? Infinity).map((text, i) => ({ kind: 'text', text, ...(first && i === 0 ? opening : {}) }))
   const files = m.attachments?.length ? m.attachments : undefined
-  if (!files) return texts(true)
+  if (!files) {
+    // The options go with the last part, so the list comes after all the words that lead to it.
+    const all = texts(true)
+    const last = all.at(-1)
+    if (m.choices && last?.kind === 'text') last.choices = m.choices
+    return all
+  }
   if (m.text && c.captionlessAudio && files[0]!.mime.startsWith('audio/')) return [...texts(true), { kind: 'text', text: '', attachments: files }]
   if (m.text.length > (c.maxCaption ?? Infinity)) return [{ kind: 'text', text: '', attachments: files, ...opening }, ...texts(false)]
   return [m]

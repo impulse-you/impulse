@@ -23,6 +23,25 @@ route('GET', '/api/tasks/:id', async (_req, res, ctx) => {
   json(res, 200, v)
 })
 
+// A choice card (agent/choice.ts): what it asks and what was picked, and the pick itself, once.
+route('GET', '/api/questions/:id', async (_req, res, ctx) => {
+  const { choiceView } = await import('../agent/choice.ts')
+  const v = await choiceView(me(ctx).id, ctx.params.id!)
+  if (!v) return json(res, 404, { error: 'This question isn’t here.' })
+  json(res, 200, v)
+})
+route('POST', '/api/questions/:id', async (_req, res, ctx) => {
+  const u = me(ctx)
+  const { answerChoice, choiceView } = await import('../agent/choice.ts')
+  const v = await choiceView(u.id, ctx.params.id!)
+  if (!v) return json(res, 404, { error: 'This question isn’t here.' })
+  const { pick } = body<{ pick?: unknown }>(ctx)
+  const n = pick === null ? null : typeof pick === 'number' && Number.isInteger(pick) && pick >= 0 && pick < v.options.length ? pick : undefined
+  if (n === undefined) return json(res, 400, { error: 'Pick one of the options.' })
+  if (!(await answerChoice(u.id, v.id, n))) return json(res, 409, { error: 'It was already answered.' })
+  json(res, 200, await choiceView(u.id, v.id))
+})
+
 /** The morning hour a "Remind me" goes off, in their own zone: the next one to come. */
 export const REMIND_AT = '0 9 * * *'
 

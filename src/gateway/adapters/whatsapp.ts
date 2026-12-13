@@ -167,6 +167,11 @@ export class WhatsAppChannel implements Channel {
           const a = m.attachments[0]!
           const type = a.mime.startsWith('image/') ? 'image' : a.mime.startsWith('video/') ? 'video' : a.mime.startsWith('audio/') ? 'audio' : 'document'
           body = { ...base, type, [type]: { link: a.url, ...(type !== 'audio' && m.text ? { caption: m.text } : {}), ...(type === 'document' && a.name ? { filename: a.name } : {}) } }
+        } else if (m.choices && m.choices.options.length <= 10 && m.choices.prompt.length <= 1024) {
+          // WhatsApp's own list: a button that opens the options, each with its reason. A title over 24 characters
+          // or a reason over 72 is cut, as WhatsApp refuses longer; the reply is the title, which answers it.
+          const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
+          body = { ...base, type: 'interactive', interactive: { type: 'list', body: { text: m.choices.prompt }, action: { button: 'Choose', sections: [{ title: 'Options', rows: [...m.choices.options.map((o) => ({ id: o.id, title: cut(o.title, 24), ...(o.description ? { description: cut(o.description, 72) } : {}) })), { id: 'not-yet', title: 'Not yet' }] }] } } }
         } else body = { ...base, type: 'text', text: { body: m.text, preview_url: true } }
         if (m.replyTo) body.context = { message_id: m.replyTo }
         break

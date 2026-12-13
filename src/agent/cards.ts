@@ -18,22 +18,24 @@ import { sendToUser } from './outbox.ts'
 import { catalog } from '../connect/catalog.ts'
 import { pages } from '../pages/pages.ts'
 import { pageLink } from '../web/hosts.ts'
-import type { User } from '../db/repo.ts'
+import { tasks, type User } from '../db/repo.ts'
+import { taskLink } from './taskview.ts'
 
-const KINDS = ['contacts', 'notifications', 'connect', 'file'] as const
+const KINDS = ['contacts', 'notifications', 'connect', 'file', 'task'] as const
 
 const NO = (why: string) => `No card was shown: ${why}`
 
 function showCard(user: User, state: TurnState): Tool {
   return {
     name: 'show_card',
-    description: 'Put a card in the chat of the Impulse app, where a link would otherwise send them off to do something: the thing itself, with one button. Say what it is for in a message first, then place the card right after. Kinds: contacts (find the people they know on Impulse, and connect their phone\'s contacts), notifications (turn notifications on for the app), connect (connect an account: give provider), file (a page you made for them: give page_id). The card shows its own state, so never describe that state in words.',
+    description: 'Put a card in the chat of the Impulse app, where a link would otherwise send them off to do something: the thing itself, with one button. Say what it is for in a message first, then place the card right after. Kinds: contacts (find the people they know on Impulse, and connect their phone\'s contacts), notifications (turn notifications on for the app), connect (connect an account: give provider), file (a page you made for them: give page_id), task (a task you suggested, with Start and Hide: give task_id). The card shows its own state, so never describe that state in words.',
     input_schema: {
       type: 'object',
       properties: {
         kind: { type: 'string', enum: [...KINDS] },
         provider: { type: 'string', description: 'For connect: the service, as its id (google, outlook, notion and so on).' },
         page_id: { type: 'string', description: 'For file: the id of the page.' },
+        task_id: { type: 'string', description: 'For task: the id of the task.' },
       },
       required: ['kind'],
       additionalProperties: false,
@@ -61,6 +63,13 @@ function showCard(user: User, state: TurnState): Tool {
         const link = pageLink(page)
         card = { kind: 'file', page: page.id, title: page.title, link }
         words = `${page.title}\n${link}`
+      } else if (i.kind === 'task') {
+        const t = i.task_id ? await tasks.byId(String(i.task_id)) : undefined
+        if (!t || t.userId !== user.id) return NO('that is not one of their tasks.')
+        const held = holdIfPrivate(state, t.title, user.id)
+        if (held) return held
+        card = { kind: 'task', task: t.id }
+        words = `${t.title}\n${taskLink(t.id)}`
       } else {
         return NO(`there is no "${String(i.kind)}" card. The kinds are ${KINDS.join(', ')}.`)
       }

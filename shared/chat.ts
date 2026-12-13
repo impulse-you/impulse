@@ -41,6 +41,10 @@ export type ChatCard =
   | { kind: 'notifications' }
   | { kind: 'connect'; provider: string; name: string }
   | { kind: 'file'; page: string; title: string; link: string }
+  /** A pick among a few options (agent/choice.ts): drawn from the question as it stands, answered once. */
+  | { kind: 'choice'; question: string }
+  /** A task Impulse suggests (shared/task.ts), with Start and Hide, drawn from the task as it stands. */
+  | { kind: 'task'; task: string }
 
 /** One thing in the conversation, as the screen draws it. The server picks fields one by one: `meta` is never sent whole. */
 /** A thread of the person's own chat with Impulse (issue #374), as the chat shows it. */

@@ -25,6 +25,7 @@ import { pageDataTool } from '../pages/store.ts'
 import { docTools } from '../pages/doctools.ts'
 import { healthDetail, identifying, notForLockScreen } from '../memory/sensitive.ts'
 import { taskLink } from './taskview.ts'
+import { choiceTool } from './choice.ts'
 import { pagePdf } from '../pages/pdf.ts'
 import { createLink } from './links.ts'
 import { mediaUrl } from '../storage/media.ts'
@@ -652,6 +653,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     pageDataTool(user.id),
     ...docTools(user.id, { unasked: () => !!state.speaksFirst, ...(firstName(user) ? { madeFor: firstName(user)! } : {}) }),
+    choiceTool(user, state),
     {
       name: 'send_voice_note',
       description: 'Reply with a voice note, only when the person asks to hear your reply spoken. A voice note from them is answered in text, like any chat. Write the words as you would say them. It can be as long as they ask for (a briefing, a story, a podcast of many minutes): a long one is read in parts and joined. style sets language, accent and tone for this note, e.g. "Hindi", "Indian English accent, warm"; leave it out to use the accent they chose or the one where they live.',
