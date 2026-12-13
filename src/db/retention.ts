@@ -19,8 +19,9 @@ export const RETENTION = {
   // A doc or page Impulse made unasked (a check-in, the brief) that its owner never opened: removed after 60 days
   // without a change. One they opened is kept like any page, until the account goes.
   unopenedDocs: 60,
-  // A morning brief's row: what it was made from and what it held, kept two weeks (its docs and tasks have their own).
-  briefs: 14,
+  // A morning brief's row: what it was made from and what it held, kept a month (its docs and tasks have their own),
+  // since the tool of the day is never named again within TOOL_AGAIN_DAYS and is read back from these rows.
+  briefs: 30,
 }
 const BATCH = () => Number(process.env.IMPULSE_RETENTION_BATCH) || 5_000
 const BATCHES = () => Number(process.env.IMPULSE_RETENTION_BATCHES) || 200

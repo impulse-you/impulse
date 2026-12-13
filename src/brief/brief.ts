@@ -16,7 +16,8 @@ import { createHash } from 'node:crypto'
 import { config } from '../config.ts'
 import { decideLater } from '../agent/claude.ts'
 import { q, tx } from '../db/pool.ts'
-import { briefPeople, events, jobs, memory, schedules, tasks, TIMELY, users, type User } from '../db/repo.ts'
+import { briefClaim, events, jobs, memory, schedules, tasks, TIMELY, users, type User } from '../db/repo.ts'
+import { drain, inParallel } from '../passes.ts'
 import { queueOrRun } from '../runnow.ts'
 import { mayRaise, prefsOf } from '../agent/pace.ts'
 import { localDay } from '../agent/policy.ts'
@@ -25,7 +26,7 @@ import { todayLines } from '../agent/today.ts'
 import { pages } from '../pages/pages.ts'
 import { taskLink } from '../agent/taskview.ts'
 import { nextRun } from '../schedule/cron.ts'
-import { identifying, notForLockScreen } from '../memory/sensitive.ts'
+import { healthDetail, identifying, notForLockScreen } from '../memory/sensitive.ts'
 import { allow, windows } from '../safety/limits.ts'
 import { OWN_WORK_A_DAY } from '../agent/tools.ts'
 import { Counter } from '../metrics.ts'
@@ -40,11 +41,20 @@ export const BRIEF_LATE_HOURS = 3
 
 export const briefsTotal = new Counter('impulse_briefs_total', 'Morning briefs, by what happened: asked (sent to the batch), unchanged (nothing new since yesterday, not asked), empty (nothing that could need them), ignored (the last two went unanswered), off (their pace turns it off), made, sent, late (its answer came after the morning) and failed.')
 
-/** The overnight pass: people whose brief is to be prepared now, each queued as its own job. */
-export async function queueBriefs(now = new Date(), limit = 500): Promise<number> {
-  const people = await briefPeople(now, limit)
-  for (const p of people) await queueOrRun('brief_prepare', p.id, { at: now.getTime() }, { id: `brief_prepare:${p.id}:${localDay(now, p.timeZone)}` })
-  return people.length
+/** How many people one claim of each pass takes: the passes go on claiming while a batch comes back full. */
+export const BRIEF_BATCH = 2_000
+
+/**
+ * The overnight pass: people whose brief is to be prepared now, each queued as its own job, batch after batch until
+ * everyone due is taken or the pass's budget is spent (the next pass, minutes later, takes the rest well inside the
+ * night's four hours).
+ */
+export async function queueBriefs(now = new Date(), batch = BRIEF_BATCH): Promise<number> {
+  return (await drain('briefs-overnight', async (limit) => {
+    const { taken, people } = await briefClaim(now, limit)
+    await inParallel(people, 20, async (p) => void (await queueOrRun('brief_prepare', p.id, { at: now.getTime() }, { id: `brief_prepare:${p.id}:${localDay(now, p.timeZone)}` })))
+    return { taken, queued: people.length }
+  }, batch)).queued
 }
 
 /** The services they could connect and have not: a brief may name one of them as its tool of the day. */
@@ -173,7 +183,26 @@ async function ignored(u: User): Promise<boolean> {
 }
 
 const plain = (s: string | undefined) => (s ?? '').trim()
-const refused = (words: string[]) => words.some((w) => identifying(w))
+/**
+ * What may not be kept from a brief, as suggest_task and make_doc refuse it: a number that identifies or pays anywhere,
+ * and, since Impulse starts the brief itself, any health detail but what the person said themselves.
+ */
+function refused(words: string[], facts: Fact[]): boolean {
+  if (words.some((w) => identifying(w)) || facts.some((f) => identifying(f.text) || identifying(f.label))) return true
+  return words.some((w) => healthDetail(w)) || facts.some((f) => f.kind !== 'said' && (healthDetail(f.text) || healthDetail(f.label)))
+}
+
+/** What a suggested task does once started: the suggestion, and everything it rests on, so it does not start blind. */
+function instructionsOf(it: BriefAnswer['items'][number]): string {
+  const facts = (it.facts ?? []).map((f) => `- ${f.text} (${f.label}${f.at ? `, ${f.at}` : ''})`)
+  const steps = (it.steps ?? []).map((s, n) => `${n + 1}. ${s}`)
+  return [
+    `${plain(it.title)}. ${plain(it.why)}`,
+    `What was suggested: ${plain(it.suggestion)}${it.once_started ? ` Once started: ${plain(it.once_started)}` : ''}`,
+    ...(facts.length ? [`What it rests on, with where each came from:\n${facts.join('\n')}`] : []),
+    ...(steps.length ? [`The steps suggested:\n${steps.join('\n')}`] : []),
+  ].join('\n\n')
+}
 
 /**
  * The brief_prepared job: the answer, made into what the person can open. Taken once (asked to making), so a job run
@@ -187,46 +216,62 @@ export async function makeBrief(p: { briefId: string; events?: string[]; deadlin
   const theirEvents = new Set(p.events ?? [])
   const theirDeadlines = new Set(p.deadlines ?? [])
   const made: BriefItem[] = []
-  for (const it of (p.result.items ?? []).slice(0, BRIEF_MAX_ITEMS)) {
-    const title = plain(it.title).slice(0, 120)
-    const facts = it.facts ?? []
-    if (!title || notForLockScreen(title) || refused([title, it.why, it.suggestion, it.once_started ?? '', it.read ?? '', ...facts.map((f) => f.text)])) continue
-    const event = it.event_id && theirEvents.has(it.event_id) ? it.event_id : undefined
-    const scheduleId = it.schedule_id && theirDeadlines.has(it.schedule_id) ? it.schedule_id : undefined
-    // An item rests on something known (an event or deadline of theirs, or a line from their mail, calendar, files or
-    // own words), never on a guess alone: a filler item would make a message out of nothing. Reading begins only for
-    // what an event of theirs names.
-    const sourced = [...facts, ...(it.sections ?? []).flatMap((x) => x.items)].some((f) => f.kind !== 'inferred' && f.kind !== 'web')
-    if (!(event || scheduleId || sourced) || (it.kind === 'read' && !event)) continue
-    const base = { title, why: plain(it.why), suggestion: plain(it.suggestion), ...(scheduleId ? { scheduleId } : {}) }
-    if (it.kind === 'doc' || it.kind === 'read') {
-      // Docs they leave unread are made no more until they open one; the item may still come as a suggested task.
-      if (await pages.unread(u.id)) continue
+  // Whatever happens part way, the brief never stays half taken: with nothing made yet it is put back for the job's
+  // retry, and with something made it is kept and sent with what was made, so no doc or task is left behind unsaid.
+  try {
+    for (const it of (p.result.items ?? []).slice(0, BRIEF_MAX_ITEMS)) {
+      const title = plain(it.title).slice(0, 120)
+      const facts = it.facts ?? []
+      const sectionFacts = (it.sections ?? []).flatMap((x) => [{ text: x.heading, label: '', kind: 'inferred' as const }, ...x.items])
+      if (!title || notForLockScreen(title) || refused([title, it.why, it.suggestion, it.once_started ?? '', it.read ?? '', ...(it.steps ?? [])], [...facts, ...sectionFacts])) continue
+      const event = it.event_id && theirEvents.has(it.event_id) ? it.event_id : undefined
+      const scheduleId = it.schedule_id && theirDeadlines.has(it.schedule_id) ? it.schedule_id : undefined
+      // An item rests on something known (an event or deadline of theirs, or a line from their mail, calendar, files or
+      // own words), never on a guess alone: a filler item would make a message out of nothing. Reading begins only for
+      // what an event of theirs names.
+      const sourced = [...facts, ...(it.sections ?? []).flatMap((x) => x.items)].some((f) => f.kind !== 'inferred' && f.kind !== 'web')
+      if (!(event || scheduleId || sourced) || (it.kind === 'read' && !event)) continue
+      const base = { title, why: plain(it.why), suggestion: plain(it.suggestion), ...(scheduleId ? { scheduleId } : {}) }
+      if (it.kind === 'doc' || it.kind === 'read') {
+        // Docs they leave unread are made no more until they open one; the item may still come as a suggested task.
+        if (await pages.unread(u.id)) continue
+      }
+      if (it.kind === 'doc') {
+        if (event && (await pages.docFor(u.id, event))) continue
+        const sections = (it.sections ?? []).map((s) => ({ heading: s.heading, ...(s.numbered ? { numbered: true } : {}), items: s.items.map((f) => ({ text: f.text, source: { label: f.label, kind: f.kind, ...(f.at ? { at: f.at } : {}) } })) }))
+        const r = await pages.saveDoc(u.id, { title, doc: { lede: base.why, sections }, summary: base.suggestion, unasked: true, ...(event ? { sourceRef: event } : {}), ...(u.name ? { madeFor: u.name.trim().split(/\s+/)[0]! } : {}) })
+        if ('refused' in r) continue
+        made.push({ kind: 'doc', id: r.id, link: r.url, ...base })
+      } else if (it.kind === 'task') {
+        const t = await tasks.suggest(u.id, {
+          title, why: base.why, instructions: instructionsOf(it), steps: (it.steps ?? []).slice(0, 5).map((text) => ({ text })), offer: plain(it.once_started) || base.suggestion,
+          fromAccount: facts.some((f) => f.kind === 'mail' || f.kind === 'calendar' || f.kind === 'drive'), careful: false,
+          updates: facts.map((f) => ({ text: f.text, sourceLabel: f.at ? `${f.label}, ${f.at}` : f.label, sourceKind: f.kind })),
+        })
+        if (!t) continue
+        made.push({ kind: 'task', id: t.id, link: taskLink(t.id), ...(it.once_started ? { onceStarted: plain(it.once_started) } : {}), ...base })
+      } else if (it.kind === 'read' && plain(it.read)) {
+        // Begun on its own, reading and drafting only, at the brief's own hour: its news never comes in the night.
+        if (!(await allow(`ownwork:${u.id}`, OWN_WORK_A_DAY, windows.DAY))) continue
+        const t = await tasks.create(u.id, title, null, null, `${plain(it.read)} Make the doc with make_doc${event ? `, event_id ${event}` : ''}, then finish with its link.\n\n${ON_ITS_OWN}\n${ON_ITS_OWN_RULES}`, false)
+        await jobs.add('task_run', u.id, { taskId: t.id }, b.send_at)
+        made.push({ kind: 'read', id: t.id, link: taskLink(t.id), ...base })
+      }
     }
-    if (it.kind === 'doc') {
-      if (event && (await pages.docFor(u.id, event))) continue
-      const sections = (it.sections ?? []).map((s) => ({ heading: s.heading, ...(s.numbered ? { numbered: true } : {}), items: s.items.map((f) => ({ text: f.text, source: { label: f.label, kind: f.kind, ...(f.at ? { at: f.at } : {}) } })) }))
-      const r = await pages.saveDoc(u.id, { title, doc: { lede: base.why, sections }, summary: base.suggestion, unasked: true, ...(event ? { sourceRef: event } : {}), ...(u.name ? { madeFor: u.name.trim().split(/\s+/)[0]! } : {}) })
-      if ('refused' in r) continue
-      made.push({ kind: 'doc', id: r.id, link: r.url, ...base })
-    } else if (it.kind === 'task') {
-      const t = await tasks.suggest(u.id, {
-        title, why: base.why, instructions: `${base.suggestion} ${plain(it.once_started)}`.trim(), steps: (it.steps ?? []).slice(0, 5).map((text) => ({ text })), offer: plain(it.once_started) || base.suggestion,
-        fromAccount: facts.some((f) => f.kind === 'mail' || f.kind === 'calendar' || f.kind === 'drive'), careful: false,
-        updates: facts.map((f) => ({ text: f.text, sourceLabel: f.at ? `${f.label}, ${f.at}` : f.label, sourceKind: f.kind })),
-      })
-      if (!t) continue
-      made.push({ kind: 'task', id: t.id, link: taskLink(t.id), ...(it.once_started ? { onceStarted: plain(it.once_started) } : {}), ...base })
-    } else if (it.kind === 'read' && plain(it.read)) {
-      // Begun on its own, reading and drafting only, at the brief's own hour: its news never comes in the night.
-      if (!(await allow(`ownwork:${u.id}`, OWN_WORK_A_DAY, windows.DAY))) continue
-      const t = await tasks.create(u.id, title, null, null, `${plain(it.read)} Make the doc with make_doc${event ? `, event_id ${event}` : ''}, then finish with its link.\n\n${ON_ITS_OWN}\n${ON_ITS_OWN_RULES}`, false)
-      await jobs.add('task_run', u.id, { taskId: t.id }, b.send_at)
-      made.push({ kind: 'read', id: t.id, link: taskLink(t.id), ...base })
+  } catch (err) {
+    if (!made.length) {
+      await q(`UPDATE briefs SET state = 'asked' WHERE id = $1 AND state = 'making'`, [p.briefId])
+      throw err
     }
+    console.error(`[brief] ${p.briefId} made ${made.length} of its items, then failed; sending what was made:`, String(err).slice(0, 300))
+    briefsTotal.inc({ what: 'failed' })
   }
   const tool = await toolOfTheDay(u.id, p.result.tool)
-  await q(`UPDATE briefs SET state = $2, items = $3 WHERE id = $1`, [p.briefId, made.length ? 'ready' : 'skipped', JSON.stringify({ headline: plain(p.result.headline), items: made, ...(tool ? { tool } : {}) })])
+  // The headline is said as it is: one that names what a locked screen must not show, or holds what may not be kept,
+  // is left out (the wake opens with the items).
+  const headline = plain(p.result.headline)
+  const sayable = headline && !notForLockScreen(headline) && !refused([headline], []) ? headline : ''
+  await q(`UPDATE briefs SET state = $2, items = $3 WHERE id = $1`, [p.briefId, made.length ? 'ready' : 'skipped', JSON.stringify({ headline: sayable, items: made, ...(tool ? { tool } : {}) })])
   briefsTotal.inc({ what: made.length ? 'made' : 'empty' })
   return made
 }
@@ -254,7 +299,11 @@ async function toolOfTheDay(userId: string, asked: BriefAnswer['tool']): Promise
  * (or let go, past BRIEF_LATE_HOURS), and in the same transaction the wake that says it and the morning's deadline
  * reminder the brief already names, so it is never said twice. Served by briefs_ready.
  */
-export async function sendBriefs(now = new Date(), limit = 500): Promise<number> {
+export async function sendBriefs(now = new Date(), batch = BRIEF_BATCH): Promise<number> {
+  return (await drain('briefs-morning', (limit) => sendBatch(now, limit), batch)).queued
+}
+
+async function sendBatch(now: Date, limit: number): Promise<{ taken: number; queued: number }> {
   const sent = await tx(async (c) => {
     const { rows } = await c.query<{ id: string; user_id: string; items: { headline: string; items: BriefItem[]; tool?: { provider: string; name: string; why: string } }; late: boolean }>(
       `WITH due AS (SELECT id FROM briefs WHERE state = 'ready' AND send_at <= $1 ORDER BY send_at LIMIT $2 FOR UPDATE SKIP LOCKED)
@@ -273,11 +322,19 @@ export async function sendBriefs(now = new Date(), limit = 500): Promise<number>
       await c.query(`INSERT INTO events (id, user_id, kind, payload) VALUES (gen_random_uuid()::text, $1, 'initiative', $2)`, [r.user_id, JSON.stringify({ kind: 'brief', briefId: r.id, headline: r.items.headline, items: r.items.items, ...(r.items.tool ? { tool: r.items.tool } : {}) })])
       await events.wake(r.user_id, undefined, TIMELY, c)
     }
-    return go.length
+    return { taken: rows.length, queued: go.length }
   })
-  if (sent) briefsTotal.inc({ what: 'sent' }, sent)
-  // A brief asked overnight whose answer never came is told to the people who run Impulse, once a day.
+  if (sent.queued) briefsTotal.inc({ what: 'sent' }, sent.queued)
+  return sent
+}
+
+/**
+ * A brief asked overnight whose answer never came is told to the people who run Impulse (alertOwner says it once a
+ * day). Hourly, and on briefs_unfinished, which holds only briefs still asked or being made: with none stuck it reads
+ * nothing.
+ */
+export async function watchStuckBriefs(now = new Date()): Promise<number> {
   const [stuck] = await q<{ n: number }>(`SELECT count(*)::int AS n FROM briefs WHERE state IN ('asked', 'making') AND created_at < $1::timestamp - interval '12 hours' AND created_at > $1::timestamp - interval '2 days'`, [now])
   if (stuck && stuck.n > 0) await alertOwner('briefs-stuck', `${stuck.n} morning briefs were asked for over 12 hours ago and never made. Check the batch calls (purpose morning_brief) and the brief_prepared jobs.`)
-  return sent
+  return stuck?.n ?? 0
 }

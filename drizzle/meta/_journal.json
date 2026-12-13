@@ -484,6 +484,13 @@
       "when": 1797147261342,
       "tag": "0068_morning_briefs_index",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1797158912069,
+      "tag": "0069_briefs_unfinished_index",
+      "breakpoints": true
     }
   ]
 }

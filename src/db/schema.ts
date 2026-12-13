@@ -494,8 +494,11 @@ export const briefs = pgTable("briefs", {
 	uniqueIndex("briefs_user_day").on(table.userId, table.day),
 	// The morning pass takes the briefs whose morning has come, in that order: never one still waiting for its 08:00.
 	index("briefs_ready").on(table.sendAt).where(sql`state = 'ready'`),
-	// The retention sweep, and the watch for briefs whose answer never came.
+	// The retention sweep.
 	index("briefs_created_at").on(table.createdAt),
+	// The watch for briefs whose answer never came: only those still asked or being made, so it reads nothing when
+	// none is stuck.
+	index("briefs_unfinished").on(table.createdAt).where(sql`state IN ('asked', 'making')`).concurrently(),
 ]);
 
 export const vaultItems = pgTable("vault_items", {

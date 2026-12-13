@@ -1509,9 +1509,17 @@ const BRIEF = `due AS (
     taken AS (UPDATE users u SET next_brief_at = CASE WHEN d.recent THEN ${nextLocal('$1', 'd.zone', 3)} ELSE ${nextLocal(`($1::timestamp + ${DORMANT_WAIT})`, 'd.zone', 3)} END
       FROM due d WHERE u.id = d.id RETURNING u.id, u.time_zone, d.take)`
 
+/**
+ * The brief claim: how many were taken (moved on, whether or not their brief is due), and the people whose brief is to
+ * be prepared now (see BRIEF). `taken` lets the pass tell a full batch from the last one.
+ */
+export async function briefClaim(now: Date, limit: number): Promise<{ taken: number; people: Array<{ id: string; timeZone: string }> }> {
+  const rows = await q<{ id: string; timeZone: string; take: boolean }>(`WITH ${BRIEF} SELECT id, time_zone AS "timeZone", take FROM taken`, [now, limit])
+  return { taken: rows.length, people: rows.filter((r) => r.take).map(({ id, timeZone }) => ({ id, timeZone })) }
+}
 /** People whose morning brief is to be prepared now, taken and moved on (see BRIEF). */
 export async function briefPeople(now = new Date(), limit = 500) {
-  return claimPeople(BRIEF, [now, limit])
+  return (await briefClaim(now, limit)).people
 }
 
 /** The evening claim, queueing an `evening` job for each person to look at. */

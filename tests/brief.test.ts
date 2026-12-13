@@ -10,7 +10,8 @@ import { closeDb, q } from '../src/db/pool.ts'
 import { schedules, users, type User } from '../src/db/repo.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
 import { briefPeople } from '../src/db/repo.ts'
-import { makeBrief, prepareBrief, sendBriefs, type BriefAnswer } from '../src/brief/brief.ts'
+import { makeBrief, prepareBrief, queueBriefs, sendBriefs, TOOL_AGAIN_DAYS, watchStuckBriefs, type BriefAnswer } from '../src/brief/brief.ts'
+import { RETENTION } from '../src/db/retention.ts'
 import { pages } from '../src/pages/pages.ts'
 import { buildContext } from '../src/agent/context.ts'
 
@@ -259,4 +260,72 @@ test('a brief may end with one tool of the day, never twice in a week, and only 
   } finally {
     config.notion.clientId = was
   }
+})
+
+test('both passes go on claiming while a batch comes back full, so nobody due is left for tomorrow', opts, async () => {
+  const people = [await person(), await person(), await person()]
+  assert.equal(await queueBriefs(NIGHT, 2), 3, 'three people, two at a time')
+  const [{ n }] = await q<{ n: number }>(`SELECT count(*)::int AS n FROM jobs WHERE kind = 'brief_prepare'`)
+  assert.equal(n, 3)
+  for (const u of people) {
+    await withCalendar(u)
+    await prepareBrief(u.id, NIGHT)
+    const [b] = await q<{ id: string }>(`SELECT id FROM briefs WHERE user_id = $1`, [u.id])
+    await makeBrief({ briefId: b!.id, events: ['ev-prateek'], deadlines: [], result: answer() })
+  }
+  assert.equal(await sendBriefs(MORNING, 2), 3)
+})
+
+test('a brief that fails part way is never stuck: put back with nothing made, sent with what was made', opts, async () => {
+  const u = await person()
+  await withCalendar(u)
+  await prepareBrief(u.id, NIGHT)
+  const [b] = await q<{ id: string }>(`SELECT id FROM briefs WHERE user_id = $1`, [u.id])
+  const save = pages.saveDoc
+  pages.saveDoc = async () => { throw new Error('storage is down') }
+  try {
+    await assert.rejects(() => makeBrief({ briefId: b!.id, events: ['ev-prateek'], deadlines: [], result: answer() }), /storage is down/)
+    const [r] = await q<{ state: string }>(`SELECT state FROM briefs WHERE id = $1`, [b!.id])
+    assert.equal(r!.state, 'asked', 'nothing made: put back for the retry')
+    // The task comes first this time, then the doc fails: the brief is kept with the task.
+    const a = answer()
+    const made = (await makeBrief({ briefId: b!.id, events: ['ev-prateek'], deadlines: [], result: { ...a, items: [a.items[1]!, a.items[0]!] } }))!
+    assert.deepEqual(made.map((m) => m.kind), ['task'])
+    const [r2] = await q<{ state: string }>(`SELECT state FROM briefs WHERE id = $1`, [b!.id])
+    assert.equal(r2!.state, 'ready')
+  } finally {
+    pages.saveDoc = save
+  }
+  // A brief whose answer never came is found on its own small index.
+  await q(`UPDATE briefs SET state = 'asked', created_at = $2::timestamp - interval '13 hours' WHERE id = $1`, [b!.id, MORNING])
+  assert.equal(await watchStuckBriefs(MORNING), 1)
+})
+
+test('nothing kept from a brief holds a health detail or a number that identifies, and a started task has its facts', opts, async () => {
+  const u = await person()
+  await withCalendar(u)
+  await prepareBrief(u.id, NIGHT)
+  const [b] = await q<{ id: string }>(`SELECT id FROM briefs WHERE user_id = $1`, [u.id])
+  const task = answer().items[1]!
+  const made = (await makeBrief({
+    briefId: b!.id, events: ['ev-prateek'], deadlines: [],
+    result: {
+      headline: 'Your court hearing is at 10.',
+      items: [
+        { ...task, title: 'Book a follow up', facts: [{ text: 'The lab results show diabetes.', label: 'Gmail', kind: 'mail', at: '2026-12-09' }] },
+        { ...task, title: 'Pay the bill', steps: ['Pay with card 4111 1111 1111 1111'] },
+        task,
+      ],
+    },
+  }))!
+  assert.deepEqual(made.map((m) => m.title), ['Verify your domain contacts'])
+  const [t] = await q<{ instructions: string }>(`SELECT instructions FROM tasks WHERE id = $1`, [made[0]!.id])
+  assert.match(t!.instructions, /Namecheap asked to verify domain contacts by Dec 10\. \(Gmail, 2026-12-09\)/)
+  assert.match(t!.instructions, /1\. Open Namecheap/)
+  const [row] = await q<{ items: { headline: string } }>(`SELECT items FROM briefs WHERE id = $1`, [b!.id])
+  assert.equal(row!.items.headline, '', 'a headline a locked screen must not show is left out')
+})
+
+test('briefs are kept as long as the tool of the day looks back', () => {
+  assert.ok(RETENTION.briefs >= TOOL_AGAIN_DAYS)
 })

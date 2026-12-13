@@ -3,7 +3,7 @@
 // jobs run on every copy's workers.
 import { onJob } from '../runnow.ts'
 import { onTick } from '../ticks.ts'
-import { makeBrief, prepareBrief, queueBriefs, sendBriefs, type BriefAnswer } from './brief.ts'
+import { makeBrief, prepareBrief, queueBriefs, sendBriefs, watchStuckBriefs, type BriefAnswer } from './brief.ts'
 
 onJob('brief_prepare', async (job) => {
   if (job.userId) await prepareBrief(job.userId, new Date(Number((job.payload as { at?: unknown }).at) || Date.now()))
@@ -13,3 +13,4 @@ onJob('brief_prepared', async (job) => {
 })
 onTick('briefs-overnight', 5 * 60_000, () => queueBriefs())
 onTick('briefs-morning', 60_000, () => sendBriefs())
+onTick('briefs-stuck', 60 * 60_000, () => watchStuckBriefs())
