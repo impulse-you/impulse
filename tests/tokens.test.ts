@@ -36,7 +36,7 @@ const read = (p: string) => readFileSync(root + p, 'utf8')
 
 test('the palette is Umber: one ink and one paper in each theme, and no colour that only decorates', () => {
   assert.deepEqual({ ink: LIGHT.ink, paper: LIGHT.paper, mist: LIGHT.mist, line: LIGHT.line, surface: LIGHT.surface }, { ink: '#3d312d', paper: '#fbfaf7', mist: '#f1efea', line: '#e8e5df', surface: '#ffffff' })
-  assert.deepEqual({ ink: DARK.ink, paper: DARK.paper, mist: DARK.mist, line: DARK.line, surface: DARK.surface }, { ink: '#ece6df', paper: '#191615', mist: '#2a2523', line: '#373130', surface: '#221e1c' })
+  assert.deepEqual({ ink: DARK.ink, paper: DARK.paper, mist: DARK.mist, line: DARK.line, surface: DARK.surface }, { ink: '#ece6df', paper: '#100e0d', mist: '#2a2523', line: '#373130', surface: '#221e1c' })
   // A switch that is on is the ink, in both themes: there is no green for it any more.
   assert.equal(LIGHT.on, LIGHT.ink)
   assert.equal(DARK.on, DARK.ink)
@@ -143,4 +143,18 @@ test("a message's corners and its cards' inset are the app's on every web platfo
   assert.match(app, /borderRadius: BUBBLE\.card/)
   // And a card takes the message's big corner less its inset only at its top or foot (cardCorners in bubble.tsx).
   assert.doesNotMatch(bubble, /'[^']*\brounded-\[calc\(var\(--br\)_-_var\(--qi\)\)\][^']*'/, 'no card has the big corner all round: cardCorners decides each side')
+})
+
+test("in the dark theme Impulse's replies and the message field stand apart from a near-black page", () => {
+  // The owner, 2026-12-13: replies, the field and hairlines barely showed on the old dark page. Lifting the replies
+  // instead would take their faintest words under 4.5 to 1, so the page goes deeper.
+  const lum = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+  }
+  const contrast = (a: string, b: string) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05)
+  assert.ok(contrast(DARK.mist, DARK.paper) >= 1.25, 'a reply against the page')
+  assert.ok(contrast(DARK.surface, DARK.paper) >= 1.15, 'the field against the page')
+  assert.ok(contrast(DARK.line, DARK.paper) >= 1.45, 'a hairline against the page')
+  assert.ok(contrast(DARK.inkFaint, DARK.mist) >= 4.5, 'and the faintest words on a reply still read')
 })

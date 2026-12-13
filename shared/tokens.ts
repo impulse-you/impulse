@@ -47,7 +47,7 @@ export const DARK: Palette = {
   inkSoft: '#b3a8a0',
   inkFaint: '#9a8f87',
   field: '#7f756d',
-  paper: '#191615',
+  paper: '#100e0d',
   mist: '#2a2523',
   line: '#373130',
   good: '#7fc49a',
