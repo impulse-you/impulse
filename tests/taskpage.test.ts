@@ -200,3 +200,20 @@ test('work that just finished stays in view however many suggestions came after 
   const ctx = await buildContext((await users.byId(a.u.id))!, [])
   assert.match(ctx, /## Recently finished tasks\n- [^\n]*"Find a dentist" — done: Three dentists/)
 })
+
+test("a task's page says what it came to, or what it waits for, so one with nothing else on it is never empty", opts, async () => {
+  // The owner, 2026-12-14: every task made before task pages had only a title and a result, and its page showed only
+  // the title. A finished one shows what it found, one that waits shows what for, on the page and read-only alike.
+  const a = await person()
+  const done = await tasks.create(a.u.id, 'Find a dentist near the office', null, 'whatsapp', 'x')
+  await q(`UPDATE tasks SET status = 'done', result = 'Booked Dr Rao for Thursday at 10, a five minute walk away.' WHERE id = $1`, [done.id])
+  const waiting = await tasks.create(a.u.id, 'Renew the passport', null, 'whatsapp', 'x')
+  await q(`UPDATE tasks SET status = 'waiting_on_user', waiting_for = 'A photo of the old passport''s first page.' WHERE id = $1`, [waiting.id])
+  const page = (await api(`/api/tasks/${done.id}`, { cookie: a.cookie })).data as { result?: string; waitingFor?: string }
+  assert.equal(page.result, 'Booked Dr Rao for Thursday at 10, a five minute walk away.')
+  const open = (await api(`/api/tasks/${waiting.id}`, { cookie: a.cookie })).data as { result?: string; waitingFor?: string }
+  assert.equal(open.waitingFor, 'A photo of the old passport’s first page.'.replace('’', "'"))
+  assert.equal(open.result, undefined)
+  const token = /\/v\/([\w-]+)/.exec(await withViewLinks(a.u.id, taskLink(done.id)))![1]!
+  assert.ok(String((await api(`/v/${token}`)).data.text).includes('Booked Dr Rao for Thursday at 10'), 'the read-only page says it too')
+})

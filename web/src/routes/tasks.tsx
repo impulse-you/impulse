@@ -15,7 +15,7 @@ import { attempt } from '@/components/ui/toast'
 import { RowsSkeleton } from '@/components/shell'
 import { useTitle } from '@/lib/page'
 import { habits } from '@/lib/habits'
-import { TASK_LABEL, taskGroup, type TaskRow, type TaskStatus, type TaskView } from '../../../shared/task'
+import { TASK_LABEL, TASK_OUTCOME, taskGroup, type TaskRow, type TaskStatus, type TaskView } from '../../../shared/task'
 
 /** A state's mark, as a ring that says at a glance whether it works, waits or is done. */
 function Mark({ status }: { status: TaskStatus }) {
@@ -127,6 +127,9 @@ export function TaskPage({ id }: { id: string }) {
             {t.why ? <p className="leading-relaxed text-ink-soft">{t.why}</p> : null}
             {t.noticedAt ? <p className="text-fine text-ink-faint">Noticed {when(t.noticedAt)}</p> : null}
           </header>
+          {/* What it came to, or what it waits for: a task made before task pages has nothing else to show. */}
+          {t.result ? <Part title={t.status === 'failed' ? TASK_OUTCOME.failed : TASK_OUTCOME.done}><p className="whitespace-pre-line leading-relaxed">{t.result}</p></Part> : null}
+          {t.waitingFor ? <Part title={TASK_OUTCOME.waiting}><p className="whitespace-pre-line leading-relaxed">{t.waitingFor}</p></Part> : null}
           {t.steps.length ? (
             <Part title="Suggested steps">
               <ul className="space-y-2">{t.steps.map((s, k) => <li key={k} className="flex gap-3"><Circle className="mt-1 size-4 shrink-0 text-ink-faint" aria-hidden /><span>{s.text}</span></li>)}</ul>

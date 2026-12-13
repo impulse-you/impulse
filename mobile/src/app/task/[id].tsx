@@ -6,7 +6,7 @@ import { ActivityIndicator, ScrollView, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bell, Check, ChevronLeft, Circle, FileText, X } from 'lucide-react-native'
-import { TASK_LABEL, type TaskView } from '@shared/task'
+import { TASK_LABEL, TASK_OUTCOME, type TaskView } from '@shared/task'
 import { api } from '@/lib/api'
 import { openLink } from '@/lib/open'
 import { Button, Screen, T } from '@/ui/kit'
@@ -58,6 +58,9 @@ export default function Task() {
               {t.why ? <T tone="soft">{t.why}</T> : null}
               {t.noticedAt ? <T v="small" tone="faint">Noticed {when(t.noticedAt)}</T> : null}
             </View>
+            {/* What it came to, or what it waits for: a task made before task pages has nothing else to show. */}
+            {t.result ? <Part title={t.status === 'failed' ? TASK_OUTCOME.failed : TASK_OUTCOME.done}><T>{t.result}</T></Part> : null}
+            {t.waitingFor ? <Part title={TASK_OUTCOME.waiting}><T>{t.waitingFor}</T></Part> : null}
             {t.steps.length ? (
               <Part title="Suggested steps">
                 {t.steps.map((s, k) => (
