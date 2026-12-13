@@ -109,3 +109,15 @@ test("the iPhone's jump to the newest messages finishes before its class is take
   assert.match(sheet, /\.chat-landed > \* \{ animation: chat-land var\(--motion-quick\)/)
   assert.match(chat, /s\.classList\.remove\('chat-landed'\), MOTION\.quick \+ \d+\)/)
 })
+
+test("the message menu's placement counts the paddings it is drawn with", () => {
+  // The review of #401: the menu's paddings moved onto the scale but its placement still used the old ones, so on an
+  // iPhone it reckoned the menu 6 pixels taller than it is and moved or clipped a message for nothing.
+  const menu = readFileSync(new URL('../web/src/components/chat/menu.tsx', import.meta.url), 'utf8')
+  const ios = menu.match(/const IOS = \{([^}]*)\}/)?.[1] ?? ''
+  const num = (k: string) => Number(ios.match(new RegExp(`\\b${k}: ([\\d.]+)`))?.[1])
+  assert.match(menu, /pb-2 pt-1 elevation-floating/)
+  assert.deepEqual([num('padTop'), num('padBottom'), num('rule')], [4, 8, 16.33], 'pt-1, pb-2, and a rule of my-2 around 0.33')
+  assert.match(menu, /const IOS_CELL = \(335 - 4 - /, 'the reaction bar starts 4 in (pl-1)')
+  assert.match(menu, /const AND = \{[^}]*\bpad: 8,/, "Android's bar starts 8 in (pl-2)")
+})

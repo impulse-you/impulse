@@ -18,18 +18,20 @@ const QUICK_PHONE = [...QUICK, '👏']
  * "+" (9.8 from the bar's end, 35.8 across). WhatsApp's row scrolls, so its last one sits under the "+"; Impulse's never
  * does, on any platform, nor the circle behind the one chosen (the owner, 2026-12-05).
  */
-const IOS_CELL = (335 - 4.5 - (9.8 + 35.8 + 4)) / 7
+const IOS_CELL = (335 - 4 - (9.8 + 35.8 + 4)) / 7
 /**
  * WhatsApp's reactions on Android, measured from the owner's screenshots at 2.625 px/dp (2026-12-05): a pill 365 x 61,
  * the emoji 34 wide, the first centred 30.5 in, and a "+" 32.4 across, 13.9 from the end. Here all seven end before it.
  */
-const AND = { bar: 365.3, barH: 61.3, pad: 8.2, plus: 32.4, plusEnd: 13.9, clear: 4 }
+const AND = { bar: 365.3, barH: 61.3, pad: 8, plus: 32.4, plusEnd: 13.9, clear: 4 }
 /**
  * WhatsApp's press menu on an iPhone, measured from the owner's screenshots at 3x (2026-12-03), in points: the
  * reactions in a glass pill 335 x 54.67, 7.6 above the message; the message enlarged 3.6%; the menu 247.33 wide,
- * 11.3 below it, rows 40.33 apart (icon centred 34 in, label at 58.33, 17 pt), a hairline before "More...".
+ * 11.3 below it, rows 40.33 apart (icon centred 34 in, label at 58.33, 17 pt), a hairline before "More...". Its
+ * paddings and the hairline's margins are the spacing scale's (pt-1, pb-2, my-2), and these numbers are those, as the
+ * menu is placed before it is drawn (tests/design.test.ts holds them together).
  */
-const IOS = { bar: 335, barH: 54.67, barGap: 7.6, grow: 1.036, menuW: 247.33, menuGap: 11.3, row: 40.33, padTop: 5.4, padBottom: 9, rule: 19.6, above: 29.2, below: 35 }
+const IOS = { bar: 335, barH: 54.67, barGap: 7.6, grow: 1.036, menuW: 247.33, menuGap: 11.3, row: 40.33, padTop: 4, padBottom: 8, rule: 16.33, above: 29.2, below: 35 }
 const MORE = ['👎', '🔥', '🎉', '👏', '💯', '😍', '🤔', '😡', '✅', '❌', '🙌', '👀', '🥳', '😅', '🤝', '💪', '😊', '😭']
 
 export interface MenuTarget {
