@@ -145,12 +145,11 @@ test("a message's corners and its cards' inset are the app's on every web platfo
   assert.doesNotMatch(bubble, /'[^']*\brounded-\[calc\(var\(--br\)_-_var\(--qi\)\)\][^']*'/, 'no card has the big corner all round: cardCorners decides each side')
 })
 
-// Contrast as WCAG reckons it, for the dark theme's checks below.
+// How bright a colour is, as WCAG counts it, for the dark theme's checks below (contrast is above).
 const lum = (hex: string) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
   return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
 }
-const contrast = (a: string, b: string) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05)
 
 test("in the dark theme one's own message is a deep colour with light words, never a glaring light bubble", () => {
   // The owner, 2026-12-13: the light bubble hurt the eye in the dark.
