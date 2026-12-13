@@ -7,7 +7,7 @@ import { queryWords, topicWords } from '../memory/terms.ts'
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, sql, lte } from 'drizzle-orm'
 import { db, one, orm, q, tx } from './pool.ts'
 import { changed } from './changes.ts'
-import type { TaskStatus } from '../../shared/task.ts'
+import { SUGGESTED_DAYS, SUGGESTED_OPEN, type TaskStatus } from '../../shared/task.ts'
 import { jobsQueued } from './wake.ts'
 import { THREAD_LOCKS } from './locks.ts'
 import { QUIET_FROM, QUIET_UNTIL } from '../agent/policy.ts'
@@ -785,8 +785,14 @@ export const tasks = {
    * A task Impulse suggests (shared/task.ts): kept as 'suggested', and never run until the person starts it. Its
    * decisions and updates are written with it, in one transaction.
    */
-  async suggest(userId: string, f: { title: string; why: string; instructions: string; steps?: Array<{ text: string }>; offer?: string; docPageId?: string; fromAccount?: boolean; channel?: string | null; careful?: boolean; updates?: Array<{ text: string; sourceLabel?: string; sourceKind?: string; at?: Date }> }): Promise<Task> {
+  async suggest(userId: string, f: { title: string; why: string; instructions: string; steps?: Array<{ text: string }>; offer?: string; docPageId?: string; fromAccount?: boolean; channel?: string | null; careful?: boolean; updates?: Array<{ text: string; sourceLabel?: string; sourceKind?: string; at?: Date }> }): Promise<Task | undefined> {
     const id = await tx(async (c) => {
+      // Suggestions left untouched for SUGGESTED_DAYS are let go, and no more than SUGGESTED_OPEN wait at once: undefined
+      // when full. Both on tasks_user_id_status_idx; the person's row is locked so two at once cannot both squeeze in.
+      await c.query(`SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, [userId])
+      await c.query(`UPDATE tasks SET status = 'dismissed', updated_at = now() WHERE user_id = $1 AND status = 'suggested' AND noticed_at < now() - $2 * interval '1 day'`, [userId, SUGGESTED_DAYS])
+      const { rows: [{ n }] } = await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM tasks WHERE user_id = $1 AND status = 'suggested'`, [userId])
+      if (n >= SUGGESTED_OPEN) return undefined
       const { rows: [r] } = await c.query<{ id: string }>(
         `INSERT INTO tasks (id, user_id, title, status, channel, instructions, careful, why, noticed_at, steps, offer, doc_page_id, from_account)
          VALUES (gen_random_uuid()::text, $1, $2, 'suggested', $3, $4, $5, $6, now(), $7, $8, $9, $10) RETURNING id`,
@@ -795,7 +801,7 @@ export const tasks = {
       for (const u of f.updates ?? []) await c.query(`INSERT INTO task_updates (id, task_id, user_id, text, source_label, source_kind, at) VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, coalesce($6, now()))`, [r!.id, userId, u.text, u.sourceLabel ?? null, u.sourceKind ?? null, u.at ?? null])
       return r!.id
     })
-    return (await tasks.byId(id))!
+    return id ? (await tasks.byId(id))! : undefined
   },
   /**
    * Starts a suggested task, once: moved to running and its run queued together, only while it is still suggested,

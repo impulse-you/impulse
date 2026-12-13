@@ -745,9 +745,13 @@ test('an event a doc was made for that moves or is cancelled wakes Impulse once,
   await syncCalendar(p.connector)
   const doc = { lede: 'Notes.', sections: [{ heading: 'H', items: [{ text: 't' }] }] }
   const chatDoc = await pages.saveDoc(p.userId, { title: 'Notes for your mentor chat', doc, unasked: true, sourceRef: 'chat' }) as { id: string }
-  await pages.saveDoc(p.userId, { title: 'Notes for the pitch', doc, unasked: true, sourceRef: 'pitch' })
+  const pitchDoc = await pages.saveDoc(p.userId, { title: 'Notes for the pitch', doc, unasked: true, sourceRef: 'pitch' }) as { id: string }
+  // A doc they never opened is not worth a message about: lunch has one, unread.
+  await pages.saveDoc(p.userId, { title: 'Notes for lunch', doc, unasked: true, sourceRef: 'lunch' })
+  await pages.opened(chatDoc.id)
+  await pages.opened(pitchDoc.id)
   const raised = async () => (await q<{ payload: Record<string, unknown> }>(`SELECT payload FROM events WHERE user_id = $1 AND kind = 'initiative' ORDER BY payload->>'eventId'`, [p.userId])).map((r) => r.payload)
-  // The chat moves to tomorrow, the pitch is cancelled, lunch (no doc) moves, and nothing else changes.
+  // The chat moves to tomorrow, the pitch is cancelled, lunch (its doc unread) moves, and nothing else changes.
   const moved = Date.now() + DAY + 4 * HOUR
   calEvent({ id: 'chat', summary: 'Mentor chat with Prateek', start: at(moved), end: at(moved + HOUR) })
   calEvent({ id: 'pitch', status: 'cancelled' })

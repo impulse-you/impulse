@@ -1,5 +1,4 @@
-// The morning brief (R9.1), as Instinct sends it by default: "Good morning. Today's light, with just the meetup at
-// 4." then two or three things, each with its link, what is known and when, what Impulse suggests and why, and what it
+// The morning brief (R9.1), as Instinct sends it: "Good morning. Your chat with Prateek is at 6." then one to three things, each with its link, what is known and when, what Impulse suggests and why, and what it
 // will do once started; a doc already made where one helps (the owner's recording, 2026-12-13).
 //
 // Prepared overnight at the batch price (decideLater), since nobody waits on it, from what is already known: the
@@ -8,6 +7,11 @@
 // a person a day (briefs), so a job run twice makes one brief. A read the brief cannot do from what it has (a file, a
 // whole mail) becomes work Impulse begins on its own at the brief's own hour, never at night, and only reads and drafts.
 // At the person's 08:00 the morning pass wakes Impulse to say it, once; a brief whose answer comes after 11:00 is let go.
+//
+// It is not a daily newsletter: most mornings say nothing (the owner, 2026-12-13, "we can't spam the user"). It is asked
+// only when something could need them (an event ahead, a deadline, work waiting on them, news from their mail since
+// yesterday), sent only with an item resting on something known, and stopped after two in a row go unanswered until
+// they use Impulse again. A light or empty day is never a reason to write.
 import { createHash } from 'node:crypto'
 import { config } from '../config.ts'
 import { decideLater } from '../agent/claude.ts'
@@ -34,7 +38,7 @@ export const BRIEF_AT = '0 8 * * *'
 /** How late an answer may still be sent: after this many hours past 08:00 the morning is over. */
 export const BRIEF_LATE_HOURS = 3
 
-export const briefsTotal = new Counter('impulse_briefs_total', 'Morning briefs, by what happened: asked (sent to the batch), unchanged (nothing new since yesterday, not asked), empty (nothing known), off (their pace turns it off), made, sent, late (its answer came after the morning) and failed.')
+export const briefsTotal = new Counter('impulse_briefs_total', 'Morning briefs, by what happened: asked (sent to the batch), unchanged (nothing new since yesterday, not asked), empty (nothing that could need them), ignored (the last two went unanswered), off (their pace turns it off), made, sent, late (its answer came after the morning) and failed.')
 
 /** The overnight pass: people whose brief is to be prepared now, each queued as its own job. */
 export async function queueBriefs(now = new Date(), limit = 500): Promise<number> {
@@ -70,18 +74,21 @@ async function inputsOf(u: User, now: Date): Promise<{ text: string; known: bool
     `Docs already made this week:\n${ahead.docs.join('\n') || '(none)'}`,
     `Services they have not connected:\n${(await unconnected(u.id)).map((c) => `- ${c.id}: ${c.name} (${c.description})`).join('\n') || '(none)'}`,
   ].join('\n\n')
-  const known = ahead.events.length + deadlines.length + noticed.length + open.length > 0
+  // What could need them this morning. Mail noticed before yesterday was already weighed by an earlier brief, so only
+  // what is new since counts; an empty calendar with nothing else is no reason to ask.
+  const fresh = noticed.filter((n) => n.updatedAt.getTime() > now.getTime() - 86_400_000)
+  const known = ahead.events.length + deadlines.length + fresh.length + open.filter((t) => t.status === 'waiting_on_user').length > 0
   return { text, known, events: new Set(ahead.events.flatMap((e) => (e.id ? [e.id] : []))), deadlines: new Set(deadlines.map((d) => d.id)) }
 }
 
 /** What the model is asked overnight. */
-export const BRIEF_RULE = `You prepare a personal assistant's morning message for one person, from what it already knows of their day. Pick at most ${BRIEF_MAX_ITEMS} things that matter today or tomorrow and that the assistant can move forward for them: a meeting or call to prepare for, a deadline, a reply someone waits for, a renewal, something under way that needs them. Most pressing first. Nothing routine, nothing already handled, nothing they already have a doc or a suggested task for, no newsletters or promotions, and nothing medical, legal, intimate or about money trouble.
+export const BRIEF_RULE = `You decide whether a personal assistant should write to one person this morning, and what about, from what it already knows of their day. Most mornings it should not: a message they did not need teaches them to ignore the next one. Write only when something today or tomorrow genuinely needs them and the assistant can move it forward now: a meeting or call worth preparing for, a deadline, a reply someone waits for, a renewal about to lapse, something under way that needs their answer. A light or empty day is not a reason to write, and neither is a routine event (a standup, a gym class, a lunch, a recurring one-to-one), a nice-to-have idea, or general advice. If you are unsure whether they would be glad of it, leave it out. Pick at most ${BRIEF_MAX_ITEMS}, and fewer is better. Most pressing first. Nothing already handled, nothing they already have a doc or a suggested task for, no newsletters or promotions, and nothing medical, legal, intimate or about money trouble. Each must rest on something given here (an event, a deadline, a mail, their own words), never on a guess.
 
 For each, choose how the assistant helps:
 - doc: a short prep doc it writes now, from only what is given here (what is known, then what to ask or bring). Every line carries where it came from: label as they would name it, kind one of ${SOURCE_KINDS.join(', ')}, at the day. A line of your own is kind inferred. Give event_id when it is for an event listed.
 - task: a task to suggest, which runs only when they start it: why it matters, 2 to 4 steps, what the assistant will do once started, and the facts it rests on with their sources.
-- read: work the assistant begins itself at 8 in the morning, when what it needs is in a file or a whole mail named here and it can only read and draft (never send, pay or book). Say exactly what to read and what doc to make.
-Give schedule_id when it is a deadline listed. Tool of the day: at most one service they have not connected, and only when something given here shows it would have helped this week (build notices from a service in their mail, meeting invites from a notes app); why says that, from what was seen. Leave it out otherwise. The headline is one plain sentence on how the day looks ("Today's light, with just the meetup at 4."). Titles are plain enough for a locked screen. Write complete, plain sentences with no colons, semicolons or dashes. If nothing is worth a message, give no items.`
+- read: work the assistant begins itself at 8 in the morning, when what it needs is in a file or a whole mail that an event listed here names (give its event_id) and it can only read and draft (never send, pay or book). Say exactly what to read and what doc to make.
+Give schedule_id when it is a deadline listed. Tool of the day: at most one service they have not connected, and only when something given here shows it would have helped this week (build notices from a service in their mail, meeting invites from a notes app); why says that, from what was seen. Leave it out otherwise. The headline is one plain sentence on what matters today ("Your chat with Prateek is at 6, and the domain check is due tomorrow."). Titles are plain enough for a locked screen. Write complete, plain sentences with no colons, semicolons or dashes. If nothing needs them, give no items: no message is sent.`
 
 const FACT = { type: 'object', properties: { text: { type: 'string' }, label: { type: 'string' }, kind: { type: 'string', enum: [...SOURCE_KINDS] }, at: { type: 'string' } }, required: ['text', 'label', 'kind'], additionalProperties: false }
 export const BRIEF_SCHEMA = {
@@ -129,7 +136,7 @@ export interface BriefItem { kind: 'doc' | 'task' | 'read'; id: string; title: s
  * The brief_prepare job: asks for the brief at the batch price, unless their pace turns it off, nothing is known, or
  * nothing changed since yesterday's. One row a person a day: a second run for the same day does nothing.
  */
-export async function prepareBrief(userId: string, now = new Date()): Promise<'asked' | 'off' | 'empty' | 'unchanged' | 'had'> {
+export async function prepareBrief(userId: string, now = new Date()): Promise<'asked' | 'off' | 'empty' | 'unchanged' | 'ignored' | 'had'> {
   const u = await users.byId(userId)
   if (!u || u.status !== 'active') return 'off'
   if (!mayRaise('brief', prefsOf(u))) return (briefsTotal.inc({ what: 'off' }), 'off')
@@ -141,13 +148,28 @@ export async function prepareBrief(userId: string, now = new Date()): Promise<'a
   // The first line names the day; the rest is what it was prepared from.
   const hash = createHash('sha256').update(inputs.text.split('\n').slice(1).join('\n')).digest('hex')
   const [last] = await q<{ inputs_hash: string }>(`SELECT inputs_hash FROM briefs WHERE user_id = $1 AND day < $2 ORDER BY day DESC LIMIT 1`, [userId, day])
-  const skip = !inputs.known ? 'empty' : last?.inputs_hash === hash ? 'unchanged' : undefined
+  const skip = !inputs.known ? 'empty' : last?.inputs_hash === hash ? 'unchanged' : (await ignored(u)) ? 'ignored' : undefined
   const [row] = await q<{ id: string }>(`INSERT INTO briefs (id, user_id, day, state, inputs_hash, send_at) VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5) ON CONFLICT (user_id, day) DO NOTHING RETURNING id`, [userId, day, skip ? 'skipped' : 'asked', hash, sendAt])
   if (!row) return 'had'
   if (skip) return (briefsTotal.inc({ what: skip }), skip)
   await decideLater({ userId, purpose: 'morning_brief', model: config.models.main, system: BRIEF_RULE, input: inputs.text, schema: BRIEF_SCHEMA, then: 'brief_prepared', payload: { briefId: row.id, events: [...inputs.events], deadlines: [...inputs.deadlines] } })
   briefsTotal.inc({ what: 'asked' })
   return 'asked'
+}
+
+/**
+ * True when the last two briefs went unanswered: both were sent after they last used Impulse at all, and no doc Impulse
+ * made them was opened since (opening one is reading the brief, with or without a reply). Someone who does not read
+ * them gets none until they come back (users.touch), and what is urgent still reaches them through the deadline
+ * reminders and check-ins. Two rows of briefs_user_day, and their unasked docs on pages_unasked_created.
+ */
+async function ignored(u: User): Promise<boolean> {
+  const sent = await q<{ sent_at: Date }>(`SELECT sent_at FROM briefs WHERE user_id = $1 AND state = 'sent' ORDER BY day DESC LIMIT 2`, [u.id])
+  const used = u.lastUsedAt?.getTime() ?? 0
+  if (sent.length < 2 || !sent.every((b) => b.sent_at.getTime() > used)) return false
+  const since = sent[1]!.sent_at
+  const [read] = await q(`SELECT 1 FROM pages WHERE user_id = $1 AND made_unasked AND created_at > $2::timestamp - interval '14 days' AND opened_at > $2 LIMIT 1`, [u.id, since])
+  return !read
 }
 
 const plain = (s: string | undefined) => (s ?? '').trim()
@@ -171,7 +193,16 @@ export async function makeBrief(p: { briefId: string; events?: string[]; deadlin
     if (!title || notForLockScreen(title) || refused([title, it.why, it.suggestion, it.once_started ?? '', it.read ?? '', ...facts.map((f) => f.text)])) continue
     const event = it.event_id && theirEvents.has(it.event_id) ? it.event_id : undefined
     const scheduleId = it.schedule_id && theirDeadlines.has(it.schedule_id) ? it.schedule_id : undefined
+    // An item rests on something known (an event or deadline of theirs, or a line from their mail, calendar, files or
+    // own words), never on a guess alone: a filler item would make a message out of nothing. Reading begins only for
+    // what an event of theirs names.
+    const sourced = [...facts, ...(it.sections ?? []).flatMap((x) => x.items)].some((f) => f.kind !== 'inferred' && f.kind !== 'web')
+    if (!(event || scheduleId || sourced) || (it.kind === 'read' && !event)) continue
     const base = { title, why: plain(it.why), suggestion: plain(it.suggestion), ...(scheduleId ? { scheduleId } : {}) }
+    if (it.kind === 'doc' || it.kind === 'read') {
+      // Docs they leave unread are made no more until they open one; the item may still come as a suggested task.
+      if (await pages.unread(u.id)) continue
+    }
     if (it.kind === 'doc') {
       if (event && (await pages.docFor(u.id, event))) continue
       const sections = (it.sections ?? []).map((s) => ({ heading: s.heading, ...(s.numbered ? { numbered: true } : {}), items: s.items.map((f) => ({ text: f.text, source: { label: f.label, kind: f.kind, ...(f.at ? { at: f.at } : {}) } })) }))
@@ -184,6 +215,7 @@ export async function makeBrief(p: { briefId: string; events?: string[]; deadlin
         fromAccount: facts.some((f) => f.kind === 'mail' || f.kind === 'calendar' || f.kind === 'drive'), careful: false,
         updates: facts.map((f) => ({ text: f.text, sourceLabel: f.at ? `${f.label}, ${f.at}` : f.label, sourceKind: f.kind })),
       })
+      if (!t) continue
       made.push({ kind: 'task', id: t.id, link: taskLink(t.id), ...(it.once_started ? { onceStarted: plain(it.once_started) } : {}), ...base })
     } else if (it.kind === 'read' && plain(it.read)) {
       // Begun on its own, reading and drafting only, at the brief's own hour: its news never comes in the night.

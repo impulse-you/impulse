@@ -1,5 +1,6 @@
 // The main agent's tools. The main agent owns the conversation: it talks,
 // remembers, schedules, makes pages and hands real work to tasks.
+import { SUGGESTED_OPEN } from '../../shared/task.ts'
 import { OWN_PREFIXES } from '../storage/keys.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { INVITE_OFFERED, ONBOARDING, ONBOARDING_ASKED, isTimeNote, progressOf } from './context.ts'
@@ -406,6 +407,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
           careful: i.fast !== true,
           updates: facts.map((f) => ({ text: f.text, sourceLabel: f.label, sourceKind: f.kind })),
         })
+        if (!t) return `Not suggested: they already have ${SUGGESTED_OPEN} suggestions waiting for a start. Leave this out, or mention it in a line without suggesting it.`
         return `Suggested task ${t.id}: ${taskLink(t.id)}`
       },
     },

@@ -59,6 +59,24 @@ test('a prep doc is never raised twice for one event, nor for an event that is n
   model.done()
 })
 
+test('no prep doc is raised while the last two made unasked went unread, and one opened brings them back', opts, async () => {
+  const u = await person()
+  const doc = { lede: 'x', sections: [{ heading: 'h', items: [{ text: 't' }] }] }
+  const made = []
+  for (const [ref, days] of [['ev-old1', 3], ['ev-old2', 2]] as const) {
+    const d = await pages.saveDoc(u.id, { title: `Notes ${ref}`, doc, unasked: true, sourceRef: ref }) as { id: string }
+    await q(`UPDATE pages SET created_at = $2::timestamp - $3 * interval '1 day' WHERE id = $1`, [d.id, NOON, days])
+    made.push(d.id)
+  }
+  const model = new ScriptedModel([], [prep('ev-prateek'), prep('ev-prateek')]).install()
+  const v = await initiativeCheck(u.id, NOON)
+  assert.equal(v.worth, false)
+  assert.match(v.reason, /went unread/)
+  await pages.opened(made[1]!)
+  assert.equal((await initiativeCheck(u.id, NOON)).kind, 'prep')
+  model.done()
+})
+
 test('a prep doc is raised at the default pace and turned off by "less", "only urgent" or by name', () => {
   assert.equal(mayRaise('prep', { pace: 'normal' }), true)
   assert.equal(mayRaise('prep', { pace: 'more' }), true)

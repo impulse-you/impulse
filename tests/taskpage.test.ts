@@ -59,6 +59,17 @@ test('a suggested task is kept with its why, steps and sources, and never runs u
   assert.equal((await api('/api/tasks')).status, 401)
 })
 
+test('at most five suggestions wait at once, and one untouched for two weeks is let go', opts, async () => {
+  const a = await person()
+  const ids: string[] = []
+  for (let i = 0; i < 5; i++) ids.push(/Suggested task (\S+):/.exec(String(await tool(a.u, 'suggest_task').run({ ...suggestion, title: `Thing ${i}` })))![1]!)
+  assert.match(String(await tool(a.u, 'suggest_task').run({ ...suggestion, title: 'One more' })), /already have 5 suggestions waiting/)
+  await q(`UPDATE tasks SET noticed_at = now() - interval '15 days' WHERE id = ANY($1)`, [ids.slice(0, 2)])
+  assert.match(String(await tool(a.u, 'suggest_task').run({ ...suggestion, title: 'One more' })), /Suggested task/)
+  const states = await q<{ id: string; status: string }>(`SELECT id, status FROM tasks WHERE id = ANY($1) ORDER BY title`, [ids])
+  assert.deepEqual(states.map((s) => s.status), ['dismissed', 'dismissed', 'suggested', 'suggested', 'suggested'])
+})
+
 test('a suggestion holds nothing that identifies or pays, and one made unasked has a plain title', opts, async () => {
   const a = await person()
   assert.match(String(await tool(a.u, 'suggest_task').run({ ...suggestion, why: 'Card 4111 1111 1111 1111 is due.' })), /a card number/)

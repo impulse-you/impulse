@@ -520,6 +520,7 @@ export async function initiativeCheck(userId: string, now: Date): Promise<Verdic
     if (!event) return { worth: false, reason: `prep without an event listed ahead (${v.reason})` }
     const { pages } = await import('./pages/pages.ts')
     if (await pages.docFor(userId, event.id!)) return { worth: false, reason: `prep for "${event.title}", which already has a doc` }
+    if (await pages.unread(userId)) return { worth: false, reason: `prep for "${event.title}", but the last docs made unasked went unread` }
     return { worth: true, kind: 'prep', reason: v.reason, eventId: event.id! }
   }
   return { worth: v.worth && v.kind !== 'none', reason: v.reason, ...(v.kind !== 'none' ? { kind: v.kind } : {}) }

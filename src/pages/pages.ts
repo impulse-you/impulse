@@ -479,6 +479,16 @@ export const pages = {
   async docFor(userId: string, sourceRef: string): Promise<PageRow | undefined> {
     return (await orm().select().from(table).where(and(eq(table.userId, userId), eq(table.sourceRef, sourceRef), eq(table.kind, 'doc'))).limit(1))[0]
   },
+  /**
+   * True when the last two docs Impulse made unasked, each given a day to be opened, were never opened: someone who
+   * does not read them is made no more until they open one (pages_unasked_created).
+   */
+  async unread(userId: string): Promise<boolean> {
+    const last = await orm().select({ openedAt: table.openedAt }).from(table)
+      .where(and(eq(table.userId, userId), eq(table.madeUnasked, true), sql`${table.createdAt} < now() - interval '1 day'`))
+      .orderBy(desc(table.createdAt)).limit(2)
+    return last.length === 2 && last.every((p) => !p.openedAt)
+  },
   /** Notes the owner opened it: a doc made unasked that was read is kept like any page. */
   async opened(id: string): Promise<void> {
     await orm().update(table).set({ openedAt: sql`coalesce(${table.openedAt}, now())` }).where(and(eq(table.id, id), sql`${table.openedAt} IS NULL`))

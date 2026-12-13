@@ -17,6 +17,13 @@ export const TASK_LABEL: Record<TaskStatus, string> = {
   dismissed: 'Hidden',
 }
 
+/**
+ * How many suggestions may wait for a Start at once, and how long one untouched is kept before it is let go. A list of
+ * suggestions nobody started is noise, not help: past these, Impulse suggests less, never more.
+ */
+export const SUGGESTED_OPEN = 5
+export const SUGGESTED_DAYS = 14
+
 /** Which list a task sits in on the tasks page: what is under way first, then what Impulse suggests, then the rest. */
 export const taskGroup = (s: TaskStatus): 'important' | 'suggested' | 'finished' =>
   s === 'running' || s === 'waiting_on_user' ? 'important' : s === 'suggested' ? 'suggested' : 'finished'

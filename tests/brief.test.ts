@@ -82,12 +82,72 @@ test('the brief is asked once a day at the batch price, and not when off, empty 
   assert.equal((await calls(same.id)).length, 1)
 })
 
+test('a morning with nothing that needs them asks nothing and says nothing', opts, async () => {
+  // Only old news from their mail, an empty calendar, no deadline and nothing waiting on them: no call at all.
+  const quiet = await person()
+  await q(`INSERT INTO memory_notes (id, user_id, kind, text, source, updated_at) VALUES (gen_random_uuid()::text, $1, 'observation', 'Your gym membership renews in March.', 'gmail:v@example.com', $2::timestamp - interval '3 days')`, [quiet.id, NIGHT])
+  assert.equal(await prepareBrief(quiet.id, NIGHT), 'empty')
+  assert.deepEqual(await calls(quiet.id), [])
+  // Something new from their mail since yesterday is worth a look, even with nothing on the calendar.
+  const fresh = await person()
+  await q(`INSERT INTO memory_notes (id, user_id, kind, text, source, updated_at) VALUES (gen_random_uuid()::text, $1, 'observation', 'Namecheap asks to verify the domain contacts by 11 December.', 'gmail:v@example.com', $2::timestamp - interval '2 hours')`, [fresh.id, NIGHT])
+  assert.equal(await prepareBrief(fresh.id, NIGHT), 'asked')
+  // Something waiting on them is worth a look too.
+  const waiting = await person()
+  await q(`INSERT INTO tasks (id, user_id, title, status, instructions, waiting_for) VALUES (gen_random_uuid()::text, $1, 'Book the dentist', 'waiting_on_user', 'x', 'which day suits')`, [waiting.id])
+  assert.equal(await prepareBrief(waiting.id, NIGHT), 'asked')
+})
+
+test('an item resting on nothing known is dropped, and a brief left with none is never said', opts, async () => {
+  const u = await person()
+  await withCalendar(u)
+  await prepareBrief(u.id, NIGHT)
+  const [b] = await q<{ id: string }>(`SELECT id FROM briefs WHERE user_id = $1`, [u.id])
+  const made = await makeBrief({
+    briefId: b!.id, events: ['ev-prateek'], deadlines: [],
+    result: {
+      headline: 'Today is light.',
+      items: [
+        { kind: 'task', title: 'Plan a weekend trip', why: 'You might enjoy a break.', suggestion: 'Look at places nearby.', facts: [{ text: 'A break would help.', label: 'Impulse', kind: 'inferred' }] },
+        { kind: 'doc', title: 'Ideas for the week', why: 'A fresh week.', suggestion: 'Read it over coffee.', sections: [{ heading: 'Ideas', items: [{ text: 'Walk more.', label: 'Impulse', kind: 'inferred' }] }] },
+        { kind: 'read', title: 'Read your inbox', why: 'Mail came in.', suggestion: 'Skim it.', read: 'Read their latest mail.' },
+      ],
+    },
+  })
+  assert.deepEqual(made, [], 'a guess, a filler doc and a read no event names are all left out')
+  const [row] = await q<{ state: string }>(`SELECT state FROM briefs WHERE id = $1`, [b!.id])
+  assert.equal(row!.state, 'skipped')
+  assert.equal(await sendBriefs(MORNING), 0, 'a headline alone is never sent')
+  assert.equal((await q(`SELECT 1 FROM tasks WHERE user_id = $1`, [u.id])).length, 0)
+})
+
+test('after two briefs in a row go unanswered, none is asked until they use Impulse again', opts, async () => {
+  const u = await person({ wrote: new Date(NIGHT.getTime() - 3 * 86_400_000) })
+  await withCalendar(u)
+  for (const [day, sent] of [['2026-12-08', '2026-12-08T02:30:00Z'], ['2026-12-09', '2026-12-09T02:30:00Z']]) {
+    await q(`INSERT INTO briefs (id, user_id, day, state, inputs_hash, items, send_at, sent_at) VALUES (gen_random_uuid()::text, $1, $2, 'sent', $2, '{}', $3, $3)`, [u.id, day, sent])
+  }
+  assert.equal(await prepareBrief(u.id, NIGHT), 'ignored')
+  assert.deepEqual(await calls(u.id), [])
+  // Opening a doc a brief made is reading it, even with no reply.
+  await q(`DELETE FROM briefs WHERE user_id = $1 AND day = '2026-12-10'`, [u.id])
+  const d = await pages.saveDoc(u.id, { title: 'Notes', doc: { lede: 'x', sections: [{ heading: 'h', items: [{ text: 't' }] }] }, unasked: true }) as { id: string }
+  await q(`UPDATE pages SET opened_at = '2026-12-08T04:00:00Z' WHERE id = $1`, [d.id])
+  assert.equal(await prepareBrief(u.id, NIGHT), 'asked')
+  await q(`UPDATE pages SET opened_at = NULL WHERE id = $1`, [d.id])
+  await q(`DELETE FROM batch_calls WHERE user_id = $1`, [u.id])
+  // They opened Impulse after the second one: the next night it is looked at again.
+  await q(`DELETE FROM briefs WHERE user_id = $1 AND day = '2026-12-10'`, [u.id])
+  await q(`UPDATE users SET last_used_at = '2026-12-09T05:00:00Z' WHERE id = $1`, [u.id])
+  assert.equal(await prepareBrief(u.id, NIGHT), 'asked')
+})
+
 const answer = (o: Partial<BriefAnswer['items'][number]>[] = []): BriefAnswer => ({
   headline: 'Today is light, with just your mentor chat at 6.',
   items: [
     { kind: 'doc', title: 'Notes for your mentor chat', why: 'Your chat with Prateek is at 6 this evening.', suggestion: 'Spend most of it on traction, since the review says investors will push hardest there.', event_id: 'ev-prateek', sections: [{ heading: 'Questions to bring', numbered: true, items: [{ text: 'What proof does a pre-seed fund expect?', label: 'the deck review', kind: 'drive', at: '2026-12-08' }] }] },
     { kind: 'task', title: 'Verify your domain contacts', why: 'Namecheap asked on 9 Dec to verify the domain contacts by 10 Dec.', suggestion: 'Check it first, since the domain is suspended otherwise.', once_started: "I'll check the contacts and report back.", steps: ['Open Namecheap', 'Check the contacts'], facts: [{ text: 'Namecheap asked to verify domain contacts by Dec 10.', label: 'Gmail', kind: 'mail', at: '2026-12-09' }], schedule_id: 'SCHEDULE' },
-    { kind: 'read', title: 'Read the deck review', why: 'The deck review sits in your Drive.', suggestion: 'Turn its gaps into questions.', read: 'Read "Deck review" in their Drive and list its five gaps as questions.' },
+    { kind: 'read', title: 'Read the deck review', why: 'The deck review sits in your Drive.', suggestion: 'Turn its gaps into questions.', read: 'Read "Deck review" in their Drive and list its five gaps as questions.', event_id: 'ev-prateek' },
     ...o.map((x) => ({ kind: 'task' as const, title: 'Extra', why: 'x', suggestion: 'y', ...x })),
   ],
 })

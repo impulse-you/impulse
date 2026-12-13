@@ -138,15 +138,15 @@ async function docEventsBefore(c: Connector, ids: string[]): Promise<Map<string,
   const rows = await q<{ event_id: string; starts: Date; title: string; doc_id: string; doc_title: string }>(
     `SELECT e.event_id, e.starts, e.title, p.id AS doc_id, p.title AS doc_title FROM pages p
      JOIN google_events e ON e.connector_id = $2 AND e.event_id = p.source_ref
-     WHERE p.user_id = $1 AND p.kind = 'doc' AND p.source_ref = ANY($3)`, [c.userId, c.id, ids])
+     WHERE p.user_id = $1 AND p.kind = 'doc' AND p.source_ref = ANY($3) AND p.opened_at IS NOT NULL`, [c.userId, c.id, ids])
   return new Map(rows.map((r) => [r.event_id, { starts: r.starts, title: r.title, docId: r.doc_id, docTitle: r.doc_title }]))
 }
 
 /**
  * An event a doc was made for moved or was cancelled (R9.24): Instinct's "Your Prateek chat moved to tomorrow at
  * 4:30 PM ... this morning's prep doc still fits tomorrow's chat". Impulse is woken once for each, to bring the doc up
- * to date and say so; in the person's night it waits for their 08:00. Only while it is still ahead, and only at a pace
- * that has prep docs.
+ * to date and say so; in the person's night it waits for their 08:00. Only while it is still ahead, only at a pace
+ * that has prep docs, and only for a doc they opened: a message about a doc they never read is noise.
  */
 async function raiseChanges(c: Connector, items: Json[], before: Map<string, { starts: Date; title: string; docId: string; docTitle: string }>, now: Date) {
   const { users, events } = await import('../db/repo.ts')
