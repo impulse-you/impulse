@@ -21,6 +21,7 @@ export function openLink(url: string) {
   if (r.screen === 'chat') return void router.navigate('/')
   if (r.screen === 'group') return void router.push({ pathname: '/group/[id]', params: { id: r.id } })
   if (r.screen === 'topic') return void router.push({ pathname: '/topic/[id]', params: { id: r.id } })
+  if (r.screen === 'task') return void router.push({ pathname: '/task/[id]', params: { id: r.id } })
   // A document or a video Impulse keeps: shown in a browser sheet over the app, which the phone's Back or Done
   // closes, so the person never leaves the conversation.
   if (r.screen === 'browser') return void WebBrowser.openBrowserAsync(url).catch(() => Linking.openURL(url).catch(() => undefined))

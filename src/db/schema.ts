@@ -242,6 +242,15 @@ export const tasks = pgTable("tasks", {
 	instructions: text(),
 	/** Runs every step on the most careful model (config.models.main). On unless the task was started as fast (find, read, fill a cart). */
 	careful: boolean().default(true).notNull(),
+	// A task Impulse suggested (status 'suggested') or one it shows on its page (shared/task.ts): why it matters, when
+	// Impulse noticed it, the steps it suggests ([{ text, done }]), what it will do once started, and the doc it made.
+	why: text(),
+	noticedAt: timestamp("noticed_at", { precision: 3, mode: 'date' }),
+	steps: jsonb(),
+	offer: text(),
+	docPageId: text("doc_page_id"),
+	// What it rests on was read from a connected account: "Delete imported data" removes a suggestion of this kind.
+	fromAccount: boolean("from_account").default(false).notNull(),
 }, (table) => [
 	index("tasks_user_id_status_idx").on(table.userId, table.status),
 	index("tasks_waiting_since").on(table.updatedAt).where(sql`status = 'waiting_on_user'`),
@@ -305,6 +314,8 @@ export const users = pgTable("users", {
 	nextHabitsAt: timestamp("next_habits_at", { precision: 3, mode: 'date' }).default(sql`'epoch'`).notNull(),
 	/** How much they want to hear unasked, when they have said: { pace: 'more' | 'less' | 'urgent', off: [...] } (see agent/pace.ts). */
 	proactive: jsonb(),
+	/** When the morning brief is next prepared for them (brief/brief.ts): their next local 03:00, once it has been once. */
+	nextBriefAt: timestamp("next_brief_at", { precision: 3, mode: 'date' }).default(sql`'epoch'`).notNull(),
 	/** When the nightly day pass (memory/day.ts) next looks at them: their next local night, once it has looked once. */
 	nextDayAt: timestamp("next_day_at", { precision: 3, mode: 'date' }).default(sql`'epoch'`).notNull(),
 	/**
@@ -324,6 +335,8 @@ export const users = pgTable("users", {
 	index("users_next_habits").on(table.nextHabitsAt).where(sql`status = 'active'`),
 	// The nightly day pass takes people in the order they fall due, as the evening pass does.
 	index("users_next_day").on(table.nextDayAt).where(sql`status = 'active'`).concurrently(),
+	// The morning brief's overnight pass takes people in the order their 03:00 comes (brief/brief.ts).
+	index("users_next_brief").on(table.nextBriefAt).where(sql`status = 'active'`).concurrently(),
 	// The people whose profile is due to be written again, oldest first. Holds only those, so a pass finding none
 	// reads nothing.
 	index("users_profile_due").on(table.profileDueAt).where(sql`profile_due_at IS NOT NULL AND status = 'active'`).concurrently(),
@@ -399,6 +412,93 @@ export const secureLinks = pgTable("secure_links", {
 	index("secure_links_user_id").on(table.userId).concurrently(),
 	// For the retention pass, which removes them a day after they expire.
 	index("secure_links_expires_at").on(table.expiresAt).concurrently(),
+]);
+
+/**
+ * A read-only link to one of a person's own pages or tasks, for a message on WhatsApp, SMS, iMessage, Telegram or
+ * mail, where a tap would otherwise meet a sign-in (pages/views.ts). Only a hash of the token is kept. It opens that
+ * one thing, many times, for VIEW_DAYS, and never signs a browser in. "Only me" on the page's Share screen removes
+ * its links. Retention: removed a day after it expires (db/retention.ts).
+ */
+export const pageViews = pgTable("page_views", {
+	tokenHash: text("token_hash").primaryKey().notNull(),
+	userId: text("user_id").notNull(),
+	pageId: text("page_id"),
+	taskId: text("task_id"),
+	expiresAt: timestamp("expires_at", { precision: 3, mode: 'date' }).notNull(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	foreignKey({
+			columns: [table.pageId],
+			foreignColumns: [pages.id],
+			name: "page_views_page_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+	// "Only me" removes a page's links; the account erase removes a person's.
+	index("page_views_page_id").on(table.pageId).where(sql`page_id IS NOT NULL`),
+	index("page_views_task_id").on(table.taskId).where(sql`task_id IS NOT NULL`),
+	index("page_views_user_id").on(table.userId),
+	index("page_views_expires_at").on(table.expiresAt),
+]);
+
+/**
+ * A task's decisions and updates, as its page shows them (shared/task.ts): each with where it came from and when
+ * ("Namecheap asked to verify domain contacts by Dec 10 · Gmail, Dec 9"). Written when Impulse suggests a task and as
+ * its work goes on (task.ts postProgress). Removed with its task (the account erase), and those read from an account
+ * by "Delete imported data". Retention: none beyond its task's.
+ */
+export const taskUpdates = pgTable("task_updates", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	taskId: text("task_id").notNull(),
+	userId: text("user_id").notNull(),
+	text: text().notNull(),
+	sourceLabel: text("source_label"),
+	sourceKind: text("source_kind"),
+	at: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	foreignKey({
+			columns: [table.taskId],
+			foreignColumns: [tasks.id],
+			name: "task_updates_task_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+	// A task's page reads its updates in order; a person's are removed by "Delete imported data".
+	index("task_updates_task_at").on(table.taskId, table.at),
+	index("task_updates_user_id").on(table.userId),
+]);
+
+/**
+ * A person's morning brief for one local day (brief/brief.ts): prepared overnight at the batch price from what is
+ * already known (the calendar's copy, deadlines, what was noticed in mail, open and suggested tasks, docs), made into
+ * docs and suggested tasks, then sent once in their morning. `state` runs asked, making, ready, then sent or skipped.
+ * One row a person a day, so a job run twice makes one brief. Retention: removed after RETENTION.briefs days.
+ */
+export const briefs = pgTable("briefs", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id").notNull(),
+	// Their local date, YYYY-MM-DD.
+	day: text().notNull(),
+	state: text().default('asked').notNull(),
+	// What it was prepared from, hashed: when nothing changed since yesterday it is not asked again.
+	inputsHash: text("inputs_hash").notNull(),
+	// The items made: [{ kind: 'doc' | 'task', id, title, why, suggestion, onceStarted, scheduleId? }].
+	items: jsonb(),
+	// Their 08:00 that day, the first moment after the quiet hours: the morning pass takes it from then.
+	sendAt: timestamp("send_at", { precision: 3, mode: 'date' }).notNull(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	sentAt: timestamp("sent_at", { precision: 3, mode: 'date' }),
+}, (table) => [
+	foreignKey({
+			columns: [table.userId],
+			foreignColumns: [users.id],
+			name: "briefs_user_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+	uniqueIndex("briefs_user_day").on(table.userId, table.day),
+	// The morning pass takes the briefs whose morning has come, in that order: never one still waiting for its 08:00.
+	index("briefs_ready").on(table.sendAt).where(sql`state = 'ready'`),
+	// The retention sweep.
+	index("briefs_created_at").on(table.createdAt),
+	// The watch for briefs whose answer never came: only those still asked or being made, so it reads nothing when
+	// none is stuck.
+	index("briefs_unfinished").on(table.createdAt).where(sql`state IN ('asked', 'making')`).concurrently(),
 ]);
 
 export const vaultItems = pgTable("vault_items", {
@@ -502,8 +602,19 @@ export const pages = pgTable("pages", {
 	imageKey: text("image_key"),
 	// Who it was made for, as the page shows it: a first name, or a group's name.
 	madeFor: text("made_for"),
-	// "page" is HTML the agent wrote; "guide" is a hotel guide, kept as data and drawn by its own renderer.
+	// "page" is HTML the agent wrote; "guide" is a hotel guide, kept as data and drawn by its own renderer; "doc" is a
+	// document of sourced lines (shared/doc.ts), also kept as data, so every line says how it is known.
 	kind: text().default('page').notNull(),
+	// Made in a wake where Impulse spoke first (a check-in, the morning brief): always private, its link carries no
+	// title, and if it is never opened it is removed after RETENTION.unopenedDocs days (db/retention.ts).
+	madeUnasked: boolean("made_unasked").default(false).notNull(),
+	// When its owner first opened it (signed in, or through a view link). A doc made unasked that was opened is kept.
+	openedAt: timestamp("opened_at", { precision: 3, mode: 'date' }),
+	// Read from a connected account (mail, calendar, Drive): "Delete imported data" removes it.
+	fromAccount: boolean("from_account").default(false).notNull(),
+	// The calendar event a doc was made for (its Google event id), so "this event already has a doc" and "this event
+	// moved" are one indexed read, never a guess from titles.
+	sourceRef: text("source_ref"),
 	// A guide is public by link until its check-in day; from then on only its owner may open it.
 	publicUntil: timestamp("public_until", { precision: 3, mode: 'date' }),
 	// Its owner locked what is entered on it: anyone with the link can still read it, only the owner can change it.
@@ -518,6 +629,11 @@ export const pages = pgTable("pages", {
 			name: "pages_user_id_fkey"
 		}).onUpdate("cascade").onDelete("cascade"),
 	index("pages_user_id").on(table.userId),
+	index("pages_user_id_source_ref").on(table.userId, table.sourceRef).where(sql`source_ref IS NOT NULL`).concurrently(),
+	// Counting the docs made unasked today for one person, and finding those never opened for the retention sweep.
+	index("pages_unasked_created").on(table.userId, table.createdAt).where(sql`made_unasked`).concurrently(),
+	// The retention sweep's docs made unasked and never opened, oldest first (db/retention.ts unopenedDocs).
+	index("pages_unasked_unopened").on(table.updatedAt).where(sql`made_unasked AND opened_at IS NULL`).concurrently(),
 ]);
 
 /**

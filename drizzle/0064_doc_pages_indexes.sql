@@ -1,0 +1,3 @@
+CREATE INDEX CONCURRENTLY "pages_user_id_source_ref" ON "pages" USING btree ("user_id","source_ref") WHERE source_ref IS NOT NULL;--> statement-breakpoint
+CREATE INDEX CONCURRENTLY "pages_unasked_created" ON "pages" USING btree ("user_id","created_at") WHERE made_unasked;--> statement-breakpoint
+CREATE INDEX CONCURRENTLY "pages_unasked_unopened" ON "pages" USING btree ("updated_at") WHERE made_unasked AND opened_at IS NULL;

@@ -400,6 +400,13 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = liveDeps): P
     await events.add(user.id, 'reset', { channel: e.channel, providerId: e.id })
     return { userId: user.id, action: 'reset' }
   }
+  // A pick for a choice Impulse asked (agent/choice.ts): WhatsApp's list, or its number, its name or "not yet" in a
+  // reply to the choice itself.
+  if (e.kind === 'text' && !e.attachments?.length) {
+    const { answerChoice, choiceAnswered } = await import('../agent/choice.ts')
+    const picked = await choiceAnswered(user.id, e.text, { ...(e.replyTo ? { replyTo: e.replyTo } : {}), ...(e.pick ? { pick: e.pick } : {}) })
+    if (picked && (await answerChoice(user.id, picked.id, picked.pick, e.id))) return { userId: user.id, action: 'answered' }
+  }
   await events.add(user.id, 'message', {
     channel: e.channel,
     providerId: e.id,

@@ -1,0 +1,1 @@
+CREATE INDEX CONCURRENTLY "users_next_brief" ON "users" USING btree ("next_brief_at") WHERE status = 'active';

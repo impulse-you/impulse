@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { setTitleCount } from '@/lib/page'
 import { Link, useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { BarChart3, KeyRound, LogOut, MessageCircle, Settings, Ticket, Users } from 'lucide-react'
+import { BarChart3, KeyRound, ListChecks, LogOut, MessageCircle, Settings, Ticket, Users } from 'lucide-react'
 import { api, ApiError, type Me } from '@/lib/api'
 import { contentShown } from '@/lib/rum'
 import { visitor } from '@/lib/boot'
@@ -78,6 +78,7 @@ export function useMe() {
 export const signedOut = (err: unknown) => err instanceof ApiError && err.status === 401
 
 const SECTIONS = [
+  { to: '/tasks', label: 'Tasks', icon: ListChecks },
   { to: '/vault', label: 'Vault', icon: KeyRound },
   { to: '/connections', label: 'Connections', icon: Users },
   { to: '/settings', label: 'Settings', icon: Settings },

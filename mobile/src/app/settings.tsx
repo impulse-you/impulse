@@ -5,7 +5,8 @@ import { useEffect, useState } from 'react'
 import { AppState, Linking, Modal, Pressable, ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { Bell, Blocks, Check, ChevronDown, CircleHelp, FileText, KeyRound, LogOut, Mail, MessageCircle, MessageSquare, Phone, Send, ShieldCheck, Smartphone, UserRound } from 'lucide-react-native'
+import { Bell, Blocks, Check, ChevronDown, CircleHelp, FileText, KeyRound, ListChecks, LogOut, Mail, MessageCircle, MessageSquare, Phone, Send, ShieldCheck, Smartphone, UserRound } from 'lucide-react-native'
+import { taskGroup, type TaskRow } from '@shared/task'
 import { formatPhone } from '@shared/phone'
 import { api } from '@/lib/api'
 import { fileDate, linesOf } from '@/lib/lines'
@@ -55,6 +56,8 @@ export default function Settings() {
     getNextPageParam: (last) => (last.more ? last.items.at(-1)?.at : undefined),
   })
   const allFiles = files.data?.pages.flatMap((p) => p.items) ?? []
+  const tasks = useQuery({ queryKey: ['tasks'], queryFn: () => api<{ items: TaskRow[] }>('/tasks') })
+  const underWay = tasks.data?.items.filter((t) => taskGroup(t.status) === 'important').length
 
   const icons: Record<string, React.ReactNode> = {
     whatsapp: <MessageCircle size={20} color={c.ink} />,
@@ -91,6 +94,10 @@ export default function Settings() {
             ))}
           </Card>
         ) : null}
+
+        <Card>
+          <Row icon={<ListChecks size={20} color={c.ink} />} label="Tasks" value={underWay ? `${underWay} under way` : undefined} onPress={() => router.push('/tasks')} />
+        </Card>
 
         <Card>
           <Row icon={<UserRound size={20} color={c.ink} />} label="Your account" onPress={() => router.push('/account')} />

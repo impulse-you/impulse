@@ -1,0 +1,1 @@
+CREATE INDEX CONCURRENTLY "briefs_unfinished" ON "briefs" USING btree ("created_at") WHERE state IN ('asked', 'making');

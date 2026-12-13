@@ -18,6 +18,7 @@ import { identities } from '../db/repo.ts'
 import { numbers } from '../gateway/numbers.ts'
 import { createLink } from '../agent/links.ts'
 import { pages } from '../pages/pages.ts'
+import { revokeViews, viewsUntil } from '../pages/views.ts'
 import { openToAll, usesHelper } from '../pages/store.ts'
 import { pageLink } from './hosts.ts'
 import { ACCENT_NAMES, accentNameFor } from '../voice/accent.ts'
@@ -100,14 +101,20 @@ route('GET', '/api/pages/:id', async (_req, res, ctx) => {
   const closes = page.kind === 'guide' && page.publicUntil ? { closesAt: page.publicUntil.toISOString(), closed: Date.now() >= page.publicUntil.getTime() } : {}
   // Whether people fill it in (a checklist, a splitter), so the owner may lock it, and whether it is locked.
   const interactive = page.kind !== 'guide' && usesHelper((await pages.html(page).catch(() => undefined)) ?? '')
-  json(res, 200, { title: page.title, public: page.isPublic, link: pageLink(page), interactive, locked: page.dataLocked, ...closes })
+  // Links sent in messages that still open it without a sign-in (pages/views.ts), so "only me" is said truthfully.
+  const views = page.isPublic ? undefined : await viewsUntil(page.id)
+  json(res, 200, { title: page.title, public: page.isPublic, link: pageLink(page), interactive, locked: page.dataLocked, ...closes, ...(views ? { viewsUntil: views.toISOString() } : {}) })
 })
 
 route('POST', '/api/pages/:id', async (_req, res, ctx) => {
   const u = me(ctx)
   const page = await pages.byId(ctx.params.id!)
   if (!page || page.userId !== u.id) return json(res, 404, { error: 'This page isn’t here.' })
-  const b = body<{ public?: unknown; locked?: unknown }>(ctx)
+  const b = body<{ public?: unknown; locked?: unknown; views?: unknown }>(ctx)
+  if (b.views === 'off') {
+    await revokeViews(page.id)
+    return json(res, 200, { views: 'off' })
+  }
   if (typeof b.locked === 'boolean') {
     await pages.update(u.id, page.id, { dataLocked: b.locked })
     return json(res, 200, { locked: b.locked })

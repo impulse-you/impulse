@@ -21,7 +21,7 @@ import { eventItem, intake, runHere, threadKey, type IntakeItem } from './gatewa
 import type { ChannelKind, Inbound } from './gateway/types.ts'
 import { identities, users, type User } from './db/repo.ts'
 import { AuthError, normalisePhone, saveProfile, sendCode, session, SESSION_TTL_S, signInFrom, signOut, verifyCode, verifyTurnstile } from './web/auth.ts'
-import { pages, reachOf, render, type PageRow } from './pages/pages.ts'
+import { lookPage, pages, reachOf, render, type PageRow } from './pages/pages.ts'
 import { DATA_PATH, enteredFor, openToAll } from './pages/store.ts'
 import { filesBase, hostOf, inviteBase, pageIdsIn } from './web/hosts.ts'
 import { appLink } from './agent/outbox.ts'
@@ -405,10 +405,47 @@ route('GET', '/p/:id', async (_req, res, ctx) => {
   }
   const stored = await pages.html(page)
   const owner = ctx.user?.id === page.userId
+  if (owner && !page.openedAt) await pages.opened(page.id).catch((err) => console.warn('[pages] could not note an open', err))
   const entered = stored === undefined ? undefined : await enteredFor(page, owner)
   const html = stored === undefined ? undefined : render(page, stored, { timeZone: (await users.byId(page.userId).catch(() => undefined))?.timeZone, owner, ...(entered ? { entered } : {}), ...(await bookReach(page)) })
   if (!html) return send(res, 404, notFoundHtml('This page isn’t here.', 'The link may be old, or the page may have been removed.'), 'text/html; charset=utf-8')
   send(res, 200, html, 'text/html; charset=utf-8', { 'cache-control': 'no-store', 'content-security-policy': policyFor(page) })
+})
+
+/**
+ * A read-only link to one page of theirs, sent in a message on a chat app or by mail (pages/views.ts). It opens the
+ * page for whoever holds it, without a sign-in and without signing anyone in, until it expires; then the tap goes on
+ * to /p/<id>, which asks for one. A chat app's link reader gets an empty page, so no title reaches a card.
+ */
+route('GET', '/v/:token', async (req, res, ctx) => {
+  const views = await import('./pages/views.ts')
+  const gone = () => send(res, 404, notFoundHtml('This link isn’t here.', 'It may be old. Open Impulse to find what it showed.'), 'text/html; charset=utf-8', { 'cache-control': 'no-store' })
+  const token = ctx.params.token!
+  if (views.LINK_READER.test(String(req.headers['user-agent'] ?? ''))) return send(res, 200, '<!doctype html><html><head><meta name="robots" content="noindex"><title>Impulse</title></head><body></body></html>', 'text/html; charset=utf-8', { 'cache-control': 'no-store' })
+  const v = await views.openView(token)
+  if (!v) {
+    const was = await views.expiredView(token)
+    const to = was?.pageId ? `/p/${encodeURIComponent(was.pageId)}` : was?.taskId ? `/t/${encodeURIComponent(was.taskId)}` : undefined
+    if (!to) return gone()
+    res.writeHead(302, { location: to, 'cache-control': 'no-store' })
+    return void res.end()
+  }
+  if (v.taskId) {
+    // A task's page, read-only: it is started by a reply in their chat, never by whoever holds the link.
+    const { taskView, taskHtml } = await import('./agent/taskview.ts')
+    const { START_IN_CHAT } = await import('../shared/task.ts')
+    const task = await taskView(v.userId, v.taskId)
+    if (!task) return gone()
+    const zone = (await users.byId(v.userId).catch(() => undefined))?.timeZone ?? 'UTC'
+    return send(res, 200, lookPage(task.title, taskHtml(task, zone, START_IN_CHAT)), 'text/html; charset=utf-8', { 'cache-control': 'no-store', 'content-security-policy': policyFor({ kind: 'doc' } as PageRow), 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex' })
+  }
+  const page = v.pageId ? await pages.byId(v.pageId) : undefined
+  if (!page || page.userId !== v.userId) return gone()
+  const stored = await pages.html(page)
+  if (stored === undefined) return gone()
+  if (!page.openedAt) await pages.opened(page.id).catch((err) => console.warn('[pages] could not note an open', err))
+  const html = render(page, stored, { timeZone: (await users.byId(page.userId).catch(() => undefined))?.timeZone })
+  send(res, 200, html, 'text/html; charset=utf-8', { 'cache-control': 'no-store', 'content-security-policy': policyFor(page), 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex' })
 })
 
 /**
@@ -439,7 +476,8 @@ const guidePolicy = () => {
   const app = new URL(config.publicUrl).origin
   return `sandbox allow-popups allow-popups-to-escape-sandbox allow-top-navigation-to-custom-protocols; default-src 'none'; img-src ${app} data:; font-src ${app}; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
 }
-const policyFor = (page: PageRow) => (page.kind === 'guide' ? guidePolicy() : pagePolicy())
+// A doc is drawn by Impulse too, with no script and no pictures of its own: the guide's strict policy fits it.
+const policyFor = (page: PageRow) => (page.kind === 'guide' || page.kind === 'doc' ? guidePolicy() : pagePolicy())
 /** For a guide, where its owner talks to Impulse, so its Book links open that chat. */
 const bookReach = async (page: PageRow) => {
   if (page.kind !== 'guide') return {}
@@ -600,6 +638,7 @@ const PAGE_CODE: Array<[RegExp, string]> = [
   [/^\/settings(\/[a-z]+(-[a-z]+)*)?\/?$/, 'src/routes/settings.tsx'],
   [/^\/(chat|chats)(\/.*)?$/, 'src/routes/chats.tsx'],
   [/^\/vault\/?$/, 'src/routes/vault.tsx'],
+  [/^\/(tasks|t\/[\w-]+)\/?$/, 'src/routes/tasks.tsx'],
   [/^\/connections\/?$/, 'src/routes/connections.tsx'],
   [/^\/admin\/?$/, 'src/routes/admin.tsx'],
   [/^\/profile\/?$/, 'src/routes/profile.tsx'],

@@ -7,6 +7,7 @@ import { createContext, memo, useContext, useEffect, useId, useState, type React
 import { ChevronDown, Clock, Download, Forward, Link, Mail, X, MapPin, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, RotateCcw, SmilePlus, Star, User, Video } from 'lucide-react'
 import { bigEmoji, blocksOf, callLabel, fileType, hostOf, href, isImage, isVideo, linkify, mapLink, size, styled, timeLabel, type ChatFile, type ChatItem } from '@/lib/chat'
 import { VoicePlayer } from '@/components/chat/voice'
+import { ChoiceCard, TaskCard } from '@/components/chat/cards'
 import { MapThumb } from '@/components/chat/map'
 import { cn } from '@/lib/utils'
 import { ImpulseAvatar } from '@/components/chat/wa-icons'
@@ -638,7 +639,10 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   const text = !!item.text && !(item.preview?.image && item.text.trim() === item.preview.url)
 
   let body: ReactNode
-  if (emojiOnly) {
+  // A choice or a suggested task Impulse placed is drawn in place of its words, as in the app (components/chat/cards.tsx).
+  if (item.card?.kind === 'choice' || item.card?.kind === 'task') {
+    body = item.card.kind === 'choice' ? <ChoiceCard id={item.card.question} /> : <TaskCard id={item.card.task} />
+  } else if (emojiOnly) {
     body = (
       <div className="px-1">
         <span className="text-5xl leading-tight">{item.text}</span>
@@ -784,7 +788,8 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       {/* A photo or video on an iPhone takes 80% of the row, 289 across as WhatsApp's (the owner's screenshot). */}
       <div data-bubble onClick={p.onInfo ? (e) => (e.target as HTMLElement).closest('[data-meta]') && (e.stopPropagation(), p.onInfo!(item)) : undefined} className={cn('relative min-w-0', p.onInfo ? '[&_[data-meta]]:cursor-pointer' : '', web ? 'max-w-[65%]' : picture ? 'max-w-[min(80ch,85%)]' : ios && media.length ? 'max-w-[min(80ch,80.1%)]' : 'max-w-[min(80ch,79%)]')}>
         {label ? <div data-chan className={cn('mb-0.5 px-1 text-[11.5px] font-medium text-[var(--chat-meta)]', mine ? 'text-right' : '')}>{label === 'Email' ? 'Email' : `On ${label}`}</div> : null}
-        {emojiOnly ? (
+        {/* A big emoji, and a card, stand on the chat's own background with no bubble round them. */}
+        {emojiOnly || item.card?.kind === 'choice' || item.card?.kind === 'task' ? (
           <>
             {body}
             {pills}

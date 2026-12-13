@@ -228,8 +228,12 @@ export function readTags(html: string, base: string): { title?: string; site?: s
   return { ...(icon ? { icon } : {}), ...(title ? { title: title.slice(0, 200) } : {}), ...(meta('og:site_name') ? { site: meta('og:site_name')!.slice(0, 80) } : {}), ...(abs ? { image: abs } : {}), ...((meta('og:description') ?? meta('description')) ? { description: (meta('og:description') ?? meta('description'))!.slice(0, 300) } : {}) }
 }
 
-/** The card for one of Impulse's own links, when it is one: a page it made, an invite, a trusted-people link. */
-export async function ownCard(link: string): Promise<Preview | undefined> {
+/**
+ * The card for one of Impulse's own links, when it is one: a page it made, an invite, a trusted-people link. A page
+ * that is not public has a card only for its owner: anyone else gets null (an own link with no card), so its title
+ * never reaches someone it was not made for. undefined means the link is not one of Impulse's own.
+ */
+export async function ownCard(link: string, viewer: string): Promise<Preview | null | undefined> {
   let u: URL
   try {
     u = new URL(link)
@@ -241,8 +245,17 @@ export async function ownCard(link: string): Promise<Preview | undefined> {
   // A page Impulse made: its title, its one-line summary and its picture.
   const ids = host(filesBase()) ? pageIdsIn(u.pathname) : app ? [/^\/p\/([^/]+)\/?$/.exec(u.pathname)?.[1]].filter((x): x is string => !!x) : []
   for (const id of ids) {
-    const [p] = await orm().select({ title: t.pages.title, summary: t.pages.summary, imageKey: t.pages.imageKey }).from(t.pages).where(eq(t.pages.id, id))
+    const [p] = await orm().select({ userId: t.pages.userId, isPublic: t.pages.isPublic, title: t.pages.title, summary: t.pages.summary, imageKey: t.pages.imageKey }).from(t.pages).where(eq(t.pages.id, id))
+    if (p && !p.isPublic && p.userId !== viewer) return null
     if (p) return { url: link, title: p.title, site: 'Impulse', ...(p.summary ? { description: p.summary } : {}), ...(p.imageKey ? { image: `r2:${p.imageKey}` } : {}) }
+  }
+  // A task of theirs (agent/taskview.ts): its title and where it stands, for its owner alone, as a page's card is.
+  const task = app ? /^\/t\/([\w-]{8,64})\/?$/.exec(u.pathname)?.[1] : undefined
+  if (task) {
+    const [r] = await orm().select({ userId: t.tasks.userId, title: t.tasks.title, status: t.tasks.status, why: t.tasks.why }).from(t.tasks).where(eq(t.tasks.id, task))
+    if (!r || r.userId !== viewer) return null
+    const { TASK_LABEL } = await import('../../shared/task.ts')
+    return { url: link, title: r.title, site: 'Impulse', description: [TASK_LABEL[r.status as keyof typeof TASK_LABEL] ?? '', r.why ?? ''].filter(Boolean).join('. ').slice(0, 300) }
   }
   // An invite or trusted-people link: the card made for other apps.
   const path = host(inviteBase()) && /^\/j\//.test(u.pathname) ? u.pathname.replace(/^\/j\//, '/c/') : app ? u.pathname : undefined
@@ -255,8 +268,8 @@ export async function ownCard(link: string): Promise<Preview | undefined> {
 
 /** Makes the card for a link: Impulse's own, or read from the page, with its picture copied into storage. */
 export async function makePreview(link: string, userId: string): Promise<Preview | undefined> {
-  const own = await ownCard(link)
-  if (own) return own
+  const own = await ownCard(link, userId)
+  if (own !== undefined) return own ?? undefined
   // A secure form link is never fetched or shown as a card.
   if (/\/s\/[^/]+/.test(new URL(link).pathname) && new URL(appLink('/')).host === new URL(link).host) return undefined
   const page = await safeFetch(link, { limit: 1024 * 1024, accept: 'text/html,application/xhtml+xml' })
@@ -307,6 +320,10 @@ export async function makePreview(link: string, userId: string): Promise<Preview
  * message are made by one fetch. "none" is kept too: a page with no card is not fetched again within the day.
  */
 export async function cardFor(link: string, userId: string): Promise<Preview | undefined> {
+  // Impulse's own links are answered for this person, never from the copy kept for everyone: a private page's card
+  // is its owner's alone.
+  const own = await ownCard(link, userId).catch(() => null)
+  if (own !== undefined) return own ?? undefined
   // v2: cards remembered as "none" before the head fix are not trusted (issue #242); v3: cards now carry the site's
   // icon, kept in our storage.
   const key = `cards/v3/${createHash('sha256').update(link).digest('hex').slice(0, 40)}.json`
@@ -351,8 +368,11 @@ route('POST', '/api/chat/preview', async (_req, res, ctx) => {
   const m = await ownMessage(u.id, b.id)
   if (!m) throw new AuthError('Not found.', 404)
   const meta = (m.meta ?? {}) as Record<string, unknown>
-  if (meta.preview) return json(res, 200, { preview: meta.preview === 'none' ? null : shownPreview(meta.preview as Preview) })
   const link = firstLink(m.body ?? '')
+  // A card for Impulse's own link is made for each reader and never saved on the message, which a group shares.
+  const own = link ? await ownCard(link, u.id).catch(() => null) : undefined
+  if (own !== undefined) return json(res, 200, { preview: own ? shownPreview(own) : null })
+  if (meta.preview) return json(res, 200, { preview: meta.preview === 'none' ? null : shownPreview(meta.preview as Preview) })
   if (!link) return json(res, 200, { preview: null })
   if (!(await allow(`preview:${u.id}`, ceilings.linkCardsPerPersonPerDay(), windows.DAY))) return json(res, 200, { preview: null })
   const p = await cardFor(link, u.id)

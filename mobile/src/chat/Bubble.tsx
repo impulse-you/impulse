@@ -15,6 +15,8 @@ import { labelOf } from '@shared/label'
 import { F, ring, useTheme } from '../theme'
 import { T } from '../ui/kit'
 import { CardView } from './CardView'
+import { ChoiceCard } from './ChoiceCard'
+import { TaskCard } from './TaskCard'
 import { Rich } from './Rich'
 import { VoiceRow } from './VoiceRow'
 
@@ -56,6 +58,8 @@ export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, lab
     )
   }
   // A card Impulse placed is drawn in place of its words.
+  if (item.card?.kind === 'choice') return <ChoiceCard id={item.card.question} />
+  if (item.card?.kind === 'task') return <TaskCard id={item.card.task} />
   if (item.card) return <CardView card={item.card} />
   // A voice message is a light pill with a ring, whoever said it, as in Instinct's app.
   const voice = item.kind === 'voice'

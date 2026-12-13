@@ -13,7 +13,8 @@ import { CopyButton } from '@/components/ui/copy'
 import { ErrorText } from '@/components/ui/misc'
 
 /** closesAt and closed are a hotel guide's: open by link until its check-in day, then to its owner only. */
-type Shared = { title: string; public: boolean; link: string; interactive?: boolean; locked?: boolean; closesAt?: string; closed?: boolean }
+/** viewsUntil: links Impulse sent in messages still open it, read-only, until then. */
+type Shared = { title: string; public: boolean; link: string; interactive?: boolean; locked?: boolean; closesAt?: string; closed?: boolean; viewsUntil?: string }
 
 export function PageShare() {
   const { id } = useParams({ strict: false }) as { id: string }
@@ -26,6 +27,10 @@ export function PageShare() {
   const lock = useMutation({
     mutationFn: (locked: boolean) => api<{ locked: boolean }>(`/pages/${id}`, { locked }),
     onSuccess: (r) => qc.setQueryData<Shared>(['page', id], (d) => (d ? { ...d, locked: r.locked } : d)),
+  })
+  const views = useMutation({
+    mutationFn: () => api<{ views: string }>(`/pages/${id}`, { views: 'off' }),
+    onSuccess: () => qc.setQueryData<Shared>(['page', id], (d) => (d ? { ...d, viewsUntil: undefined } : d)),
   })
   useTitle('Share')
   if (page.isLoading) return <AuthSkeleton />
@@ -45,7 +50,8 @@ export function PageShare() {
       {label}
     </Button>
   )
-  const failed = set.error ?? lock.error
+  const failed = set.error ?? lock.error ?? views.error
+  const viewsEnd = d.viewsUntil ? new Date(d.viewsUntil).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : undefined
   const lockChoice = (to: boolean, label: string) => (
     <Button
       variant={!!d.locked === to ? 'default' : 'outline'}
@@ -71,8 +77,15 @@ export function PageShare() {
               ? 'Its check-in day has come, so only you can open it now, signed in. Anyone else is asked to sign in and is turned away.'
               : d.public
                 ? until ? `Anyone you send the link to can open it until check-in day, ${until}. From then only you can.` : 'Anyone you send the link to can open it. No sign-in needed.'
-                : 'Only you can open it, signed in. Anyone else is asked to sign in and is turned away.'}
+                : viewsEnd
+                  ? `Only you can open it from here. The links Impulse sent in your messages also open it, read only, until ${viewsEnd}, for anyone they are forwarded to.`
+                  : 'Only you can open it, signed in. Anyone else is asked to sign in and is turned away.'}
           </p>
+          {viewsEnd && !d.public && (
+            <Button variant="outline" className="mt-3 w-full" disabled={views.isPending} onClick={() => views.mutate()}>
+              Turn those links off
+            </Button>
+          )}
         </div>
         {d.interactive && (
           <div>
