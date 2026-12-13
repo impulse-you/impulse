@@ -7,7 +7,7 @@
 // contact's, with the person named only as a deleted account.
 import { jobsQueued } from '../db/wake.ts'
 import { and, eq, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm'
-import { orm, tx } from '../db/pool.ts'
+import { db, orm, tx } from '../db/pool.ts'
 import { changed } from '../db/changes.ts'
 import * as t from '../db/schema.ts'
 import { pages } from '../pages/pages.ts'
@@ -35,6 +35,10 @@ import { BIRTHDAY } from '../schedule/list.ts'
  * (google_mail, google_events) and their push watches (google_watches). They can be connected again at any time.
  */
 export async function deleteImportedData(userId: string) {
+  // Docs Impulse wrote from their mail, calendar or Drive (pages/doc.ts) hold what was read there. Their files go
+  // first, while the rows still name them: the account erase finds a page's files only through its row.
+  const { rows: docs } = await db().query<{ id: string }>(`SELECT id FROM pages WHERE user_id = $1 AND from_account`, [userId])
+  if (config.r2.bucket) for (const { id } of docs) for (const p of [`pages/${id}.`, `pages/${id}-`, `pages/${id}/`]) await deletePrefix(p)
   // Google is told to stop pushing for these accounts first (connect/push.ts), in a few seconds at most.
   await (await import('../connect/push.ts')).stopWatchesFirst(userId)
   await tx(async (c) => {
@@ -52,6 +56,14 @@ export async function deleteImportedData(userId: string) {
     await c.query(`DELETE FROM schedules WHERE user_id = $1 AND (kind = $2 OR payload->>'from' = 'mail')`, [userId, BIRTHDAY])
     // Orders read from their mail are imported too. Those Impulse placed for them are its own record, and stay.
     await c.query(`DELETE FROM orders WHERE user_id = $1 AND source = 'mail'`, [userId])
+    await c.query(`DELETE FROM pages WHERE user_id = $1 AND from_account`, [userId])
+    // A morning brief is written from what was read in their accounts (brief/brief.ts).
+    await c.query(`DELETE FROM briefs WHERE user_id = $1`, [userId])
+    // What a task's page showed from their accounts (shared/task.ts): a suggestion that rests on it goes whole, and
+    // any other task keeps its work but loses the lines read there and why it was suggested.
+    await c.query(`DELETE FROM tasks WHERE user_id = $1 AND status = 'suggested' AND from_account`, [userId])
+    await c.query(`DELETE FROM task_updates WHERE user_id = $1 AND source_kind = ANY($2)`, [userId, ['mail', 'calendar', 'drive']])
+    await c.query(`UPDATE tasks SET why = NULL, steps = NULL, offer = NULL, from_account = false WHERE user_id = $1 AND from_account`, [userId])
     await c.query(`DELETE FROM connectors WHERE user_id = $1`, [userId])
     await c.query(`UPDATE users SET profile_due_at = now() WHERE id = $1`, [userId])
     // A profile or habits rewrite asked before this, whose answer is already back, is refused (memory/forgotten.ts).
@@ -60,7 +72,7 @@ export async function deleteImportedData(userId: string) {
   // Model calls still out that hold what was read (a profile rewrite, habits being learned, an Instinct export being
   // read), so none writes it back
   // later. One already in a batch is scrubbed rather than deleted, so its batch is still collected and deleted at the API.
-  await forgetCalls(userId, [PROFILE_WRITTEN, PATTERNS_WRITTEN, INSTINCT_DISTILLED])
+  await forgetCalls(userId, [PROFILE_WRITTEN, PATTERNS_WRITTEN, INSTINCT_DISTILLED, 'brief_prepared'])
 }
 
 /**
@@ -202,6 +214,7 @@ export async function eraseAccount(userId: string, o: { pages?: string[]; shared
   const person = await db.select({ phone: t.users.phone }).from(t.users).where(eq(t.users.id, userId))
   await jobs.eraseInbound(threadsOf(await identities.forUser(userId), person[0]?.phone))
   await db.delete(t.secureLinks).where(eq(t.secureLinks.userId, userId))
+  await db.delete(t.pageViews).where(eq(t.pageViews.userId, userId))
   await db.delete(t.sandboxes).where(alive.length ? and(eq(t.sandboxes.userId, userId), notInArray(t.sandboxes.id, alive)) : eq(t.sandboxes.userId, userId))
   await db.delete(t.spend).where(eq(t.spend.userId, userId))
   await db.delete(t.spendDays).where(eq(t.spendDays.userId, userId))
@@ -210,6 +223,8 @@ export async function eraseAccount(userId: string, o: { pages?: string[]; shared
   // Its live Chat streams end on whichever copy holds them (web/live.ts).
   changed.ended({ userId })
   await db.delete(t.vaultItems).where(eq(t.vaultItems.userId, userId))
+  await db.delete(t.taskUpdates).where(eq(t.taskUpdates.userId, userId))
+  await db.delete(t.briefs).where(eq(t.briefs.userId, userId))
   await db.delete(t.tasks).where(eq(t.tasks.userId, userId))
   await db.delete(t.openLoops).where(eq(t.openLoops.userId, userId))
   await db.delete(t.schedules).where(eq(t.schedules.userId, userId))

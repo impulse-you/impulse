@@ -103,6 +103,9 @@ describe('what a link opens', () => {
     expect(routeFor('/m/inbound/u1/a.jpg?s=sig')).toEqual({ screen: 'browser' })
     expect(routeFor('/s/tok123')).toEqual({ screen: 'web', to: '/s/tok123' })
     expect(routeFor('/p/page1')).toEqual({ screen: 'web', to: '/p/page1' })
+    // A task Impulse names in the chat, and the tasks list, have screens of their own.
+    expect(routeFor('/t/1132e577-0a6e-4bb5')).toEqual({ screen: 'task', id: '1132e577-0a6e-4bb5' })
+    expect(routeFor('/tasks')).toEqual({ screen: 'app', to: '/tasks' })
     expect(routeFor('/settings/general?x=1')).toEqual({ screen: 'web', to: '/settings/general?x=1' })
   })
 })
@@ -288,6 +291,12 @@ describe('an Impulse link that opens the app', () => {
     expect(appPath('https://app.impulse.you/chat/join/g_abc123')).toEqual({ to: '/join/g_abc123' })
     expect(appPath('https://app.impulse.you/c/tok_9')).toEqual({ to: '/web?to=%2Fc%2Ftok_9' })
     expect(appPath('https://app.impulse.you/invite/abcdef123456')).toEqual({ to: '/', invite: 'abcdef123456' })
+    // A page Impulse made, and a read-only link to one, open in the signed-in web view.
+    expect(appPath('https://app.impulse.you/p/Ab3_x-9Q')).toEqual({ to: '/web?to=%2Fp%2FAb3_x-9Q' })
+    expect(appPath('https://app.impulse.you/v/tok_9-AB')).toEqual({ to: '/web?to=%2Fv%2Ftok_9-AB' })
+    expect(appPath('https://app.impulse.you/p/a/b')).toEqual({ to: '/' })
+    expect(appPath('https://app.impulse.you/t/1132e577-0a6e')).toEqual({ to: '/task/1132e577-0a6e' })
+    expect(appPath('https://app.impulse.you/tasks')).toEqual({ to: '/tasks' })
     expect(appPath('https://app.impulse.you/settings')).toEqual({ to: '/' })
     expect(appPath('impulse://anything')).toEqual({ to: '/' })
   })

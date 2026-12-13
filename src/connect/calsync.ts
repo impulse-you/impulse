@@ -90,6 +90,9 @@ export async function syncCalendar(connectorId: string, o: { full?: boolean; now
       try {
         // Only these may go with a sync token; the rest must match the full read's (singleEvents).
         const { items, token } = await pages(c.userId, `${CAL}?syncToken=${encodeURIComponent(w.cursor)}&singleEvents=true&maxResults=${PAGE}`)
+        // Events a doc of theirs was made for, as they stood before this change (pages_user_id_source_ref): one read,
+        // and none at all when no changed event has a doc.
+        const before = await docEventsBefore(c, items.map((e) => String(e.id ?? '')).filter(Boolean))
         await tx(async (db) => {
           for (const e of items) {
             const r = rowOf(c, e)
@@ -102,6 +105,7 @@ export async function syncCalendar(connectorId: string, o: { full?: boolean; now
           }
           await keepCursor(db, c, token ?? null, false, now)
         })
+        if (before.size) await raiseChanges(c, items, before, now)
         return { full: false, changed: items.length }
       } catch (e) {
         // The token is too old: Google says to clear the copy and read it all again.
@@ -126,10 +130,46 @@ export async function syncCalendar(connectorId: string, o: { full?: boolean; now
   })
 }
 
+// ---- When something a doc rests on changes ---------------------------------------------------------------------
+
+/** The events among `ids` that a doc of this person's was made for, with their start as the copy holds it now. */
+async function docEventsBefore(c: Connector, ids: string[]): Promise<Map<string, { starts: Date; title: string; docId: string; docTitle: string }>> {
+  if (!ids.length) return new Map()
+  const rows = await q<{ event_id: string; starts: Date; title: string; doc_id: string; doc_title: string }>(
+    `SELECT e.event_id, e.starts, e.title, p.id AS doc_id, p.title AS doc_title FROM pages p
+     JOIN google_events e ON e.connector_id = $2 AND e.event_id = p.source_ref
+     WHERE p.user_id = $1 AND p.kind = 'doc' AND p.source_ref = ANY($3) AND p.opened_at IS NOT NULL`, [c.userId, c.id, ids])
+  return new Map(rows.map((r) => [r.event_id, { starts: r.starts, title: r.title, docId: r.doc_id, docTitle: r.doc_title }]))
+}
+
+/**
+ * An event a doc was made for moved or was cancelled (R9.24): Instinct's "Your Prateek chat moved to tomorrow at
+ * 4:30 PM ... this morning's prep doc still fits tomorrow's chat". Impulse is woken once for each, to bring the doc up
+ * to date and say so; in the person's night it waits for their 08:00. Only while it is still ahead, only at a pace
+ * that has prep docs, and only for a doc they opened: a message about a doc they never read is noise.
+ */
+async function raiseChanges(c: Connector, items: Json[], before: Map<string, { starts: Date; title: string; docId: string; docTitle: string }>, now: Date) {
+  const { users, events } = await import('../db/repo.ts')
+  const { mayRaise, prefsOf } = await import('../agent/pace.ts')
+  const { quietAt } = await import('../agent/policy.ts')
+  const { nextRun } = await import('../schedule/cron.ts')
+  const u = await users.byId(c.userId)
+  if (!u || !mayRaise('prep', prefsOf(u))) return
+  for (const e of items) {
+    const was = before.get(String(e.id ?? ''))
+    if (!was || was.starts.getTime() < now.getTime() - 3600_000) continue
+    const r = rowOf(c, e)
+    if (r && r.starts && r.starts.getTime() === was.starts.getTime()) continue
+    const at = quietAt(now, u.timeZone) ? nextRun('0 8 * * *', u.timeZone, now) : undefined
+    await events.add(u.id, 'initiative', { kind: 'changed', eventId: String(e.id), title: r?.title || was.title, was: was.starts.toISOString(), ...(r?.starts ? { now: r.starts.toISOString() } : { cancelled: true }), docId: was.docId, docTitle: was.docTitle }, at ? { at, hold: true } : {})
+  }
+}
+
 // ---- Reading the calendar -----------------------------------------------------------------------------------
 
 /** An event as the background readers print it. `start` is Google's: a date-time with its offset, or a date. */
-export interface CalEvent { start: string; title: string; location?: string; attendees?: number; repeats?: boolean }
+/** One event as the readers see it. `id` is Google's event id, so a doc made for it can name it (pages.sourceRef). */
+export interface CalEvent { id?: string; start: string; title: string; location?: string; attendees?: number; repeats?: boolean }
 
 /** A moment as a date-time in a zone, with that zone's offset ("2026-12-07T09:30:00+05:30"). */
 export function isoIn(d: Date, timeZone: string): string {
@@ -168,9 +208,12 @@ async function trustedCopy(userId: string, account: string | undefined, now: Dat
  * the call is acting on (currentAccount), or the main one. From the copy when it can be trusted, otherwise from Google
  * exactly as the readers did before. Times from the copy are given in `timeZone`.
  */
-export async function upcomingEvents(userId: string, from: Date, to: Date, o: { max: number; account?: string; timeZone?: string; now?: Date }): Promise<CalEvent[]> {
+export async function upcomingEvents(userId: string, from: Date, to: Date, o: { max: number; account?: string; timeZone?: string; now?: Date; copyOnly?: boolean }): Promise<CalEvent[]> {
   const account = (o.account ?? currentAccount.getStore())?.toLowerCase()
   const copy = await trustedCopy(userId, account, o.now ?? new Date())
+  // A read made on every wake or check asks Google nothing: with no live copy it finds nothing (AGENTS: Google is
+  // read by push, and the copy is live for everyone really active).
+  if (!copy && o.copyOnly) return []
   if (copy) {
     // An all-day event holds its dates as midnight UTC (schema.ts), and lasts from the start of its first day to the
     // start of the day after its last in the person's own zone, as Google reads it in the calendar's: compared as
@@ -183,6 +226,7 @@ export async function upcomingEvents(userId: string, from: Date, to: Date, o: { 
           ELSE e.starts < $4 AND e.ends > $3 END
       ORDER BY e.starts, e.event_id LIMIT $5`, [userId, copy, from, to, o.max])
     return rows.map((r) => ({
+      id: r.eventId,
       start: r.allDay ? r.starts.toISOString().slice(0, 10) : isoIn(r.starts, o.timeZone ?? 'UTC'),
       title: r.title,
       ...(r.location ? { location: r.location } : {}),
@@ -192,6 +236,7 @@ export async function upcomingEvents(userId: string, from: Date, to: Date, o: { 
   const read = () => gapi(userId, `${CAL}?singleEvents=true&orderBy=startTime&maxResults=${o.max}&timeMin=${from.toISOString()}&timeMax=${to.toISOString()}`)
   const d = o.account ? await currentAccount.run(o.account, read) : await read()
   return ((d.items ?? []) as Json[]).map((e) => ({
+    ...(e.id ? { id: String(e.id) } : {}),
     start: String(e.start?.dateTime ?? e.start?.date),
     title: String(e.summary ?? ''),
     ...(e.location ? { location: String(e.location) } : {}),

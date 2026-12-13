@@ -9,7 +9,7 @@
 //   before it reports (R15.3).
 // - A task is never retried automatically after a crash: it may have placed
 //   an order. The person is told and the agent checks first.
-import { notKept } from '../memory/sensitive.ts'
+import { identifying, notKept } from '../memory/sensitive.ts'
 import { randomUUID } from 'node:crypto'
 import { leaving } from '../replica.ts'
 import { q } from '../db/pool.ts'
@@ -20,6 +20,7 @@ import { PAGE_DETAILS_ASK, PAGE_DETAILS_FULL_SCHEMA, PAGE_DETAILS_SCHEMA, PAGE_D
 import { events, memory, messages, questions, tasks, users, type Job, type Task, type User, jobs, STRANDED } from '../db/repo.ts'
 import { guardFor } from '../safety/monitor.ts'
 import { ON_ITS_OWN, addedIn } from './policy.ts'
+import { docTools } from '../pages/doctools.ts'
 import { keptOn, onlyOn } from './kept.ts'
 import { browserTools, locate, openSession, outline, type BrowserSession, type VaultFill } from './browser.ts'
 import { e2b } from '../computer/machines.ts'
@@ -599,6 +600,8 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
     recallTool(user.id),
     // What people entered on the person's pages (a list to order from, costs to settle).
     pageDataTool(user.id),
+    // A task Impulse began on its own makes its docs unasked: private, with a title fit for a locked screen.
+    ...docTools(user.id, { unasked: () => String(task.instructions ?? '').includes(ON_ITS_OWN), ...(user.name?.trim() ? { madeFor: user.name.trim().split(/\s+/)[0]! } : {}) }),
     {
       name: 'request_purchase_approval',
       description: 'Ask the person to approve a purchase or a booking before paying or reserving: what it is, who sells it, the total with currency, and how you will pay. Then stop; you are resumed with the answer.',
@@ -956,7 +959,11 @@ export async function taskTools(user: User, task: Task, session: BrowserSession,
       input_schema: { type: 'object', properties: { title: { type: 'string' }, html: { type: 'string' }, summary: { type: 'string' }, public: { type: 'boolean' } }, required: ['title', 'html'], additionalProperties: false },
       async run(i) {
         const who = user.name?.trim().split(/\s+/)[0]
-        const p = await pages.create(user.id, String(i.title), String(i.html), { isPublic: !!i.public, ...(i.summary ? { summary: String(i.summary) } : {}), ...(who ? { madeFor: who } : {}) })
+        const id = identifying(`${i.title ?? ''} ${i.summary ?? ''}`)
+        if (id) return `Not made: its title or summary holds ${id}. Leave it out.`
+        // A task Impulse began on its own keeps its pages private, as a doc it makes is.
+        const unasked = String(task.instructions ?? '').includes(ON_ITS_OWN)
+        const p = await pages.create(user.id, String(i.title), String(i.html), { isPublic: !!i.public && !unasked, ...(unasked ? { madeUnasked: true } : {}), ...(i.summary ? { summary: String(i.summary) } : {}), ...(who ? { madeFor: who } : {}) })
         return `Page ${p.id}: ${p.url}`
       },
     },
@@ -1195,6 +1202,8 @@ export async function postProgress(task: Task, user: User, p: Posted, now = Date
   })
   if (!out.line.trim()) return false
   await sendToUser(user, { kind: 'text', text: out.line.trim() }, { origin: 'task', taskId: task.id, notice: 'progress', ...(task.channel ? { channel: task.channel } : {}) })
+  // The task's page carries what the chat said (shared/task.ts, "Decisions and updates").
+  await tasks.addUpdate(task.id, user.id, out.line.trim()).catch((err) => console.warn('[task] could not keep an update', String(err).slice(0, 160)))
   return true
 }
 

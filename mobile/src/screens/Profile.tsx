@@ -46,8 +46,8 @@ export default function Profile() {
   return (
     <Screen>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 40, paddingBottom: 24, gap: 18 }}>
-          <View style={{ gap: 6, marginBottom: 6 }}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 40, paddingBottom: 24, gap: 20 }}>
+          <View style={{ gap: 8, marginBottom: 8 }}>
             <T v="title" accessibilityRole="header">Tell us about you</T>
             <T tone="soft">So Impulse knows who it is working for.</T>
           </View>
@@ -58,7 +58,7 @@ export default function Profile() {
             <Field ref={emailRef} value={email} onChangeText={setEmail} autoComplete="email" textContentType="emailAddress" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} returnKeyType="next" onSubmitEditing={() => dayRef.current?.focus()} accessibilityLabel="Email" />
           </Labelled>
           <Labelled label="Date of birth" hint={AGE_HINT}>
-            <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flexDirection: 'row', gap: 12 }}>
               <View style={{ flex: 1 }}>
                 <Field ref={dayRef} value={day} onChangeText={(v) => (setDay(v.replace(/\D/g, '').slice(0, 2)), v.length >= 2 ? monthRef.current?.focus() : undefined)} placeholder="Day" keyboardType="number-pad" maxLength={2} accessibilityLabel="Day of birth" />
               </View>
@@ -75,7 +75,7 @@ export default function Profile() {
               {GENDERS.map((g) => {
                 const on = gender === g.value
                 return (
-                  <Pressable key={g.value} accessibilityRole="radio" accessibilityState={{ selected: on }} onPress={() => setGender(g.value)} style={{ height: 44, paddingHorizontal: 18, borderRadius: 22, justifyContent: 'center', backgroundColor: on ? c.ink : c.surface, borderWidth: 1, borderColor: on ? c.ink : c.line }}>
+                  <Pressable key={g.value} accessibilityRole="radio" accessibilityState={{ selected: on }} onPress={() => setGender(g.value)} style={{ height: 44, paddingHorizontal: 20, borderRadius: 22, justifyContent: 'center', backgroundColor: on ? c.ink : c.surface, borderWidth: 1, borderColor: on ? c.ink : c.line }}>
                     <T v="small" style={{ fontFamily: F.medium, color: on ? c.paper : c.ink }}>{g.label}</T>
                   </Pressable>
                 )

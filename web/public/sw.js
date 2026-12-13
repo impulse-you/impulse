@@ -71,8 +71,8 @@ self.addEventListener('push', (e) => {
       if (self.navigator.setAppBadge) await (typeof n.badge === 'number' ? self.navigator.setAppBadge(n.badge) : self.navigator.setAppBadge()).catch(() => {})
       await self.registration.showNotification(title, {
         body: n.body || 'New message',
-        icon: '/brand/app-192.png',
-        badge: '/brand/app-192.png',
+        icon: '/brand/home-192.png',
+        badge: '/brand/home-192.png',
         tag: n.tag || 'impulse',
         // A new message under the same tag alerts again, as a messenger does.
         renotify: true,

@@ -86,7 +86,7 @@ export function useSwipeToReply(scroller: RefObject<HTMLElement | null>, onReply
         // and tried on the owner's iPhone (2026-12-03): they cannot both work on one message, the second shows the
         // phone's magnifier, and he chose to have neither.
         tick(20)
-        if (icon) icon.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25)' }, { transform: 'scale(1)' }], { duration: 180, easing: 'ease-out' })
+        if (icon) icon.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25)' }, { transform: 'scale(1)' }], { duration: 200, easing: 'ease-out' })
       }
       armed = now
     }

@@ -7,6 +7,7 @@ import { COUNTRIES } from '../lib/countries'
 import { findCountries, flag } from '../lib/country-find'
 import { useTheme } from '../theme'
 import { Field, Round, Screen, T } from './kit'
+import { RADIUS } from '@shared/tokens'
 
 export function CountryPicker({ value, onChange }: { value: string; onChange: (code: string) => void }) {
   const { c } = useTheme()
@@ -20,7 +21,7 @@ export function CountryPicker({ value, onChange }: { value: string; onChange: (c
         accessibilityRole="button"
         accessibilityLabel={`Country, ${now?.name ?? value}`}
         onPress={() => setOpen(true)}
-        style={({ pressed }) => ({ height: 56, borderRadius: 28, borderWidth: 1, borderColor: c.line, backgroundColor: c.surface, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 18, opacity: pressed ? 0.7 : 1 })}
+        style={({ pressed }) => ({ height: 56, borderRadius: RADIUS.round, borderWidth: 1, borderColor: c.line, backgroundColor: c.surface, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, opacity: pressed ? 0.7 : 1 })}
       >
         <T style={{ fontSize: 22, lineHeight: 28 }}>{flag(value)}</T>
         <ChevronDown size={16} color={c.inkFaint} />
@@ -49,7 +50,7 @@ export function CountryPicker({ value, onChange }: { value: string; onChange: (c
                   setOpen(false)
                   setQ('')
                 }}
-                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, minHeight: 56, backgroundColor: pressed || item.code === value ? c.mist : 'transparent' })}
+                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 20, minHeight: 56, backgroundColor: pressed || item.code === value ? c.mist : 'transparent' })}
               >
                 <T style={{ fontSize: 22, lineHeight: 28 }}>{flag(item.code)}</T>
                 <T style={{ flex: 1 }} numberOfLines={1}>{item.name}</T>

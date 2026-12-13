@@ -1,10 +1,10 @@
 // One thing in the conversation, drawn in the app's own way: Impulse's words in a soft rounded bubble on the left,
-// the person's in an ink bubble on the right, with no tail, no ticks and no time on each. Everything Impulse can
+// the person's in a dark bubble on the right (the palette's `mine`), with no tail, no ticks and no time on each. Everything Impulse can
 // send is drawn: words, pictures, files, a voice message, a place, an email, a call, a link's card, reactions and
 // the line a reply quotes.
 import type { Rect } from './menu-rules'
 import { SHORT_LINES, SHOW_LESS, SHOW_MORE, isLong } from './transcript'
-import { alpha, BUBBLE } from '@shared/tokens'
+import { alpha, BUBBLE, RADIUS } from '@shared/tokens'
 import { memo, useRef, useState, type ReactNode } from 'react'
 import Svg, { Circle } from 'react-native-svg'
 import { Pressable, View, type HostInstance } from 'react-native'
@@ -15,6 +15,8 @@ import { labelOf } from '@shared/label'
 import { F, ring, useTheme } from '../theme'
 import { T } from '../ui/kit'
 import { CardView } from './CardView'
+import { ChoiceCard } from './ChoiceCard'
+import { TaskCard } from './TaskCard'
 import { Rich } from './Rich'
 import { VoiceRow } from './VoiceRow'
 
@@ -56,12 +58,15 @@ export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, lab
     )
   }
   // A card Impulse placed is drawn in place of its words.
+  if (item.card?.kind === 'choice') return <ChoiceCard id={item.card.question} />
+  if (item.card?.kind === 'task') return <TaskCard id={item.card.task} />
   if (item.card) return <CardView card={item.card} />
   // A voice message is a light pill with a ring, whoever said it, as in Instinct's app.
   const voice = item.kind === 'voice'
-  const bg = voice ? c.surface : mine ? c.ink : c.mist
-  const fg = voice ? c.ink : mine ? c.paper : c.ink
-  const soft = voice ? c.inkSoft : mine ? alpha(c.paper, dark ? 0.65 : 0.72) : c.inkSoft
+  // One's own message is the palette's `mine`: dark in both themes, never a light bubble in the dark (shared/tokens.ts).
+  const bg = voice ? c.surface : mine ? c.mine : c.theirs
+  const fg = voice ? c.ink : mine ? c.mineInk : c.ink
+  const soft = voice ? c.inkSoft : mine ? alpha(c.mineInk, dark ? 0.65 : 0.72) : c.inkSoft
   const pictures = (item.files ?? []).filter((f) => !f.doc && (isImage(f) || isVideo(f)))
   const documents = (item.files ?? []).filter((f) => f.doc || (!isImage(f) && !isVideo(f)))
   const big = item.kind === 'text' && !item.files?.length && !item.reply && bigEmoji(item.text)
@@ -71,7 +76,7 @@ export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, lab
   else if (item.kind === 'location') {
     const at = item.location
     body = (
-      <Pressable accessibilityRole="link" disabled={!at} onPress={() => at && onLink(mapLink(at.lat, at.lon))} style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+      <Pressable accessibilityRole="link" disabled={!at} onPress={() => at && onLink(mapLink(at.lat, at.lon))} style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
         <MapPin size={20} color={fg} />
         <View style={{ flexShrink: 1 }}>
           <T style={{ color: fg, fontFamily: F.medium }}>{at?.label ?? 'Location'}</T>
@@ -83,8 +88,8 @@ export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, lab
     const call = callLabel(item.call)
     const Icon = call.missed ? PhoneMissed : Phone
     body = (
-      <View style={{ gap: 6 }}>
-        <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+      <View style={{ gap: 8 }}>
+        <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
           <Icon size={18} color={call.missed ? c.bad : fg} />
           <View>
             <T style={{ color: fg, fontFamily: F.medium }}>{call.title}</T>
@@ -96,7 +101,7 @@ export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, lab
     )
   } else if (item.kind === 'email') {
     body = (
-      <View style={{ gap: 6 }}>
+      <View style={{ gap: 8 }}>
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
           <Mail size={16} color={soft} />
           <T v="small" style={{ color: soft, flexShrink: 1 }} numberOfLines={1}>{item.email?.who ?? 'Email'}</T>
@@ -134,7 +139,7 @@ export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, lab
               ) : null}
               {body}
               {documents.map((f, i) => (
-                <Pressable key={i} accessibilityRole="link" onPress={() => onLink(f.url)} style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                <Pressable key={i} accessibilityRole="link" onPress={() => onLink(f.url)} style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
                   <FileText size={22} color={fg} />
                   <View style={{ flexShrink: 1 }}>
                     <T style={{ color: fg, fontFamily: F.medium }} numberOfLines={1}>{f.name || 'Document'}</T>
@@ -175,12 +180,12 @@ export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, lab
         {shape}
       </Pressable>
       {item.reactions?.length ? (
-        <View style={[{ flexDirection: 'row', gap: 2, marginTop: -6, marginHorizontal: 10, paddingHorizontal: 8, height: 26, alignItems: 'center', borderRadius: 13, backgroundColor: c.surface }, ring(c, dark)]}>
+        <View style={[{ flexDirection: 'row', gap: 2, marginTop: -8, marginHorizontal: 12, paddingHorizontal: 8, height: 26, alignItems: 'center', borderRadius: RADIUS.round, backgroundColor: c.surface }, ring(c, dark)]}>
           {item.reactions.map((r, i) => <T key={i} v="small">{r.emoji}</T>)}
         </View>
       ) : null}
       {failed ? (
-        <Pressable accessibilityRole="button" onPress={onRetry} hitSlop={8} style={{ flexDirection: 'row', gap: 6, alignItems: 'center', marginTop: 6, marginHorizontal: 8 }}>
+        <Pressable accessibilityRole="button" onPress={onRetry} hitSlop={8} style={{ flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: 8, marginHorizontal: 8 }}>
           <RotateCw size={13} color={c.bad} />
           <T v="fine" tone="bad">Not sent. Tap to try again.</T>
         </Pressable>

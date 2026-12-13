@@ -22,8 +22,13 @@ import type { Listing } from '../agent/listing.ts'
 import { findPlace, keptTile, metresBetween } from '../place/osm.ts'
 import { drawMap, type TileSource } from './staticmap.ts'
 import { DATA_LIMITS, helperScript, pageChanged, type Entered } from './store.ts'
+import { DOC_CSS, docRefused, renderDoc } from './doc.ts'
+import { fromAccount, readDoc, type Doc } from '../../shared/doc.ts'
 
 export type PageRow = typeof table.$inferSelect
+
+/** The most docs Impulse makes for one person unasked in a day. Past it, it offers one instead. */
+export const DOCS_UNASKED_A_DAY = 4
 
 const esc = (s: string) => s.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]!)
 
@@ -169,6 +174,10 @@ export interface RenderOptions {
  */
 export function render(page: PageRow, stored: string, o: RenderOptions = {}): string {
   if (page.kind === 'guide') return renderGuidePage(page, JSON.parse(stored) as Guide, o)
+  if (page.kind === 'doc') {
+    const body = renderDoc(JSON.parse(stored) as Doc, page.title)
+    return shell(page, body, body, o, { css: DOC_CSS })
+  }
   const { body: raw, whole } = bodyOf(stored)
   // A whole document the agent wrote keeps its own look; it still gets a card.
   const helper = o.entered ? helperScript(page.id, o.entered.entered, o.entered) : ''
@@ -229,6 +238,19 @@ function shell(page: PageRow, body: string, about: string, o: RenderOptions, ext
 <header class="top"><div><a href="${config.siteUrl}"><img src="${appLink('/brand/impulse-logotype-ink.svg')}" alt="Impulse"></a><span>${who}${o.owner ? `<a class="share" href="/p/${page.id}/share">Share</a>` : o.signIn ? `<a class="share" href="${esc(o.signIn)}">Sign in</a>` : ''}</span></div></header>
 <main>${body}</main>
 <footer>Made by <a href="${config.siteUrl}">Impulse</a> on ${made}${changed}.</footer>${extra.script ? `<script>${extra.script}</script>` : ''}</body></html>`
+}
+
+/**
+ * A page in Impulse's look that is not one of the pages table's: a task's read-only page, opened from a link in a chat
+ * app (pages/views.ts). The same header and type as every page, with no Share and no card tags.
+ */
+export function lookPage(title: string, body: string): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(title)}</title><meta name="robots" content="noindex"><link rel="icon" href="${appLink('/brand/impulse-tab.svg')}" type="image/svg+xml">
+<style>${CSS(appLink('/fonts'))}${DOC_CSS}</style></head><body>
+<header class="top"><div><a href="${config.siteUrl}"><img src="${appLink('/brand/impulse-logotype-ink.svg')}" alt="Impulse"></a><span></span></div></header>
+<main>${body}</main>
+<footer>Made by <a href="${config.siteUrl}">Impulse</a>.</footer></body></html>`
 }
 
 /**
@@ -382,6 +404,8 @@ export type PageOptions = {
   image?: string
   /** A first name or a group's name, shown as "Made for …". */
   madeFor?: string
+  /** Made when Impulse spoke first: private, and its link carries no title. */
+  madeUnasked?: boolean
 }
 
 export const pages = {
@@ -390,14 +414,15 @@ export const pages = {
     const r2Key = `pages/${id}.html`
     const imageKey = o.image ? await keepPicture(userId, id, o.image) : null
     await putObject(r2Key, html, 'text/html; charset=utf-8')
-    await orm().insert(table).values({ id, userId, title, isPublic: !!o.isPublic, r2Key, summary: o.summary?.trim() || null, imageKey, madeFor: o.madeFor?.trim() || null })
-    return { id, url: pageLink({ id, title }), imageKey }
+    await orm().insert(table).values({ id, userId, title, isPublic: !!o.isPublic && !o.madeUnasked, r2Key, summary: o.summary?.trim() || null, imageKey, madeFor: o.madeFor?.trim() || null, madeUnasked: !!o.madeUnasked })
+    return { id, url: pageLink({ id, title, madeUnasked: !!o.madeUnasked }), imageKey }
   },
   async update(userId: string, id: string, f: { title?: string; html?: string; dataLocked?: boolean } & PageOptions): Promise<{ url: string; imageKey: string | null; title: string }> {
     const [page] = await orm().select().from(table).where(and(eq(table.id, id), eq(table.userId, userId)))
     if (!page) throw new Error(`no page ${id}`)
     // A guide is data drawn by its own renderer: HTML written over it would lose its prices, times and Book links.
     if (page.kind === 'guide' && (f.html !== undefined || f.image)) throw new Error(`${id} is a hotel guide, drawn from its data. To change it, a task calls make_guide with its page_id.`)
+    if (page.kind === 'doc' && f.html !== undefined) throw new Error(`${id} is a doc, drawn from its lines and their sources. Change it with edit_doc.`)
     const imageKey = f.image ? await keepPicture(userId, id, f.image) : undefined
     if (f.html !== undefined) await putObject(page.r2Key, f.html, 'text/html; charset=utf-8')
     await orm()
@@ -415,7 +440,58 @@ export const pages = {
     if (imageKey && page.imageKey) await deleteObject(page.imageKey).catch(() => {})
     // Who may open it or change what is entered on it changed: its open streams hear at once.
     if (f.isPublic !== undefined || f.dataLocked !== undefined) pageChanged(id)
-    return { url: pageLink({ id, title: f.title ?? page.title }), imageKey: imageKey ?? page.imageKey, title: f.title ?? page.title }
+    // "Only me" means only them: a read-only link sent in a message stops opening it (pages/views.ts).
+    if (f.isPublic === false) await (await import('./views.ts')).revokeViews(id)
+    return { url: pageLink({ id, title: f.title ?? page.title, madeUnasked: page.madeUnasked }), imageKey: imageKey ?? page.imageKey, title: f.title ?? page.title }
+  },
+  /**
+   * Makes a doc, or replaces one of theirs in place (same link) when `id` is given. Refused, with why, when it holds
+   * what may not be kept (pages/doc.ts). One made unasked is private, its link carries no title, and it counts
+   * against the day's DOCS_UNASKED_A_DAY.
+   */
+  async saveDoc(userId: string, f: { title: string; doc: unknown; summary?: string; madeFor?: string; unasked?: boolean; sourceRef?: string; id?: string }): Promise<{ id: string; url: string } | { refused: string }> {
+    const doc = readDoc(f.doc)
+    if (typeof doc === 'string') return { refused: `Not made: ${doc}` }
+    const title = f.title.trim().slice(0, 90)
+    if (!title) return { refused: 'Not made: give it a title.' }
+    const before = f.id ? await pages.byId(f.id) : undefined
+    if (f.id && (!before || before.userId !== userId || before.kind !== 'doc')) return { refused: `There is no doc ${f.id} of theirs to change.` }
+    const unasked = before ? before.madeUnasked : !!f.unasked
+    const why = docRefused(doc, title, { unasked }) ?? (f.summary ? docRefused({ lede: f.summary, sections: [] }, title, { unasked }) : undefined)
+    if (why) return { refused: why }
+    if (!before && unasked) {
+      const [{ n }] = await orm().select({ n: sql<number>`count(*)::int` }).from(table).where(and(eq(table.userId, userId), eq(table.madeUnasked, true), sql`${table.createdAt} > now() - interval '1 day'`))
+      if (n >= DOCS_UNASKED_A_DAY) return { refused: `Not made: you have already made ${DOCS_UNASKED_A_DAY} docs for them unasked today. Offer it instead, and make it if they want it.` }
+    }
+    const id = before?.id ?? randomBytes(6).toString('base64url')
+    const r2Key = `pages/${id}.json`
+    await putObject(r2Key, JSON.stringify(doc), 'application/json')
+    const summary = f.summary?.trim() || null
+    const imported = fromAccount(doc) || !!before?.fromAccount
+    if (before) {
+      await orm().update(table).set({ title, summary, fromAccount: imported, ...(f.sourceRef ? { sourceRef: f.sourceRef } : {}), version: sql`${table.version} + 1`, updatedAt: new Date() }).where(and(eq(table.id, id), eq(table.userId, userId)))
+    } else {
+      await orm().insert(table).values({ id, userId, title, isPublic: false, r2Key, summary, kind: 'doc', madeUnasked: unasked, fromAccount: imported, sourceRef: f.sourceRef ?? null, madeFor: f.madeFor?.trim() || null })
+    }
+    return { id, url: pageLink({ id, title, madeUnasked: unasked }) }
+  },
+  /** A doc of theirs made for this calendar event, if there is one (pages_user_id_source_ref). */
+  async docFor(userId: string, sourceRef: string): Promise<PageRow | undefined> {
+    return (await orm().select().from(table).where(and(eq(table.userId, userId), eq(table.sourceRef, sourceRef), eq(table.kind, 'doc'))).limit(1))[0]
+  },
+  /**
+   * True when the last two docs Impulse made unasked, each given a day to be opened, were never opened: someone who
+   * does not read them is made no more until they open one (pages_unasked_created).
+   */
+  async unread(userId: string): Promise<boolean> {
+    const last = await orm().select({ openedAt: table.openedAt }).from(table)
+      .where(and(eq(table.userId, userId), eq(table.madeUnasked, true), sql`${table.createdAt} < now() - interval '1 day'`))
+      .orderBy(desc(table.createdAt)).limit(2)
+    return last.length === 2 && last.every((p) => !p.openedAt)
+  },
+  /** Notes the owner opened it: a doc made unasked that was read is kept like any page. */
+  async opened(id: string): Promise<void> {
+    await orm().update(table).set({ openedAt: sql`coalesce(${table.openedAt}, now())` }).where(and(eq(table.id, id), sql`${table.openedAt} IS NULL`))
   },
   /**
    * Makes a hotel guide, or replaces one in place (same link) when `id` is given. The options are put in the
@@ -488,6 +564,8 @@ export const pages = {
   /** Every one of a person's page ids (to erase what is kept under each with the account). */
   ids: async (userId: string): Promise<string[]> => (await orm().select({ id: table.id }).from(table).where(eq(table.userId, userId))).map((r) => r.id),
   list: (userId: string) => orm().select().from(table).where(eq(table.userId, userId)).orderBy(desc(table.updatedAt)).limit(30),
+  /** Their docs changed in the last `days` days, newest first, for what a wake knows of its earlier work. */
+  recentDocs: (userId: string, days = 7) => orm().select({ id: table.id, title: table.title, sourceRef: table.sourceRef, madeUnasked: table.madeUnasked, updatedAt: table.updatedAt }).from(table).where(and(eq(table.userId, userId), eq(table.kind, 'doc'), sql`${table.updatedAt} > now() - ${days} * interval '1 day'`)).orderBy(desc(table.updatedAt)).limit(10),
   /**
    * A person's files, newest first, a page at a time: `limit` of them changed before `before`. One more than asked
    * is read, to say whether there are more. Their rows are found by pages_user_id; one person has tens of them.

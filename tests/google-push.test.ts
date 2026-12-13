@@ -735,3 +735,38 @@ test('the job kinds push adds each have a handler', opts, () => {
   for (const k of [SYNC_CALENDAR, SYNC_MAIL, MAIL_WAITS_NOW, TEND_WATCH]) assert.ok(handlerOf(k), k)
 })
 
+
+test('an event a doc was made for that moves or is cancelled wakes Impulse once, to bring the doc up to date (R9.24)', opts, async () => {
+  const { pages } = await import('../src/pages/pages.ts')
+  const p = await connected()
+  calEvent({ id: 'chat', summary: 'Mentor chat with Prateek', start: at(Date.now() + 6 * HOUR), end: at(Date.now() + 7 * HOUR) })
+  calEvent({ id: 'pitch', summary: 'Pitch to Nexus', start: at(Date.now() + 2 * DAY), end: at(Date.now() + 2 * DAY + HOUR) })
+  calEvent({ id: 'lunch', summary: 'Lunch', start: at(Date.now() + DAY), end: at(Date.now() + DAY + HOUR) })
+  await syncCalendar(p.connector)
+  const doc = { lede: 'Notes.', sections: [{ heading: 'H', items: [{ text: 't' }] }] }
+  const chatDoc = await pages.saveDoc(p.userId, { title: 'Notes for your mentor chat', doc, unasked: true, sourceRef: 'chat' }) as { id: string }
+  const pitchDoc = await pages.saveDoc(p.userId, { title: 'Notes for the pitch', doc, unasked: true, sourceRef: 'pitch' }) as { id: string }
+  // A doc they never opened is not worth a message about: lunch has one, unread.
+  await pages.saveDoc(p.userId, { title: 'Notes for lunch', doc, unasked: true, sourceRef: 'lunch' })
+  await pages.opened(chatDoc.id)
+  await pages.opened(pitchDoc.id)
+  const raised = async () => (await q<{ payload: Record<string, unknown> }>(`SELECT payload FROM events WHERE user_id = $1 AND kind = 'initiative' ORDER BY payload->>'eventId'`, [p.userId])).map((r) => r.payload)
+  // The chat moves to tomorrow, the pitch is cancelled, lunch (its doc unread) moves, and nothing else changes.
+  const moved = Date.now() + DAY + 4 * HOUR
+  calEvent({ id: 'chat', summary: 'Mentor chat with Prateek', start: at(moved), end: at(moved + HOUR) })
+  calEvent({ id: 'pitch', status: 'cancelled' })
+  calEvent({ id: 'lunch', summary: 'Lunch', start: at(Date.now() + DAY + HOUR), end: at(Date.now() + DAY + 2 * HOUR) })
+  await syncCalendar(p.connector)
+  const got = await raised()
+  assert.deepEqual(got.map((x) => [x.kind, x.eventId, x.cancelled ?? false]), [['changed', 'chat', false], ['changed', 'pitch', true]])
+  assert.equal(got[0]!.docId, chatDoc.id)
+  assert.equal(new Date(String(got[0]!.now)).getTime(), new Date(at(moved).dateTime).getTime())
+  // Read again with nothing new: nothing more.
+  await syncCalendar(p.connector)
+  assert.equal((await raised()).length, 2)
+  // Someone who turned prep docs off hears nothing of it.
+  await q(`UPDATE users SET proactive = '{"off":["prep_docs"]}' WHERE id = $1`, [p.userId])
+  calEvent({ id: 'chat', summary: 'Mentor chat with Prateek', start: at(moved + HOUR), end: at(moved + 2 * HOUR) })
+  await syncCalendar(p.connector)
+  assert.equal((await raised()).length, 2)
+})

@@ -10,6 +10,7 @@ import { callLine, closesBySelf, onCall } from '@/call/steps'
 import { ENDED_SHOWN_MS } from '@shared/call'
 import { Round, Screen, T } from '@/ui/kit'
 import { useTheme } from '@/theme'
+import { RADIUS } from '@shared/tokens'
 
 export default function Call() {
   const { c } = useTheme()
@@ -37,19 +38,19 @@ export default function Call() {
           <ChevronDown size={22} color={c.ink} />
         </Round>
       </View>
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 24 }}>
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, paddingHorizontal: 24 }}>
         {/* The app's title, whose line height leaves room for the serif's tall letters: set by hand without one, the tops
             of V, I and k were cut off on Android (the owner's screenshot, 2026-12-13). */}
         <T v="title" accessibilityRole="header" style={{ textAlign: 'center' }}>{calleeName(call.to)}</T>
         <T tone={call.at === 'failed' ? 'bad' : 'soft'} accessibilityLiveRegion="polite" style={{ textAlign: 'center', fontSize: 17 }}>{callLine(call.at, seconds, call.why)}</T>
       </View>
-      <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 28, paddingBottom: 36 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 32, paddingBottom: 40 }}>
         {going ? (
           <>
             <Toggle label={call.muted ? 'Unmute' : 'Mute'} on={call.muted} onPress={() => setMuted(!call.muted)}>
               {call.muted ? <MicOff size={24} color={c.paper} /> : <Mic size={24} color={c.ink} />}
             </Toggle>
-            <Pressable accessibilityRole="button" accessibilityLabel="End call" onPress={endCall} style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: c.danger, alignItems: 'center', justifyContent: 'center' }}>
+            <Pressable accessibilityRole="button" accessibilityLabel="End call" onPress={endCall} style={{ width: 72, height: 72, borderRadius: RADIUS.round, backgroundColor: c.danger, alignItems: 'center', justifyContent: 'center' }}>
               <PhoneOff size={28} color="#ffffff" />
             </Pressable>
             <Toggle label={call.speaker ? 'Turn speaker off' : 'Speaker'} on={call.speaker} onPress={() => setSpeaker(!call.speaker)}>
@@ -57,7 +58,7 @@ export default function Call() {
             </Toggle>
           </>
         ) : (
-          <Pressable accessibilityRole="button" accessibilityLabel="Call again" onPress={() => startCall(call.to)} style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: c.ink, alignItems: 'center', justifyContent: 'center' }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Call again" onPress={() => startCall(call.to)} style={{ width: 72, height: 72, borderRadius: RADIUS.round, backgroundColor: c.ink, alignItems: 'center', justifyContent: 'center' }}>
             <Phone size={28} color={c.paper} />
           </Pressable>
         )}
@@ -70,7 +71,7 @@ export default function Call() {
 function Toggle({ label, on, onPress, children }: { label: string; on: boolean; onPress: () => void; children: React.ReactNode }) {
   const { c } = useTheme()
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }} onPress={onPress} style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: on ? c.ink : c.surface, borderWidth: on ? 0 : 1, borderColor: c.line, alignItems: 'center', justifyContent: 'center' }}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }} onPress={onPress} style={{ width: 60, height: 60, borderRadius: RADIUS.round, backgroundColor: on ? c.ink : c.surface, borderWidth: on ? 0 : 1, borderColor: c.line, alignItems: 'center', justifyContent: 'center' }}>
       {children}
     </Pressable>
   )

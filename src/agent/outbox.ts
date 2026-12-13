@@ -322,6 +322,14 @@ async function sendVia(user: User, message: Outbound, o: SendOptions, tried: str
   if (kind === 'imessage' && !(await messages.sentOn(user.id, 'imessage'))) await deliver(ch, threadOf(id), { kind: 'contact_card' }).catch(() => {})
   // A chat reply goes out like a person texting: one plain message, after a
   // typing indicator and a short pause.
+  // A link to a page Impulse made them unasked (private) opens for them alone, without a sign-in, from a chat app or
+  // mail (pages/views.ts). In the app they are signed in already, so it stays as it is.
+  // The view links go out, and only the links they stand for are kept (views.ts unviewed).
+  const asked = message
+  const swapped = new Map<string, string>()
+  const views = await import('../pages/views.ts')
+  if (kind !== 'app' && message.kind === 'text' && /https?:\/\//.test(message.text)) message = { ...message, text: await views.withViewLinks(user.id, message.text, now, swapped) }
+  const kept = (text: string) => (swapped.size ? views.unviewed(text, swapped) : text)
   // A reference link on its own line at the end goes out as its own message, so it shows as a preview card.
   const parts: Outbound[] = message.kind === 'text' && !message.attachments?.length
     ? splitReference(plain(message.text), kind).map((text, n) => ({ ...message, text, ...(n > 0 ? { replyTo: undefined } : {}) }))
@@ -364,7 +372,7 @@ async function sendVia(user: User, message: Outbound, o: SendOptions, tried: str
       if (tooFast(err) || message.kind === 'reaction' || message.kind === 'contact_card') throw err
       // Never silent: what this channel refused goes by the next way that reaches them, from the part it stopped
       // at. A billing problem once stopped every WhatsApp text from Instinct for days while people waited.
-      const rest: Outbound = n === 0 ? message : { kind: 'text', text: parts.slice(n).map((p) => (p.kind === 'text' ? p.text : '')).join('\n\n') }
+      const rest: Outbound = n === 0 ? asked : { kind: 'text', text: kept(parts.slice(n).map((p) => (p.kind === 'text' ? p.text : '')).join('\n\n')) }
       const code = errorCode(why)
       const r = await another(user, rest, o, [...tried, kind], now).catch(() => undefined)
       if (r?.sent) return { ...r, refused: { channel: kind, code } }
@@ -376,7 +384,7 @@ async function sendVia(user: User, message: Outbound, o: SendOptions, tried: str
       userId: user.id, groupId: null, channel: kind, direction: 'out', providerId: messageId || null,
       topicId: topicId ?? null,
       replyTo: part.kind === 'text' ? (part.replyTo ?? null) : null,
-      kind: part.kind, body: part.kind === 'text' ? part.text : part.kind === 'reaction' ? part.emoji : part.kind === 'voice_note' ? part.transcript : null,
+      kind: part.kind, body: part.kind === 'text' ? kept(part.text) : part.kind === 'reaction' ? part.emoji : part.kind === 'voice_note' ? part.transcript : null,
       meta: { ...recorded(o, tried), ...(part.kind === 'reaction' ? { target: part.target } : {}), ...(part.kind === 'text' && part.attachments?.length ? { attachments: part.attachments } : {}), ...(part.kind === 'voice_note' ? { audio: part.audio } : {}) }, taskId: o.taskId ?? null,
     })
   }

@@ -62,6 +62,7 @@ test('WhatsApp: a template button and an interactive button or list choice arriv
   assert.deepEqual(pressed.kind === 'text' && [pressed.text, pressed.replyTo], ['Yes', 'wamid.Q2'])
   const picked = one(waHook([waMsg({ type: 'interactive', interactive: { type: 'list_reply', list_reply: { id: 'row2', title: 'Tomorrow 8pm', description: 'Table for two' } } })]))
   assert.equal(picked.kind === 'text' && picked.text, 'Tomorrow 8pm')
+  assert.equal(picked.kind === 'text' && picked.pick, 'row2', 'the row it picked, by id, whatever its cut title')
   assert.equal(picked.kind === 'text' && picked.replyTo, undefined)
   // An interactive reply of a kind it does not read (a flow's form) is passed over, not guessed at.
   assert.deepEqual(parseWhatsApp(waHook([waMsg({ type: 'interactive', interactive: { type: 'nfm_reply', nfm_reply: { response_json: '{}' } } })]) as never), [])
@@ -640,4 +641,18 @@ test('Email: a received email is fetched whole, its HTML read as text when there
   assert.equal(calls.find((c) => c.url.includes('/attachments/'))!.url, 'https://api.resend.com/emails/receiving/em_1/attachments/att_1')
   await assert.rejects(ch.media('resend-att:em_1:att_gone'), /attachment download 403/)
   await assert.rejects(ch.media('wa-media:123'), /not an email attachment/)
+})
+
+test('WhatsApp: a choice goes as WhatsApp’s own list, each option with its reason and "Not yet" last', async () => {
+  const { ch, calls } = waOut()
+  await ch.send('+16505551234', { kind: 'text', text: 'Which slot?\n\n1. Yogesh, Mon 8:20 PM\n2. Nrupul, Tue 8:00 PM', choices: { prompt: 'Which mentor slot should I book for you?', options: [{ id: 'q1:0', title: 'Yogesh, Mon 8:20 PM', description: 'Investor pitch mentor, two days before your call.' }, { id: 'q1:1', title: 'Nrupul, Tuesday at 8:00 in the evening', description: 'x'.repeat(90) }] } })
+  const body = calls[0]!.body as Record<string, any>
+  assert.equal(body.type, 'interactive')
+  assert.equal(body.interactive.type, 'list')
+  assert.equal(body.interactive.body.text, 'Which mentor slot should I book for you?')
+  const rows = body.interactive.action.sections[0].rows as Array<{ id: string; title: string; description?: string }>
+  assert.deepEqual(rows.map((r) => r.id), ['q1:0', 'q1:1', 'not-yet'])
+  assert.deepEqual(rows.map((r) => r.title.length <= 24), [true, true, true], 'titles cut to what WhatsApp takes')
+  assert.ok(rows[1]!.description!.length <= 72)
+  assert.equal(rows[2]!.title, 'Not yet')
 })

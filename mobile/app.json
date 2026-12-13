@@ -46,6 +46,26 @@
               "scheme": "https",
               "host": "app.impulse.you",
               "pathPrefix": "/invite/"
+            },
+            {
+              "scheme": "https",
+              "host": "app.impulse.you",
+              "pathPrefix": "/p/"
+            },
+            {
+              "scheme": "https",
+              "host": "app.impulse.you",
+              "pathPrefix": "/v/"
+            },
+            {
+              "scheme": "https",
+              "host": "app.impulse.you",
+              "pathPrefix": "/t/"
+            },
+            {
+              "scheme": "https",
+              "host": "app.impulse.you",
+              "pathPrefix": "/tasks"
             }
           ],
           "category": [
@@ -74,7 +94,7 @@
           "image": "./assets/brand/splash.png",
           "imageWidth": 96,
           "dark": {
-            "backgroundColor": "#191615",
+            "backgroundColor": "#100e0d",
             "image": "./assets/brand/splash-dark.png"
           }
         }

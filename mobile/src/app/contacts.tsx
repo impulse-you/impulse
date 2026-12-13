@@ -48,7 +48,7 @@ export default function Contacts() {
         </Round>
       </View>
       {searching ? (
-        <View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
+        <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
           <Field value={q} onChangeText={setQ} placeholder="Search by name or number" autoFocus autoCorrect={false} accessibilityLabel="Search by name or number" before={<Search size={18} color={c.inkFaint} />} />
         </View>
       ) : null}

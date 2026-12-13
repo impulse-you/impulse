@@ -179,10 +179,21 @@ test('with the files host set up, a page’s link and its share answer are on th
 })
 
 test('a page made in someone’s time zone is dated there, and an unknown zone falls back to UTC', () => {
-  const row = { id: 'abc', userId: 'u', title: 'T', isPublic: true, r2Key: 'pages/abc.html', summary: null, imageKey: null, madeFor: null, kind: 'page', dataLocked: false, publicUntil: null, version: 1, createdAt: new Date('2026-12-01T20:05:00Z'), updatedAt: new Date('2026-12-01T20:05:00Z') }
+  const row = { id: 'abc', userId: 'u', title: 'T', isPublic: true, r2Key: 'pages/abc.html', summary: null, imageKey: null, madeFor: null, kind: 'page', dataLocked: false, publicUntil: null, version: 1, createdAt: new Date('2026-12-01T20:05:00Z'), updatedAt: new Date('2026-12-01T20:05:00Z'), madeUnasked: false, openedAt: null, fromAccount: false, sourceRef: null }
   assert.match(render(row, '<p>x</p>', { timeZone: 'Asia/Kolkata' }), /on Wed 2 Dec 2026\./)
   assert.match(render(row, '<p>x</p>', { timeZone: 'Not/AZone' }), /on Tue 1 Dec 2026\./)
   assert.match(render(row, '<p>x</p>', { signIn: 'https://app.example/signin?next=%2Fp%2Fabc' }), /<a class="share" href="https:\/\/app\.example\/signin\?next=%2Fp%2Fabc">Sign in<\/a>/)
   // A whole document without a head still opens as written.
   assert.equal(render(row, '<html><body>raw</body></html>'), '<html><body>raw</body></html>')
+})
+
+test("a page's card shows its title only to its owner, or to anyone once it is public, never from a shared copy", opts, async () => {
+  const { cardFor } = await import('../src/web/preview.ts')
+  const a = await person()
+  const b = await person()
+  const made = await pages.create(a.u.id, 'Prep for the therapy visit', '<p>x</p>', { summary: 'Questions to bring.' })
+  assert.equal((await cardFor(made.url, a.u.id))?.title, 'Prep for the therapy visit', 'the owner sees their own card')
+  assert.equal(await cardFor(made.url, b.u.id), undefined, 'someone else gets no card, even after the owner made one')
+  await pages.update(a.u.id, made.id, { isPublic: true })
+  assert.equal((await cardFor(made.url, b.u.id))?.title, 'Prep for the therapy visit', 'a public page has a card for anyone')
 })

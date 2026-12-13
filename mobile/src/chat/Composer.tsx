@@ -25,6 +25,7 @@ import { AttachMenu, type Attach } from './AttachMenu'
 import { bars } from './bars'
 import { level, MAX_SECONDS, shape, worthKeeping } from './voice-shape'
 import { voiceStep, type VoiceAt, type VoiceDo, type VoiceEvent } from './voice-steps'
+import { RADIUS } from '@shared/tokens'
 
 /** The longest message the server takes (src/web/chat.ts). */
 export const MAX_TEXT = 4000
@@ -254,7 +255,7 @@ export function Composer({ thread, onSend, onVoice, above, focus = 0 }: { /** Ea
     setPicked([])
     setHint(undefined)
   }
-  const round = { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' } as const
+  const round = { width: 40, height: 40, borderRadius: RADIUS.round, alignItems: 'center', justifyContent: 'center' } as const
   return (
     <View style={{ marginHorizontal: 12, marginBottom: 8 }}>
       {hint ? (
@@ -263,15 +264,15 @@ export function Composer({ thread, onSend, onVoice, above, focus = 0 }: { /** Ea
           <T v="fine" tone="soft" style={{ textAlign: 'center' }}>{hint}</T>
         </Pressable>
       ) : null}
-      <View style={[{ borderRadius: 28, backgroundColor: c.surface }, ring(c, dark)]}>
+      <View style={[{ borderRadius: RADIUS.surface, backgroundColor: c.surface }, ring(c, dark)]}>
         {above}
         {picked.length && !recording ? (
-          <View style={{ paddingTop: 10 }}>
+          <View style={{ paddingTop: 12 }}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, paddingHorizontal: 12 }}>
               {picked.map((p, i) => (
                 <View key={`${p.uri}:${i}`} accessibilityLabel={p.name} style={{ width: 68, height: 68, borderRadius: 14, overflow: 'hidden', backgroundColor: c.mist, alignItems: 'center', justifyContent: 'center', borderWidth: tooBig(p.size) ? 1.5 : 0, borderColor: c.bad }}>
                   {p.kind === 'file' ? (
-                    <View style={{ alignItems: 'center', gap: 3, paddingHorizontal: 6 }}>
+                    <View style={{ alignItems: 'center', gap: 4, paddingHorizontal: 8 }}>
                       <FileText size={20} color={c.inkSoft} />
                       <T v="fine" tone="soft" numberOfLines={1}>{p.name}</T>
                     </View>
@@ -279,18 +280,18 @@ export function Composer({ thread, onSend, onVoice, above, focus = 0 }: { /** Ea
                     <Image source={{ uri: p.uri }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
                   )}
                   {p.kind === 'video' ? (
-                    <View style={{ position: 'absolute', left: 5, bottom: 5, width: 20, height: 20, borderRadius: 10, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
+                    <View style={{ position: 'absolute', left: 5, bottom: 5, width: 20, height: 20, borderRadius: RADIUS.round, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
                       <Play size={10} color="#fff" fill="#fff" />
                     </View>
                   ) : null}
-                  <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${p.name}`} onPress={() => setPicked((all) => all.filter((_, j) => j !== i))} hitSlop={8} style={{ position: 'absolute', top: 4, right: 4, width: 22, height: 22, borderRadius: 11, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${p.name}`} onPress={() => setPicked((all) => all.filter((_, j) => j !== i))} hitSlop={8} style={{ position: 'absolute', top: 4, right: 4, width: 22, height: 22, borderRadius: RADIUS.round, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
                     <X size={13} color="#fff" strokeWidth={2.5} />
                   </Pressable>
                 </View>
               ))}
             </ScrollView>
             {heavy.length ? (
-              <T v="fine" tone="bad" style={{ paddingHorizontal: 14, paddingTop: 8 }}>
+              <T v="fine" tone="bad" style={{ paddingHorizontal: 16, paddingTop: 8 }}>
                 {heavy.length === 1 ? `${heavy[0]!.name} is ${fileSize(heavy[0]!.size ?? 0)}.` : `${heavy.length} of these are too big.`} Impulse takes files up to {MAX_MB} MB. Remove {heavy.length === 1 ? 'it' : 'them'} to send the rest.
               </T>
             ) : null}
@@ -305,7 +306,7 @@ export function Composer({ thread, onSend, onVoice, above, focus = 0 }: { /** Ea
             </View>
           )}
           {recording ? (
-            <View style={{ flex: 1, height: 56, flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 10 }}>
+            <View style={{ flex: 1, height: 56, flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 12 }}>
               <Pressable accessibilityRole="button" accessibilityLabel="Throw this voice note away" onPress={() => on('discard')} hitSlop={6} style={round}>
                 <X size={20} color={c.inkSoft} />
               </Pressable>
@@ -381,7 +382,7 @@ function Listen({ note }: { note: VoiceNote }) {
           if (total && status.currentTime >= total - 0.05) void player.seekTo(0)
           player.play()
         }}
-        style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' }}
+        style={{ width: 40, height: 40, borderRadius: RADIUS.round, alignItems: 'center', justifyContent: 'center' }}
       >
         <Icon size={20} color={c.ink} />
       </Pressable>

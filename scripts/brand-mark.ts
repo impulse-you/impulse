@@ -18,10 +18,11 @@ export const MARK_FILES: Record<string, () => string> = {
   [`${B}/impulse-mark-dark.svg`]: () => markSvg({ size: 128, scale: 0.84, ink: DARK.ink, ground: { shape: 'disc', fill: DARK.surface, line: DARK.line } }),
   // A browser's tab: small, so the line is heavy, on a paper square that shows on a dark tab bar too.
   [`${B}/impulse-tab.svg`]: () => markSvg({ size: 64, scale: 0.9, ink: LIGHT.ink, weight: 5, ground: { shape: 'rounded', fill: LIGHT.paper, line: LIGHT.line } }),
-  // The home screen icon as browsers show it whole: a paper square with round corners.
-  [`${B}/impulse-icon.svg`]: () => markSvg({ size: 512, scale: 0.72, ink: LIGHT.ink, weight: 3, ground: { shape: 'rounded', fill: LIGHT.paper, line: LIGHT.line } }),
-  // The same for a launcher that crops it to its own shape: paper to every edge, the mark inside the safe circle.
-  [`${B}/impulse-maskable.svg`]: () => markSvg({ size: 512, scale: 0.6, ink: LIGHT.ink, weight: 3.2, ground: { shape: 'square', fill: LIGHT.paper } }),
+  // The home screen icon as browsers show it whole: a paper square with round corners. The mark spans about two thirds
+  // of the width, as other apps fill theirs, and still sits inside the circle a launcher keeps (the owner, 2026-12-13).
+  [`${B}/impulse-home.svg`]: () => markSvg({ size: 512, scale: 0.9, ink: LIGHT.ink, weight: 3.8, ground: { shape: 'rounded', fill: LIGHT.paper, line: LIGHT.line } }),
+  // The same for a launcher that crops it to its own shape, and for an iPhone: paper to every edge.
+  [`${B}/impulse-home-maskable.svg`]: () => markSvg({ size: 512, scale: 0.9, ink: LIGHT.ink, weight: 3.8, ground: { shape: 'square', fill: LIGHT.paper } }),
   // The mark alone on nothing. In the ink, for the front layer of Android's icon (the phone supplies the paper behind
   // it). In black, what Android's one-colour icon is cut from. And a small heavy one, for the picture beside a
   // notification, which is drawn at 24 points.

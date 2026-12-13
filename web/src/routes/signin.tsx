@@ -244,13 +244,13 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
       ) : (
         <div className="space-y-4">
           <CodeInput value={code} onChange={setCode} onComplete={(v) => void verify(v)} disabled={busy} errorId={error ? 'signin-error' : undefined} />
-          {busy ? <p role="status" className="flex items-center justify-center gap-2 text-sm text-ink-soft"><Spinner /> Checking…</p> : null}
+          {busy ? <p role="status" className="flex items-center justify-center gap-2 text-small text-ink-soft"><Spinner /> Checking…</p> : null}
           <ErrorText id="signin-error">{error}</ErrorText>
-          <div className="flex items-center justify-between text-sm">
-            <button type="button" className="-mx-2 min-h-10 rounded-lg px-2 text-ink-soft underline-offset-4 hover:underline" onClick={() => (setStep('phone'), setCode(''), setError(undefined))}>
+          <div className="flex items-center justify-between text-small">
+            <button type="button" className="-mx-2 min-h-10 rounded-small px-2 text-ink-soft underline-offset-4 hover:underline" onClick={() => (setStep('phone'), setCode(''), setError(undefined))}>
               Change number
             </button>
-            <button type="button" className="-mx-2 min-h-10 rounded-lg px-2 text-ink-soft underline-offset-4 hover:underline disabled:no-underline disabled:opacity-60" disabled={wait > 0 || busy || waitingForCheck} onClick={() => void sendCode()}>
+            <button type="button" className="-mx-2 min-h-10 rounded-small px-2 text-ink-soft underline-offset-4 hover:underline disabled:no-underline disabled:opacity-60" disabled={wait > 0 || busy || waitingForCheck} onClick={() => void sendCode()}>
               {wait > 0 ? `Resend code in ${wait}s` : 'Resend code'}
             </button>
           </div>
@@ -258,14 +258,14 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
       )}
       {/* The human check lives outside both steps, so it is still there to answer for a resend. It only shows itself when it needs a tap. */}
       <div ref={ts.ref} className="flex justify-center [&_iframe]:mt-4" />
-      {waitingForCheck && e164 ? <p role="status" className="mt-2 text-center text-xs text-ink-faint">Checking that you're human. If a box appears above, tap it.</p> : null}
+      {waitingForCheck && e164 ? <p role="status" className="mt-2 text-center text-fine text-ink-faint">Checking that you're human. If a box appears above, tap it.</p> : null}
       {step === 'phone' ? (
-        <p className="mt-4 text-center text-xs leading-relaxed text-ink-faint">
+        <p className="mt-4 text-center text-fine leading-relaxed text-ink-faint">
           {LEGAL_LEAD}
           {LEGAL_LINKS.map((l, i) => (
             <Fragment key={l.path}>
               {i === 0 ? '' : i === LEGAL_LINKS.length - 1 ? ' and ' : ', '}
-              <a className="rounded py-1.5 underline" href={`${site}${l.path}`}>{l.label}</a>
+              <a className="rounded-[4px] py-1.5 underline" href={`${site}${l.path}`}>{l.label}</a>
             </Fragment>
           ))}
           {LEGAL_TAIL}

@@ -1,5 +1,6 @@
 // The main agent's tools. The main agent owns the conversation: it talks,
 // remembers, schedules, makes pages and hands real work to tasks.
+import { SUGGESTED_OPEN } from '../../shared/task.ts'
 import { OWN_PREFIXES } from '../storage/keys.ts'
 import { allow, ceilings, windows } from '../safety/limits.ts'
 import { INVITE_OFFERED, ONBOARDING, ONBOARDING_ASKED, isTimeNote, progressOf } from './context.ts'
@@ -22,6 +23,10 @@ import { orm, q } from '../db/pool.ts'
 import { featureAccess } from '../db/schema.ts'
 import { isOwnPhoto, ownPhotoOn, PAGE_GUIDE, pages } from '../pages/pages.ts'
 import { pageDataTool } from '../pages/store.ts'
+import { docTools } from '../pages/doctools.ts'
+import { healthDetail, identifying, notForLockScreen } from '../memory/sensitive.ts'
+import { taskLink } from './taskview.ts'
+import { answerChoice, CHOICE, choiceTool } from './choice.ts'
 import { pagePdf } from '../pages/pdf.ts'
 import { createLink } from './links.ts'
 import { mediaUrl } from '../storage/media.ts'
@@ -90,6 +95,9 @@ export function localToDate(s: string, timeZone: string): Date {
 export const MEMORY_TIDY_AT = 60
 
 /** What a page calls the person it was made for. */
+/** How many tasks a check-in or the morning brief may begin on its own for one person in a day. */
+export const OWN_WORK_A_DAY = 2
+
 export const firstName = (u: User): string | undefined => u.name?.trim().split(/\s+/)[0] || undefined
 
 /** The original name of a file they sent, when it came with one. */
@@ -291,11 +299,18 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'record_answer',
-      description: 'When the person answers one of your yes/no questions in words ("yes go ahead", "no"), record it. A waiting task (e.g. a purchase approval) resumes with it. Only for their real answer to that question.',
-      input_schema: { type: 'object', properties: { question_id: { type: 'string' }, yes: { type: 'boolean' } }, required: ['question_id', 'yes'], additionalProperties: false },
+      description: 'When the person answers one of your yes/no questions in words ("yes go ahead", "no"), record it. A waiting task (e.g. a purchase approval) resumes with it. Only for their real answer to that question. For a choice (ask_choice), give pick instead: the number of the option they named, or 0 for "not yet"; a yes alone never answers a choice.',
+      input_schema: { type: 'object', properties: { question_id: { type: 'string' }, yes: { type: 'boolean' }, pick: { type: 'integer', description: 'For a choice only: the option they named, counted from 1, or 0 for not yet.' } }, required: ['question_id', 'yes'], additionalProperties: false },
       async run(i) {
         const qn = await questions.byId(String(i.question_id))
         if (!qn || qn.userId !== user.id) throw new Error('No such question.')
+        if (qn.kind === CHOICE) {
+          // Their own words, after it was asked, naming one option: never a bare yes, never a reaction.
+          if (typeof i.pick !== 'number' || !Number.isInteger(i.pick) || i.pick < 0) throw new Error('A choice is answered only with pick: the option they named, or 0 for not yet. Ask them which one if they did not say.')
+          if (!(await messages.inboundAfter(user.id, qn.createdAt, 'text'))) throw new Error('The person has not replied in words since this was asked.')
+          const ok = await answerChoice(user.id, qn.id, i.pick === 0 ? null : i.pick - 1)
+          return ok ? 'Recorded their pick.' : 'Not recorded: it was already answered, or there is no such option.'
+        }
         // Only a message from the person after the question was asked can answer it. A yes that spends money or
         // sends an email in their name must be in words (a heart or a 😂 on something else is not consent).
         const written = WRITTEN[qn.kind]
@@ -336,6 +351,9 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         const held = await heldFor(user.id, state.fired, str(i.reply_to))
         if (held && !held.sites.length) return `Not started. They have saved no sign-in for ${held.site || 'that service'}, so this is not done without their word. Tell them what is due and by when, offer to do it for them, and say what you would need (their sign-in for the service, saved in the vault, never typed in chat).`
         const onItsOwn = !!held || (!i.reply_to && !state.userScheduled && ['checkin', 'finding', 'reminder', 'brief'].includes(state.origin))
+        // Reading and drafting ahead of a check-in or the morning brief (a doc that needs a file read) is kept to a few a
+        // day for one person, so work nobody asked for never crowds out what they do ask for.
+        if (onItsOwn && !held && !state.userScheduled && (state.origin === 'checkin' || state.origin === 'brief') && !(await allow(`ownwork:${user.id}`, OWN_WORK_A_DAY, windows.DAY))) return `Not started: you have already begun ${OWN_WORK_A_DAY} things on your own for them today. Offer it in your message instead, and start it if they say so.`
         const instructions = `${String(i.instructions)}${given.length ? `\n\nLinks the person (or group) gave, use these first: ${given.join(' ')}` : ''}${forGroup}${onItsOwn ? `\n\n${ON_ITS_OWN}\n${ON_ITS_OWN_RULES}` : ''}${held ? `\n${onlyOnLine(held.sites)}` : ''}`
         const t = await tasks.create(user.id, String(i.title), str(i.reply_to) ?? null, state.channel ?? null, instructions, i.fast !== true)
         // A yes ahead of time named here belongs to this task, or to the schedule that went off for it.
@@ -347,6 +365,68 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         await jobs.add('task_run', user.id, { taskId: t.id })
         // 👀 on the message that asked for it, where one can go: they see at once that it is under way.
         return `Task ${t.id} started.${await thumbsUp(str(i.reply_to), '👀')}`
+      },
+    },
+    {
+      name: 'suggest_task',
+      description: `Suggest a task for them to start, without starting it: something you noticed they will want done (a renewal to compare, a reply to draft, a page to prepare for a review). It shows on their task page with why it matters, the steps you suggest, what you will do once they start it, and the facts it rests on, each with where it came from; it runs only when they start it (start_suggested, or Start on its page). Returns its link: say it in one line, with what you will do once they start it. doc_id is a doc you made for it (make_doc). instructions are what the task does once started, as for start_task. Never a number that identifies or pays. ${'Suggested when you started the conversation yourself, its title must be plain enough for a locked screen.'}`,
+      input_schema: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: 'Short and plain, e.g. "Compare car insurance renewal options"' },
+          why: { type: 'string', description: 'One or two sentences: what you noticed and why it matters now.' },
+          steps: { type: 'array', items: { type: 'string' }, description: 'The steps you suggest, 2 to 5, each a short line.' },
+          once_started: { type: 'string', description: 'What you will do once they start it: "I\'ll draft the homepage text and report back."' },
+          facts: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, label: { type: 'string', description: 'Where it came from: "Gmail, 9 Dec", "Calendar", "Leap\'s mail".' }, kind: { type: 'string', enum: ['said', 'mail', 'calendar', 'drive', 'web', 'inferred'] } }, required: ['text', 'label', 'kind'], additionalProperties: false } },
+          instructions: { type: 'string' },
+          doc_id: { type: 'string' },
+          fast: { type: 'boolean', description: 'As for start_task: true only for finding, reading, comparing or drafting.' },
+        },
+        required: ['title', 'why', 'steps', 'once_started', 'instructions'],
+        additionalProperties: false,
+      },
+      async run(i) {
+        const title = String(i.title ?? '').trim().slice(0, 120)
+        const facts = (Array.isArray(i.facts) ? i.facts : []) as Array<{ text: string; label: string; kind: string }>
+        const steps = (Array.isArray(i.steps) ? i.steps : []).map(String).filter((x) => x.trim()).slice(0, 8)
+        const words = [title, String(i.why ?? ''), String(i.once_started ?? ''), ...steps, ...facts.flatMap((f) => [f.text, f.label])]
+        const id = words.map((w) => identifying(w)).find(Boolean)
+        if (id) return `Not suggested: it holds ${id}. Leave it out.`
+        if (facts.some((f) => ['mail', 'calendar', 'drive'].includes(f.kind) && healthDetail(f.text)) || (state.speaksFirst && words.some((w) => healthDetail(w)))) return 'Not suggested: it holds a health detail they did not tell you themselves. Leave it out.'
+        if (state.speaksFirst) {
+          const lock = notForLockScreen(title)
+          if (lock) return `Not suggested: you started this yourself, so its title may show on their locked screen, and it names ${lock.why}${lock.word ? ` ("${lock.word}")` : ''}. Give it a plain title ("Check a notice that came by mail").`
+        }
+        const docId = str(i.doc_id)
+        if (docId) {
+          const d = await pages.byId(docId)
+          if (!d || d.userId !== user.id) return `There is no doc ${docId} of theirs.`
+        }
+        const t = await tasks.suggest(user.id, {
+          title,
+          why: String(i.why).trim(),
+          instructions: String(i.instructions),
+          steps: steps.map((text) => ({ text })),
+          offer: String(i.once_started).trim(),
+          ...(docId ? { docPageId: docId } : {}),
+          fromAccount: facts.some((f) => ['mail', 'calendar', 'drive'].includes(f.kind)),
+          channel: state.channel ?? null,
+          careful: i.fast !== true,
+          updates: facts.map((f) => ({ text: f.text, sourceLabel: f.label, sourceKind: f.kind })),
+        })
+        if (!t) return `Not suggested: they already have ${SUGGESTED_OPEN} suggestions waiting for a start. Leave this out, or mention it in a line without suggesting it.`
+        return `Suggested task ${t.id}: ${taskLink(t.id)}`
+      },
+    },
+    {
+      name: 'start_suggested',
+      description: 'Start a task you suggested, when they say to ("start", "go ahead", "yes, do it" about it). It then runs like any task and reports back.',
+      input_schema: { type: 'object', properties: { task_id: { type: 'string' } }, required: ['task_id'], additionalProperties: false },
+      async run(i) {
+        const t = await tasks.byId(String(i.task_id))
+        if (!t || t.userId !== user.id) throw new Error('No such task.')
+        if (!(await tasks.startSuggested(user.id, t.id))) return `Not started: it is ${t.status === 'suggested' ? 'not theirs' : `already ${t.status === 'running' ? 'under way' : t.status}`}.`
+        return `Task ${t.id} started.`
       },
     },
     {
@@ -390,11 +470,18 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'cancel_task',
-      description: 'Cancel a task the person no longer wants.',
+      description: 'Cancel a task the person no longer wants, or put away a task you suggested that they do not want ("drop that suggestion").',
       input_schema: { type: 'object', properties: { task_id: { type: 'string' } }, required: ['task_id'], additionalProperties: false },
       async run(i) {
-        await tasks.cancel(user.id, String(i.task_id))
-        return 'Cancelled (a running step finishes, then it stops).'
+        const id = String(i.task_id)
+        if (await tasks.cancel(user.id, id)) return 'Cancelled (a running step finishes, then it stops).'
+        // A suggestion is put away as Hide does: off their list, and a link to it sent in a message stops opening it.
+        if (await tasks.settle(user.id, id, 'dismissed')) {
+          await (await import('../pages/views.ts')).revokeTaskViews(id)
+          return 'Put away: it is off their task list and will not run.'
+        }
+        const t = await tasks.byId(id)
+        return !t || t.userId !== user.id ? `There is no task ${id} of theirs.` : `Nothing to cancel: it is already ${t.status === 'dismissed' ? 'put away' : t.status}.`
       },
     },
     {
@@ -510,9 +597,16 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       description: `Make a web page (a plan, an itinerary, a comparison, a guide, a dashboard, a list) and get its link. ${PAGE_GUIDE} image is the id of one picture for the top of the page and the link's card: one you made with make_image (1536x1024) or one they sent. public: true when nothing on the page is personal (a meal plan, a guide, things anyone can look up), so the link opens with one tap and shows its card; leave it private (they sign in to open it) when it holds their bookings, addresses, money or accounts. A page whose picture is one of their own photos is made private and they are asked whether it may be public; it becomes public only with their yes (edit_page with approval_id).`,
       input_schema: { type: 'object', properties: { title: { type: 'string' }, html: { type: 'string' }, summary: { type: 'string' }, image: { type: 'string' }, public: { type: 'boolean' } }, required: ['title', 'html'], additionalProperties: false },
       async run(i) {
+        // What a page shows on its card is kept like any text a model wrote: never a number that identifies or pays.
+        const id = identifying(`${i.title ?? ''} ${i.summary ?? ''}`)
+        if (id) return `Not made: its title or summary holds ${id}. Leave it out.`
+        // A page made when Impulse speaks first is private, and its title may show on a locked screen.
+        const unasked = !!state.speaksFirst
+        const lock = unasked ? notForLockScreen(String(i.title ?? '')) : undefined
+        if (lock) return `Not made: you started this yourself, so its title may show on their locked screen, and it names ${lock.why}${lock.word ? ` ("${lock.word}")` : ''}. Give it a plain title.`
         // A photo of theirs goes on a page anyone can open only with their yes to that page and that photo.
-        const photo = !!i.public && !!str(i.image) && (await isOwnPhoto(str(i.image)!))
-        const p = await pages.create(user.id, String(i.title), String(i.html), { isPublic: !!i.public && !photo, ...(str(i.summary) ? { summary: str(i.summary)! } : {}), ...(str(i.image) ? { image: str(i.image)! } : {}), ...(firstName(user) ? { madeFor: firstName(user)! } : {}) })
+        const photo = !!i.public && !unasked && !!str(i.image) && (await isOwnPhoto(str(i.image)!))
+        const p = await pages.create(user.id, String(i.title), String(i.html), { isPublic: !!i.public && !photo && !unasked, ...(unasked ? { madeUnasked: true } : {}), ...(str(i.summary) ? { summary: str(i.summary)! } : {}), ...(str(i.image) ? { image: str(i.image)! } : {}), ...(firstName(user) ? { madeFor: firstName(user)! } : {}) })
         return photo ? `Page ${p.id}: ${p.url}\n${await askPublic(p.id, String(i.title), p.imageKey!)}` : `Page ${p.id}: ${p.url}`
       },
     },
@@ -574,6 +668,8 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       },
     },
     pageDataTool(user.id),
+    ...docTools(user.id, { unasked: () => !!state.speaksFirst, ...(firstName(user) ? { madeFor: firstName(user)! } : {}) }),
+    choiceTool(user, state),
     {
       name: 'send_voice_note',
       description: 'Reply with a voice note, only when the person asks to hear your reply spoken. A voice note from them is answered in text, like any chat. Write the words as you would say them. It can be as long as they ask for (a briefing, a story, a podcast of many minutes): a long one is read in parts and joined. style sets language, accent and tone for this note, e.g. "Hindi", "Indian English accent, warm"; leave it out to use the accent they chose or the one where they live.',
@@ -652,7 +748,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'set_pace',
-      description: 'Set how much the person hears from you unasked, when they say so: pace "less" (work they asked for and things with a clock on them; no check-ins), "more" (the defaults plus now and then a useful idea), "urgent" (only what cannot wait) or "normal" (the defaults). turn_off and turn_on switch one kind: "nightly" (the note the night before something is on), "thursday" (the weekend check-in), "mail" (mail that needs them), "follow_ups" (a word after something you helped with), "ideas". Reminders they asked for, results of work, questions you are blocked on, things they asked you to watch and connection requests always come through. Takes effect at once.',
+      description: 'Set how much the person hears from you unasked, when they say so: pace "less" (work they asked for and things with a clock on them; no check-ins), "more" (the defaults plus now and then a useful idea), "urgent" (only what cannot wait) or "normal" (the defaults). turn_off and turn_on switch one kind: "nightly" (the note the night before something is on), "thursday" (the weekend check-in), "mail" (mail that needs them), "follow_ups" (a word after something you helped with), "ideas", "prep_docs" (a doc you make them ahead of a meeting or a call), "morning" (the morning message with what is on their plate). Reminders they asked for, results of work, questions you are blocked on, things they asked you to watch and connection requests always come through. Takes effect at once.',
       input_schema: { type: 'object', properties: { pace: { type: 'string', enum: ['more', 'normal', 'less', 'urgent'] }, turn_off: { type: 'array', items: { type: 'string', enum: Object.keys(SWITCHES) } }, turn_on: { type: 'array', items: { type: 'string', enum: Object.keys(SWITCHES) } } }, additionalProperties: false },
       async run(i) {
         const now = prefsOf(await users.byId(user.id))

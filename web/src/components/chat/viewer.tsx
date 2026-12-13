@@ -13,6 +13,7 @@ import { gesture, rubber } from '@/lib/gesture'
 import { clampPan, fromThumb, loose, settle, zoomAbout, type View } from '@/lib/viewer'
 import { claimSound } from '@/components/chat/voice'
 import { cn } from '@/lib/utils'
+import { RADIUS } from '../../../../shared/tokens.ts'
 
 export interface Shown { file: ChatFile; at: string; from: string; id?: string; caption?: string; starred?: boolean }
 
@@ -49,10 +50,10 @@ export function Viewer({ all, start, onClose, names, onForward, onStar, onDelete
     const el = pic.current
     const to = el?.firstElementChild?.getBoundingClientRect()
     const from = s ? thumbOf(s.file)?.getBoundingClientRect() : undefined
-    if (back.current) back.current.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' })
+    if (back.current) back.current.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' })
     if (el && to && from && to.width) {
       const f = fromThumb(from, to)
-      el.animate([{ transform: `translate3d(${f.x}px, ${f.y}px, 0) scale(${f.s})`, borderRadius: '10px' }, { transform: 'none' }], { duration: 240, easing: EASE })
+      el.animate([{ transform: `translate3d(${f.x}px, ${f.y}px, 0) scale(${f.s})`, borderRadius: `${RADIUS.card}px` }, { transform: 'none' }], { duration: 200, easing: EASE })
     } else el?.animate([{ opacity: 0, transform: 'scale(0.96)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'ease-out' })
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -65,7 +66,7 @@ export function Viewer({ all, start, onClose, names, onForward, onStar, onDelete
     const to = box()
     const from = cur ? thumbOf(cur.file)?.getBoundingClientRect() : undefined
     const v = view.current
-    back.current?.animate([{ opacity: Number(back.current.style.opacity || 1) }, { opacity: 0 }], { duration: 220, easing: 'ease-in', fill: 'forwards' })
+    back.current?.animate([{ opacity: Number(back.current.style.opacity || 1) }, { opacity: 0 }], { duration: 200, easing: 'ease-in', fill: 'forwards' })
     setChrome(false)
     const onScreen = from && from.bottom > 0 && from.top < window.innerHeight
     let a: Animation | undefined
@@ -73,7 +74,7 @@ export function Viewer({ all, start, onClose, names, onForward, onStar, onDelete
       // `to` is the picture as it is drawn now; the thumbnail's place is worked out against where it rests.
       const rest = { left: to.left - v.x - (to.width - to.width / v.z) / 2, top: to.top - v.y - (to.height - to.height / v.z) / 2, width: to.width / v.z, height: to.height / v.z }
       const f = fromThumb(from, rest)
-      a = el.animate([{ transform: `translate3d(${v.x}px, ${v.y}px, 0) scale(${v.z})` }, { transform: `translate3d(${f.x}px, ${f.y}px, 0) scale(${f.s})`, borderRadius: '10px' }], { duration: 230, easing: EASE, fill: 'forwards' })
+      a = el.animate([{ transform: `translate3d(${v.x}px, ${v.y}px, 0) scale(${v.z})` }, { transform: `translate3d(${f.x}px, ${f.y}px, 0) scale(${f.s})`, borderRadius: `${RADIUS.card}px` }], { duration: 200, easing: EASE, fill: 'forwards' })
     } else if (el) a = el.animate([{ transform: `translate3d(${v.x}px, ${v.y}px, 0) scale(${v.z})`, opacity: 1 }, { transform: `translate3d(${v.x}px, ${v.y + 160}px, 0) scale(${v.z * 0.9})`, opacity: 0 }], { duration: 200, easing: 'ease-in', fill: 'forwards' })
     if (a) a.onfinish = onClose
     else onClose()
@@ -236,15 +237,15 @@ export function Viewer({ all, start, onClose, names, onForward, onStar, onDelete
           <ArrowLeft className="size-6" />
         </button>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[16px] font-medium">{names(s.from)}</div>
-          <div className="text-[12.5px] text-white/70">
+          <div className="truncate text-body/[inherit] font-medium">{names(s.from)}</div>
+          <div className="text-fine/[inherit] text-white/70">
             {dayLabel(s.at)}, {timeLabel(s.at)}
           </div>
         </div>
-        {all.length > 1 ? <span className="pr-2 text-[13px] text-white/70">{i + 1} of {all.length}</span> : null}
+        {all.length > 1 ? <span className="pr-2 text-small/[inherit] text-white/70">{i + 1} of {all.length}</span> : null}
       </div>
       <div className={cn('absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-8 transition-opacity duration-200', chrome ? 'opacity-100' : 'pointer-events-none opacity-0')}>
-        {s.caption ? <p className="mb-2 line-clamp-4 whitespace-pre-wrap px-1 text-center text-[15px] leading-snug">{s.caption}</p> : null}
+        {s.caption ? <p className="mb-2 line-clamp-4 whitespace-pre-wrap px-1 text-center text-body leading-snug">{s.caption}</p> : null}
         <div className="flex items-center justify-around">
           {/* On a computer, WhatsApp Web's download button (its file, saved where downloads go); on a phone, its share sheet. */}
           {habits() === 'web' || typeof navigator.share !== 'function' ? (

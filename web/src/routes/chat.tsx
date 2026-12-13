@@ -48,6 +48,7 @@ import { FIND_EVENT, FIND_KEY, OPEN_INFO_KEY, draftKey, readKey, replyKey } from
 import { labelOf } from '@/lib/label'
 import type { Recording } from '@/components/chat/voice'
 import { upload } from '@/lib/upload'
+import { MOTION } from '../../../shared/tokens.ts'
 
 /**
  * A conversation: the person's chat with Impulse, a group's, or one thread of their own chat (`topic`, issue #374).
@@ -505,7 +506,8 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
         s.style.setProperty('--land', `${s.clientHeight}px`)
         s.classList.replace('chat-landing', 'chat-landed')
         setLanding(false)
-        window.setTimeout(() => s.classList.remove('chat-landed'), 120)
+        // Taken away only once the slide has run its whole length (the quick step of the motion scale), and a frame more.
+        window.setTimeout(() => s.classList.remove('chat-landed'), MOTION.quick + 20)
       }, 170)
     } else s.scrollTo({ top: s.scrollHeight, behavior })
     setNewCount(0)
@@ -702,13 +704,13 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
       }}
     >
       {dropping ? (
-        <div className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-[var(--chat-ink)] bg-[var(--chat-surface)]/85 text-[17px] font-medium text-[var(--chat-ink)]">Drop files here to send them</div>
+        <div className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-card border-2 border-dashed border-[var(--chat-ink)] bg-[var(--chat-surface)]/85 text-[17px] font-medium text-[var(--chat-ink)]">Drop files here to send them</div>
       ) : null}
       {/* Header: on an iPhone, WhatsApp's floating round buttons and the name in a pill, over the wallpaper. */}
       {ios && find === undefined ? (
         // Measured from the owner's screenshot of WhatsApp at 3x (2026-12-03): round buttons and the name pill
         // 45 pt tall with a hairline, 15.67 pt from the sides, 7.67 pt apart, at the top of the page.
-        <header className="absolute inset-x-0 top-0 z-20 flex items-center gap-[7.67px] bg-gradient-to-b from-[var(--chat-wall)] via-[var(--chat-wall)]/85 to-transparent px-[15.67px] pb-3 pt-[max(8px,calc(env(safe-area-inset-top)-0.33px))] text-[var(--chat-head-ink)]">
+        <header className="absolute inset-x-0 top-0 z-20 flex items-center gap-2 bg-gradient-to-b from-[var(--chat-wall)] via-[var(--chat-wall)]/85 to-transparent px-4 pb-3 pt-[max(8px,calc(env(safe-area-inset-top)-0.33px))] text-[var(--chat-head-ink)]">
           <button type="button" onClick={goBack} className="chat-glass flex size-[44.33px] shrink-0 items-center justify-center rounded-full" aria-label={topic ? TOPIC_WORDS.close : 'Back to chats'}>
             <ChevronLeft className="size-6" />
           </button>
@@ -726,14 +728,14 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
       ) : (
       // On a computer WhatsApp Web's: 64 tall, on the conversation's own background with no line under it (the
       // owner's WhatsApp Web, measured 2026-12-04).
-      <header className={cn('z-20 flex items-center gap-1 px-1 pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-[var(--chat-head-ink)] sm:px-3', desk ? 'bg-[var(--chat-head)] shadow-[0_1px_4px_rgb(10_10_10/0.12)] sm:h-16 sm:py-0' : 'border-b border-[var(--chat-line)] bg-[var(--chat-head)]')}>
+      <header className={cn('z-20 flex items-center gap-1 px-1 pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-[var(--chat-head-ink)] sm:px-3', desk ? 'bg-[var(--chat-head)] elevation-floating sm:h-16 sm:py-0' : 'border-b border-[var(--chat-line)] bg-[var(--chat-head)]')}>
         {find !== undefined && !desk ? (
           <>
             <button type="button" onClick={() => (setFind(undefined), setFindAt(0))} className="flex size-10 items-center justify-center rounded-full hover:bg-[var(--chat-press)]" aria-label="Close search">
               <ArrowLeft className="size-6" strokeWidth={1.75} />
             </button>
-            <input autoFocus value={find} onChange={(e) => (setFind(e.target.value), setFindAt(0))} placeholder="Search…" aria-label="Search the conversation" className="h-10 min-w-0 flex-1 bg-transparent text-[16px] outline-none" />
-            <span className="px-1 text-xs text-[var(--chat-meta)]">{find.length > 1 ? `${matches.length ? findAt + 1 : 0}/${matches.length}` : ''}</span>
+            <input autoFocus value={find} onChange={(e) => (setFind(e.target.value), setFindAt(0))} placeholder="Search…" aria-label="Search the conversation" className="h-10 min-w-0 flex-1 bg-transparent text-body/[inherit] outline-none" />
+            <span className="px-1 text-fine text-[var(--chat-meta)]">{find.length > 1 ? `${matches.length ? findAt + 1 : 0}/${matches.length}` : ''}</span>
             <button type="button" disabled={findAt >= matches.length - 1} onClick={() => setFindAt((n) => n + 1)} className="flex size-10 items-center justify-center rounded-full disabled:opacity-30" aria-label="Earlier match">
               <ChevronDown className="size-5 rotate-180" />
             </button>
@@ -798,17 +800,17 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
           }
         }}
         className={cn('chat-wallpaper relative flex-1 overflow-y-auto overflow-x-hidden overscroll-contain pb-2', ios && find === undefined ? 'pt-[calc(var(--status-clear)+4.25rem)]' : '')} role="log" aria-live="polite" aria-label={`Conversation with ${title}`}>
-        {chat.more ? <div className="py-3 text-center text-xs text-[var(--chat-meta)]">Loading earlier messages…</div> : null}
+        {chat.more ? <div className="py-3 text-center text-fine text-[var(--chat-meta)]">Loading earlier messages…</div> : null}
         {!chat.loaded && !chat.error ? (
           <div className="space-y-3 p-4" role="status" aria-busy="true">
             <span className="sr-only">Loading</span>
-            {[60, 40, 75, 50].map((w, n) => <div key={n} className={cn('h-10 rounded-lg bg-[var(--chat-surface)]/70', n % 2 ? 'ml-auto' : '')} style={{ width: `${w}%` }} />)}
+            {[60, 40, 75, 50].map((w, n) => <div key={n} className={cn('h-10 rounded-small bg-[var(--chat-surface)]/70', n % 2 ? 'ml-auto' : '')} style={{ width: `${w}%` }} />)}
           </div>
         ) : null}
         {chat.loaded && !all.length ? <Welcome isGroup={isGroup} onPick={sendText} /> : null}
         {/* Said once at the top of their own chat, not again in each of its threads. */}
         {!isGroup && !topic && chat.loaded ? (
-          <div className="mx-auto my-3 max-w-sm rounded-[11px] bg-[var(--chat-note)] px-3 py-2 text-center text-[12.5px] leading-snug text-[var(--chat-ink-soft)]">
+          <div className="mx-auto my-3 max-w-sm rounded-card bg-[var(--chat-note)] px-3 py-2 text-center text-fine leading-snug text-[var(--chat-ink-soft)]">
             Your whole conversation with Impulse, from every app, is here.
           </div>
         ) : null}
@@ -818,7 +820,7 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
                 Impulse's own: the owner did not want WhatsApp's chip here (2026-12-04). */}
             <div data-day className={cn('pointer-events-none sticky z-10 my-3 flex items-center gap-3 px-4', ios && find === undefined ? 'top-1' : 'top-2')}>
               <span className="chat-day-line h-px flex-1 bg-[var(--chat-line)]" aria-hidden />
-              <span className="rounded-full bg-[var(--chat-bg)] px-3 py-1 text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[var(--chat-ink-soft)] ring-1 ring-[var(--chat-line)]">{dayLabel(d.at)}</span>
+              <span className="rounded-full bg-[var(--chat-bg)] px-3 py-1 text-fine/[inherit] font-semibold uppercase tracking-[0.06em] text-[var(--chat-ink-soft)] ring-1 ring-[var(--chat-line)]">{dayLabel(d.at)}</span>
               <span className="chat-day-line h-px flex-1 bg-[var(--chat-line)]" aria-hidden />
             </div>
             {d.rows.map(({ item, first, last, label }) => (
@@ -827,7 +829,7 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
                   // Neutral ink, like the day's chip above (the owner did not want red, 2026-12-08).
                   <div id={`unread-${thread}`} className="my-3 flex items-center gap-3 px-4 text-[var(--chat-ink-soft)]">
                     <span className="h-px flex-1 bg-current opacity-50" aria-hidden />
-                    <span className="text-[11.5px] font-semibold uppercase tracking-[0.06em]">{unreadCount} new message{unreadCount > 1 ? 's' : ''}</span>
+                    <span className="text-fine/[inherit] font-semibold uppercase tracking-[0.06em]">{unreadCount} new message{unreadCount > 1 ? 's' : ''}</span>
                     <span className="h-px flex-1 bg-current opacity-50" aria-hidden />
                   </div>
                 ) : null}
@@ -877,8 +879,8 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
                   {runs.get(item.id) ? (
                     // The line under a run of a thread's messages: its name or size, and a tap opens the thread. It sits in
                     // the messages' own side room and lines up with their words (--bx), on whichever side the message is.
-                    <div className={cn('flex', ios ? 'px-4' : habits() === 'web' ? 'px-3 sm:px-4 lg:px-[60px]' : 'px-3 sm:px-4', item.from === 'me' ? 'justify-end' : '')}>
-                      <Link to="/chat/topic/$id" params={{ id: runs.get(item.id)!.id }} className="mb-1 mt-1 flex items-center gap-0.5 px-[var(--bx)] text-[13px] font-semibold text-[var(--chat-ink-soft)] hover:underline">
+                    <div className={cn('flex', ios ? 'px-4' : habits() === 'web' ? 'px-3 sm:px-4 lg:px-16' : 'px-3 sm:px-4', item.from === 'me' ? 'justify-end' : '')}>
+                      <Link to="/chat/topic/$id" params={{ id: runs.get(item.id)!.id }} className="mb-1 mt-1 flex items-center gap-0.5 px-[var(--bx)] text-small/[inherit] font-semibold text-[var(--chat-ink-soft)] hover:underline">
                         {runs.get(item.id)!.words} <ChevronRight className="size-3.5" aria-hidden />
                       </Link>
                     </div>
@@ -896,7 +898,7 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
             <button
               type="button"
               onClick={() => void (typeof navigator.share === 'function' ? navigator.share({ title, url: chat.info!.invite! }).catch(() => {}) : navigator.clipboard?.writeText(chat.info!.invite!).then(() => toast('Invite link copied')))}
-              className="chat-hover-ring flex items-center gap-2 rounded-full bg-[var(--chat-float)] px-4 py-2 text-[15px] font-medium text-[var(--chat-ink)] ring-1 ring-[var(--chat-line)] active:opacity-70"
+              className="chat-hover-ring flex items-center gap-2 rounded-full bg-[var(--chat-float)] px-4 py-2 text-body/[inherit] font-medium text-[var(--chat-ink)] ring-1 ring-[var(--chat-line)] active:opacity-70"
             >
               <UserPlus className="size-[18px]" aria-hidden /> Invite people
             </button>
@@ -905,14 +907,15 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
         {chat.busy ? (
           // WhatsApp's (the owner's screenshots, 2026-12-04): a small bubble 39 by 31 where Impulse's next message will
           // start, with its tail, and three grey dots 5.3 across that brighten in turn. Eases in, rising a little; a
-          // message arriving takes its place at once. On a computer as far in as the messages, 60 on a wide screen.
-          <div className={cn('mt-2 flex', ios ? (isGroup ? 'pl-[45px]' : 'pl-4') : isGroup ? cn('pl-[48px] sm:pl-[52px]', habits() === 'web' && 'lg:pl-[96px]') : cn('pl-3 sm:pl-4', habits() === 'web' && 'lg:pl-[60px]'))} role="status" aria-label="Impulse is typing" style={typingRises.current ? { animation: 'chat-typing-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both' } : undefined}>
-            <div className={cn('relative isolate flex h-[31px] w-[39px] items-center justify-center gap-[3px] rounded-[var(--br)] bg-[var(--chat-in)] text-[length:var(--chat-text)] shadow-[var(--chat-bshadow)]', ios ? '' : 'rounded-tl-none')}>
+          // message arriving takes its place at once. As far in as the messages: past the row's edge, and in a group past the
+          // sender's picture and the gap after it (bubble.tsx), 64 and 100 on a wide computer screen.
+          <div className={cn('mt-2 flex', ios ? (isGroup ? 'pl-11' : 'pl-4') : isGroup ? cn('pl-12 sm:pl-13', habits() === 'web' && 'lg:pl-25') : cn('pl-3 sm:pl-4', habits() === 'web' && 'lg:pl-16'))} role="status" aria-label="Impulse is typing" style={typingRises.current ? { animation: 'chat-typing-in 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both' } : undefined}>
+            <div className={cn('relative isolate flex h-[31px] w-[39px] items-center justify-center gap-1 rounded-[var(--br)] bg-[var(--chat-in)] text-[length:var(--chat-text)]', ios ? '' : 'rounded-tl-none')}>
               {[0, 1, 2].map((n) => <span key={n} className="chat-typing-dot size-[5.3px] rounded-full bg-[var(--chat-meta)]" style={{ animationDelay: `${n * 0.2}s` }} aria-hidden />)}
             </div>
           </div>
         ) : null}
-        {chat.error ? <div role="alert" className="mx-auto my-3 w-fit rounded-[11px] bg-[color-mix(in_srgb,var(--color-danger)_12%,transparent)] px-3 py-1.5 text-center text-xs text-bad">{chat.error}</div> : null}
+        {chat.error ? <div role="alert" className="mx-auto my-3 w-fit rounded-card bg-[color-mix(in_srgb,var(--color-danger)_12%,transparent)] px-3 py-1.5 text-center text-fine text-bad">{chat.error}</div> : null}
       </div>
 
       {!atBottom || landing ? <JumpButton onJump={toBottom} newCount={newCount} landing={landing} docked={docked} bottom={barHeight} /> : null}
@@ -991,11 +994,11 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
       {forwarding ? <ForwardPicker ids={forwarding} items={forwarding.flatMap((id) => all.filter((i) => i.id === id))} onClose={() => setForwarding(undefined)} onSent={() => (setSelecting(undefined), void chat.refresh())} /> : null}
       {deleting ? (
         <Sheet title={deleting.length > 1 ? `Delete ${deleting.length} messages?` : 'Delete message?'} onClose={() => setDeleting(undefined)}>
-          <p className="px-6 pb-3 text-center text-[14px] text-[var(--chat-meta)]">It is removed from your Chat. What Impulse has already read, it has read.</p>
-          <button type="button" onClick={() => deleteNow(deleting)} className="flex w-full items-center justify-center px-5 py-3.5 text-[16px] font-medium text-bad active:bg-[var(--chat-press)]">
+          <p className="px-6 pb-3 text-center text-small/[inherit] text-[var(--chat-meta)]">It is removed from your Chat. What Impulse has already read, it has read.</p>
+          <button type="button" onClick={() => deleteNow(deleting)} className="flex w-full items-center justify-center px-5 py-3.5 text-body/[inherit] font-medium text-bad active:bg-[var(--chat-press)]">
             Delete for me
           </button>
-          <button type="button" onClick={() => setDeleting(undefined)} className="flex w-full items-center justify-center border-t border-[var(--chat-line)] px-5 py-3.5 text-[16px] active:bg-[var(--chat-press)]">
+          <button type="button" onClick={() => setDeleting(undefined)} className="flex w-full items-center justify-center border-t border-[var(--chat-line)] px-5 py-3.5 text-body/[inherit] active:bg-[var(--chat-press)]">
             Cancel
           </button>
         </Sheet>
@@ -1037,7 +1040,7 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
       {calling ? <CallSheet {...(calling.to ? { to: calling.to } : {})} onClose={() => (setCalling(false), void chat.refresh())} /> : null}
       {find !== undefined && !desk && !matches.length && find.length > 1 ? (
         <div className="pointer-events-none absolute inset-x-0 top-20 z-30 flex justify-center">
-          <span className="rounded-full bg-ink px-3 py-1 text-xs text-paper">No matches</span>
+          <span className="rounded-full bg-ink px-3 py-1 text-fine text-paper">No matches</span>
         </div>
       ) : null}
     </div>
@@ -1049,7 +1052,7 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
 function Welcome({ isGroup, onPick }: { isGroup: boolean; onPick: (t: string) => void }) {
   if (isGroup)
     return (
-      <div className="mx-auto mt-10 max-w-xs rounded-xl bg-[var(--chat-note)] p-4 text-center text-sm text-[var(--chat-ink-soft)]">
+      <div className="mx-auto mt-10 max-w-xs rounded-card bg-[var(--chat-note)] p-4 text-center text-small text-[var(--chat-ink-soft)]">
         Say hello. Impulse reads the group and joins in when it can help with plans, bookings and splitting costs.
       </div>
     )
@@ -1057,11 +1060,11 @@ function Welcome({ isGroup, onPick }: { isGroup: boolean; onPick: (t: string) =>
   return (
     <div className="mx-auto mt-8 flex max-w-sm flex-col items-center px-4 text-center">
       <ImpulseAvatar className="size-16" />
-      <h1 className="mt-3 font-serif text-2xl">Hi, I'm Impulse</h1>
-      <p className="mt-1 text-sm text-[var(--chat-ink-soft)]">Tell me what you need done. I can book, buy, remind, call and chase for you.</p>
+      <h1 className="mt-3 font-serif text-heading">Hi, I'm Impulse</h1>
+      <p className="mt-1 text-small text-[var(--chat-ink-soft)]">Tell me what you need done. I can book, buy, remind, call and chase for you.</p>
       <div className="mt-4 flex w-full flex-col gap-2">
         {ideas.map((t) => (
-          <button key={t} type="button" onClick={() => onPick(t)} className="rounded-full bg-[var(--chat-surface)] px-4 py-2.5 text-sm shadow-sm hover:bg-[var(--chat-surface)]/80">
+          <button key={t} type="button" onClick={() => onPick(t)} className="rounded-full bg-[var(--chat-surface)] px-4 py-2.5 text-small elevation-flat hover:bg-[var(--chat-surface)]/80">
             {t}
           </button>
         ))}

@@ -309,7 +309,9 @@ export async function reportOrphans() {
   }
 }
 
-type Check = (userId: string, now: Date) => Promise<{ worth: boolean; reason: string; kind?: Kind }>
+/** A check's verdict. `eventId` names the calendar event a `prep` doc is for. */
+type Verdict = { worth: boolean; reason: string; kind?: Kind; eventId?: string }
+type Check = (userId: string, now: Date) => Promise<Verdict>
 
 /**
  * The check-in pass, sized so everyone due is reached. At a million people in one time zone, each may be
@@ -352,7 +354,7 @@ export async function considerInitiative(userId: string, now: Date, check: Check
   // What they have chosen to hear decides, not the model: a kind they turned down is noted and not sent.
   const turnedDown = verdict.worth && !mayRaise(verdict.kind, prefsOf(await users.byId(userId)))
   if (verdict.worth && !turnedDown) {
-    await events.add(userId, 'initiative', { reason: verdict.reason, ...(verdict.kind ? { kind: verdict.kind } : {}) })
+    await events.add(userId, 'initiative', { reason: verdict.reason, ...(verdict.kind ? { kind: verdict.kind } : {}), ...(verdict.eventId ? { eventId: verdict.eventId } : {}) })
     return true
   }
   // Nothing of theirs is waiting, so this quiet moment can carry the suggestion to bring the people they plan
@@ -473,8 +475,11 @@ export async function evening(now = new Date(), check: Check = eveningCheck, lim
   return woke
 }
 
-export async function initiativeCheck(userId: string, now: Date): Promise<{ worth: boolean; reason: string; kind?: Kind }> {
+export async function initiativeCheck(userId: string, now: Date): Promise<Verdict> {
   const u = (await users.byId(userId))!
+  // The day ahead and the docs already made for it, so a doc worth making before a meeting is seen, and never made twice.
+  const { todayLines } = await import('./agent/today.ts')
+  const ahead = await todayLines(u, now, 36)
   const mem = await memory.latest(userId, 25)
   // Far enough back to still see what was asked yesterday, on a call or in chat.
   const recent = await messages.recent(userId, 40) // oldest first
@@ -494,17 +499,30 @@ export async function initiativeCheck(userId: string, now: Date): Promise<{ wort
     waiting.map((l) => `- ${l.need} (about: ${l.about})`).join('\n') || '(nothing)',
     'Recent work for them:',
     work.join('\n') || '(none)',
+    'Their calendar for the next 36 hours:',
+    ahead.calendar.join('\n') || '(no calendar connected, or nothing on it)',
+    'Docs you already made them this week:',
+    ahead.docs.join('\n') || '(none)',
     'Conversation (oldest first):',
     recent.map((m) => `${m.direction === 'in' ? 'Them' : 'You'}: ${String(m.body ?? '').replace(/\s+/g, ' ').slice(0, 220)}`).join('\n') || '(none)',
   ]
-  const v = await decide<{ worth: boolean; kind: Kind | 'none'; reason: string }>({
+  const v = await decide<{ worth: boolean; kind: Kind | 'none'; reason: string; event_id?: string }>({
     userId,
     purpose: 'initiative_check',
     model: config.models.fast,
     system: INITIATIVE_RULE,
     input: lines.join('\n'),
-    schema: { type: 'object', properties: { worth: { type: 'boolean' }, kind: { type: 'string', enum: ['work', 'time_sensitive', 'mail', 'follow_up', 'idea', 'none'] }, reason: { type: 'string', description: 'Exactly what to do or raise, in one line, or why not.' } }, required: ['worth', 'kind', 'reason'], additionalProperties: false },
+    schema: { type: 'object', properties: { worth: { type: 'boolean' }, kind: { type: 'string', enum: ['work', 'time_sensitive', 'mail', 'follow_up', 'idea', 'prep', 'none'] }, reason: { type: 'string', description: 'Exactly what to do or raise, in one line, or why not.' }, event_id: { type: 'string', description: 'For prep: the id of the event the doc is for, as listed.' } }, required: ['worth', 'kind', 'reason'], additionalProperties: false },
   })
+  if (v.worth && v.kind === 'prep') {
+    // Held in code, not left to the model: the event must be one of theirs ahead, and have no doc yet.
+    const event = ahead.events.find((e) => e.id && e.id === v.event_id)
+    if (!event) return { worth: false, reason: `prep without an event listed ahead (${v.reason})` }
+    const { pages } = await import('./pages/pages.ts')
+    if (await pages.docFor(userId, event.id!)) return { worth: false, reason: `prep for "${event.title}", which already has a doc` }
+    if (await pages.unread(userId)) return { worth: false, reason: `prep for "${event.title}", but the last docs made unasked went unread` }
+    return { worth: true, kind: 'prep', reason: v.reason, eventId: event.id! }
+  }
   return { worth: v.worth && v.kind !== 'none', reason: v.reason, ...(v.kind !== 'none' ? { kind: v.kind } : {}) }
 }
 
@@ -550,6 +568,7 @@ Say worth=true, with its kind, only for one of these:
 - time_sensitive: something where waiting would cost them money, a deadline or their reputation, and it is not done and has a time on it today or tomorrow, or within the few days it needs: a bill or a payment due, a registration or an offer closing, a booking about to lapse, a check-in that has opened, a clash in the next day or two. Raise it now, with the next step or the one thing needed from them, even if it was mentioned before: the time on it is the reason. Once on the day before it is due and once on the day itself, each said as what it is (the last call, then that it is due today). Never twice on one day, and never once its day has passed.
 - mail: ${MAIL_WORTH_RAISING}
 - follow_up: something you helped them with has just happened (a flight landed, an appointment, an exam or an interview was today, an arrival form was used at immigration): a short, warm follow-up once it is over ("Welcome back. Hope immigration went smoothly"). Once, and only for things you actually helped with.
+- prep: an event in the next 36 hours that matters to them (a meeting or a call with someone outside their routine, an interview, a pitch, an exam, a trip) where a short doc would help them walk in ready: what is known about it from their calendar and mail, and what to ask or bring. Give its event_id, exactly as listed. Never for an event that already has a doc listed under "Docs you already made them this week", a routine one (a standup, a class, a repeating slot), or anything medical, legal or intimate.
 - idea: one specific, useful thing to offer that fits what is known about them and the moment (their plans, something they mentioned wanting). Rare. Never a guess from habit that they might want to order or buy something ("snack run tonight?"), and never small talk.
 
 Their weekend plans and a note about what tomorrow holds are handled separately, in the evening: do not raise those here.

@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { BUBBLE, DARK, LIGHT, type Palette } from '../shared/tokens.ts'
+import { BUBBLE, DARK, ELEVATION, LIGHT, MOTION, RADIUS, TYPE, type Palette } from '../shared/tokens.ts'
 
 const css = readFileSync(new URL('../web/src/styles.css', import.meta.url), 'utf8')
 const kebab = (k: string) => k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
@@ -36,7 +36,7 @@ const read = (p: string) => readFileSync(root + p, 'utf8')
 
 test('the palette is Umber: one ink and one paper in each theme, and no colour that only decorates', () => {
   assert.deepEqual({ ink: LIGHT.ink, paper: LIGHT.paper, mist: LIGHT.mist, line: LIGHT.line, surface: LIGHT.surface }, { ink: '#3d312d', paper: '#fbfaf7', mist: '#f1efea', line: '#e8e5df', surface: '#ffffff' })
-  assert.deepEqual({ ink: DARK.ink, paper: DARK.paper, mist: DARK.mist, line: DARK.line, surface: DARK.surface }, { ink: '#ece6df', paper: '#191615', mist: '#2a2523', line: '#373130', surface: '#221e1c' })
+  assert.deepEqual({ ink: DARK.ink, paper: DARK.paper, mist: DARK.mist, line: DARK.line, surface: DARK.surface }, { ink: '#ece6df', paper: '#100e0d', mist: '#2a2523', line: '#373130', surface: '#221e1c' })
   // A switch that is on is the ink, in both themes: there is no green for it any more.
   assert.equal(LIGHT.on, LIGHT.ink)
   assert.equal(DARK.on, DARK.ink)
@@ -143,4 +143,87 @@ test("a message's corners and its cards' inset are the app's on every web platfo
   assert.match(app, /borderRadius: BUBBLE\.card/)
   // And a card takes the message's big corner less its inset only at its top or foot (cardCorners in bubble.tsx).
   assert.doesNotMatch(bubble, /'[^']*\brounded-\[calc\(var\(--br\)_-_var\(--qi\)\)\][^']*'/, 'no card has the big corner all round: cardCorners decides each side')
+})
+
+// How bright a colour is, as WCAG counts it, for the dark theme's checks below (contrast is above).
+const lum = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+}
+
+test("in the dark theme one's own message is a deep colour with light words, never a glaring light bubble", () => {
+  // The owner, 2026-12-13: the light bubble hurt the eye in the dark.
+  assert.ok(lum(DARK.mine) < 0.08, `dark, not glaring: ${DARK.mine}`)
+  assert.ok(contrast(DARK.mineInk, DARK.mine) >= 7, 'its words read easily')
+  assert.ok(contrast(DARK.mine, DARK.mist) >= 1.15, "and it stands apart from Impulse's replies")
+  // The blue of a read tick sits on one's own message, so it reads there in both themes (3 to 1 for a mark).
+  const sheet = readFileSync(new URL('../web/src/styles.css', import.meta.url), 'utf8')
+  const ticks = [...sheet.matchAll(/--chat-tick-read:\s*(#[0-9a-f]{6})/g)].map((m) => m[1]!)
+  assert.ok(ticks.length > 0)
+  for (const t of ticks) for (const bg of [LIGHT.mine, DARK.mine]) assert.ok(contrast(t, bg) >= 3, `tick ${t} on ${bg}`)
+  // It is Impulse's own Umber ink in both themes, not a colour taken from another product (the owner, 2026-12-13).
+  assert.equal(DARK.mine, LIGHT.ink)
+  // In light, one's own message stays the ink with the paper on it.
+  assert.deepEqual([LIGHT.mine, LIGHT.mineInk], [LIGHT.ink, LIGHT.paper])
+})
+
+test("in the dark theme Impulse's replies and the message field stand apart from a near-black page", () => {
+  // The owner, 2026-12-13: replies, the field and hairlines barely showed on the old dark page. Lifting the replies
+  // instead would take their faintest words under 4.5 to 1, so the page goes deeper.
+  assert.ok(contrast(DARK.mist, DARK.paper) >= 1.25, 'a reply against the page')
+  assert.ok(contrast(DARK.surface, DARK.paper) >= 1.15, 'the field against the page')
+  assert.ok(contrast(DARK.line, DARK.paper) >= 1.45, 'a hairline against the page')
+  assert.ok(contrast(DARK.inkFaint, DARK.mist) >= 4.5, 'and the faintest words on a reply still read')
+})
+
+test("what sits inside one's own message takes its colours from that message, never from the page's ink and paper", () => {
+  // The owner's iPhone, 2026-12-13: in dark a call or a quote in one's own message was a light panel with light words,
+  // mixed from the page's ink and paper, which no longer match one's own message there.
+  const sheet = readFileSync(new URL('../web/src/styles.css', import.meta.url), 'utf8')
+  const out = [...sheet.matchAll(/(--chat-[a-z-]*-out):\s*([^;]+);/g)]
+  assert.ok(out.length > 5)
+  for (const [, name, value] of out) assert.doesNotMatch(value!, /var\(--color-(ink|paper)\)/, `${name}: ${value}`)
+})
+
+test("in the dark theme Impulse's replies are a neutral grey, so one's own warm messages stand apart from them", () => {
+  // The owner, 2026-12-13: in dark both sides were the same warm brown and looked alike. Replies lose the warmth,
+  // one's own message keeps the Umber ink. In light the two are far apart already, so the replies stay the mist.
+  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+  const [r, g, b] = rgb(DARK.theirs)
+  assert.ok(Math.max(r!, g!, b!) - Math.min(r!, g!, b!) <= 3, `neutral: ${DARK.theirs}`)
+  assert.equal(LIGHT.theirs, LIGHT.mist)
+  assert.ok(contrast(DARK.theirs, DARK.paper) >= 1.2, 'a reply still shows on the page')
+  assert.ok(contrast(DARK.inkFaint, DARK.theirs) >= 4.5, 'and its faintest words read')
+  const sheet = readFileSync(new URL('../web/src/styles.css', import.meta.url), 'utf8')
+  assert.match(sheet, /--chat-in: var\(--color-theirs\);/, 'the web draws replies from it')
+  const app = readFileSync(new URL('../mobile/src/chat/Bubble.tsx', import.meta.url), 'utf8')
+  assert.match(app, /: c\.theirs\b/, 'and so does the app')
+})
+
+test('the design scales are written once: the web stylesheet and the app hold the same numbers as shared/tokens.ts', () => {
+  const sheet = readFileSync(new URL('../web/src/styles.css', import.meta.url), 'utf8')
+  const v = (name: string) => sheet.match(new RegExp(`${name}:\\s*([^;]+);`))?.[1]?.trim()
+  for (const [k, r] of Object.entries(RADIUS)) assert.equal(v(`--radius-${k}`), `${r}px`, `radius ${k}`)
+  for (const [k, t] of Object.entries(TYPE)) {
+    assert.equal(v(`--text-${k}`), `${t.size}px`, `type ${k}`)
+    assert.equal(v(`--text-${k}--line-height`), `${t.line}px`, `type ${k} line`)
+  }
+  assert.equal(v('--text-medium--font-weight'), String(TYPE.medium.weight))
+  for (const k of ['quick', 'base', 'slow'] as const) assert.equal(v(`--motion-${k}`), `${MOTION[k]}ms`, `motion ${k}`)
+  for (const k of ['standard', 'enter', 'exit'] as const) assert.equal(v(`--ease-${k}`), MOTION[k], `ease ${k}`)
+  const dark = sheet.slice(sheet.indexOf("html[data-theme='dark'] {"))
+  for (const [k, e] of Object.entries(ELEVATION)) {
+    assert.equal(v(`--elevation-${k}`), e.light, `elevation ${k} light`)
+    assert.equal(dark.match(new RegExp(`--elevation-${k}:\\s*([^;]+);`))?.[1], e.dark, `elevation ${k} dark`)
+  }
+  // The message's shape is made of the same corners.
+  assert.deepEqual([BUBBLE.radius, BUBBLE.card], [RADIUS.surface, RADIUS.card])
+  // None of these takes a name Tailwind already uses, so adding them changed no existing class.
+  for (const used of ['--radius-sm', '--radius-md', '--radius-lg', '--radius-xl', '--text-sm', '--text-base', '--text-xs', '--text-lg']) assert.equal(v(used), undefined, used)
+})
+
+test("the app's text sizes are the shared type scale, not a copy", () => {
+  const kit = readFileSync(new URL('../mobile/src/ui/kit.tsx', import.meta.url), 'utf8')
+  assert.match(kit, /import \{[^}]*\bTYPE\b[^}]*\} from '@shared\/tokens'/)
+  assert.doesNotMatch(kit, /title: \{ fontFamily/, 'no second copy of the sizes')
 })

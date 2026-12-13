@@ -43,7 +43,7 @@ export function InstallGuide({ browser }: { browser: Browser }) {
           it would sit on the bottom of the picture, which is where the first tap is. A tap pauses it. */}
       <video
         ref={video}
-        className="mx-auto block h-auto max-h-[52dvh] w-auto max-w-full cursor-pointer rounded-3xl border border-line bg-surface"
+        className="mx-auto block h-auto max-h-[52dvh] w-auto max-w-full cursor-pointer rounded-surface border border-line bg-surface"
         src={demoVideo}
         poster={demoPoster}
         width={DEMO.width}
@@ -60,19 +60,19 @@ export function InstallGuide({ browser }: { browser: Browser }) {
         onTimeUpdate={(e) => setAt(videoStepAt(e.currentTarget.currentTime))}
       />
       <div className="mt-2 flex justify-center">
-        <button type="button" className="flex min-h-9 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-ink-soft hover:bg-mist" onClick={toggle}>
+        <button type="button" className="flex min-h-9 items-center gap-1.5 rounded-full px-3 text-fine font-medium text-ink-soft hover:bg-mist" onClick={toggle}>
           {playing ? <Pause className="size-3.5" aria-hidden /> : <Play className="size-3.5" aria-hidden />} {playing ? 'Pause' : 'Play'}
         </button>
       </div>
-      {note ? <p className="mt-1 text-center text-xs leading-relaxed text-ink-faint">{note}</p> : null}
-      <ol className="mt-3 space-y-1 text-[15px] leading-snug">
+      {note ? <p className="mt-1 text-center text-fine leading-relaxed text-ink-faint">{note}</p> : null}
+      <ol className="mt-3 space-y-1 text-body leading-snug">
         {steps.map((s, k) => {
           const [before, after] = s.strong && s.text.includes(s.strong) ? s.text.split(s.strong, 2) : [s.text, undefined]
           const on = k === current
           return (
             <li key={k}>
-              <button type="button" aria-current={on ? 'step' : undefined} className={cn('flex w-full gap-3 rounded-xl px-2 py-1.5 text-left transition-colors', on ? 'bg-mist text-ink' : 'text-ink-soft')} onClick={() => goTo(k)}>
-                <span className={cn('mt-px grid size-5 shrink-0 place-items-center rounded-full text-xs font-medium', on ? 'bg-ink text-paper' : 'bg-mist text-ink-soft')} aria-hidden>{k + 1}</span>
+              <button type="button" aria-current={on ? 'step' : undefined} className={cn('flex w-full gap-3 rounded-card px-2 py-1.5 text-left transition-colors', on ? 'bg-mist text-ink' : 'text-ink-soft')} onClick={() => goTo(k)}>
+                <span className={cn('mt-px grid size-5 shrink-0 place-items-center rounded-full text-fine font-medium', on ? 'bg-ink text-paper' : 'bg-mist text-ink-soft')} aria-hidden>{k + 1}</span>
                 <span>{after === undefined ? s.text : <>{before}<strong className="font-semibold">{s.strong}</strong>{after}</>}</span>
               </button>
             </li>

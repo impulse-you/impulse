@@ -28,12 +28,13 @@ import { actionsFor, type Rect, type Where } from './menu-rules'
 import { SwipeReply } from './SwipeReply'
 import { keepRoot, rootOf } from './roots'
 import { Dots } from './Working'
+import { RADIUS } from '@shared/tokens'
 
 /** The line under the person's newest message. A message that failed says so on the bubble itself. */
 export function StatusLine({ status }: { status: Status }) {
   if (status.kind === 'failed') return null
   return (
-    <T v="fine" tone="soft" style={{ alignSelf: 'flex-end', marginTop: 5, marginRight: 22 }}>
+    <T v="fine" tone="soft" style={{ alignSelf: 'flex-end', marginTop: 4, marginRight: 24 }}>
       {status.kind === 'read' ? (
         <>
           <T v="fine" tone="soft" style={{ fontFamily: F.semi }}>Read</T>
@@ -63,7 +64,7 @@ function RunLine({ topic, words, mine, status }: { topic: ChatTopic; words: stri
   // As Instinct's app: one line, "2 messages · Read 8:11 pm ›", when the run ends with the person's newest message.
   const how = status && status.kind !== 'failed' ? status : undefined
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`Open thread, ${words}`} onPress={() => openTopic(topic.id)} hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: mine || how ? 'flex-end' : 'flex-start', maxWidth: '84%', marginTop: 5, marginHorizontal: 22 }}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`Open thread, ${words}`} onPress={() => openTopic(topic.id)} hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: mine || how ? 'flex-end' : 'flex-start', maxWidth: '84%', marginTop: 4, marginHorizontal: 24 }}>
       <T v="fine" tone="soft" numberOfLines={1} style={{ flexShrink: 1 }}>
         {words}
         {how ? (
@@ -195,7 +196,7 @@ export function Conversation({ thread, topic, top, topHeight }: ConversationProp
             extraData={pressed?.id}
             renderItem={({ item: r }) =>
               r.k === 'time' ? (
-                <T v="fine" tone="faint" style={{ textAlign: 'center', marginTop: 22, marginBottom: 4 }}>
+                <T v="fine" tone="faint" style={{ textAlign: 'center', marginTop: 24, marginBottom: 4 }}>
                   <T v="fine" tone="soft" style={{ fontFamily: F.semi }}>{r.day}</T> {r.time}
                 </T>
               ) : (
@@ -238,7 +239,7 @@ export function Conversation({ thread, topic, top, topHeight }: ConversationProp
           </Round>
         ) : null}
       </View>
-      {chat.loaded && chat.error ? <T v="fine" tone="faint" style={{ textAlign: 'center', paddingBottom: 6, paddingHorizontal: 24 }}>{chat.error}</T> : null}
+      {chat.loaded && chat.error ? <T v="fine" tone="faint" style={{ textAlign: 'center', paddingBottom: 8, paddingHorizontal: 24 }}>{chat.error}</T> : null}
       {/* The home bar's room under the field. With the keyboard up it is taken out of what the view rises by. */}
       <View style={{ paddingBottom: insets.bottom }}>
         <Composer
@@ -254,8 +255,8 @@ export function Conversation({ thread, topic, top, topHeight }: ConversationProp
             ) : replyTo && !quoting ? (
               <Chip words={TOPIC_WORDS.reply} close="Do not reply" onClose={() => setReplyTo(undefined)} />
             ) : replyTo ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 20, paddingRight: 10, paddingTop: 12 }}>
-                <View style={{ flex: 1, borderLeftWidth: 2, borderLeftColor: c.ink, paddingLeft: 10 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 20, paddingRight: 12, paddingTop: 12 }}>
+                <View style={{ flex: 1, borderLeftWidth: 2, borderLeftColor: c.ink, paddingLeft: 12 }}>
                   <T v="fine" style={{ fontFamily: F.medium }}>{who(replyTo.from)}</T>
                   <T v="small" tone="soft" numberOfLines={1}>{replyTo.text}</T>
                 </View>
@@ -310,7 +311,7 @@ function Chip({ words, close, onClose }: { words: string; close: string; onClose
   const { c } = useTheme()
   return (
     // 8 in from the composer's edge, with its corners the composer's 28 less those 8, so the two curves run together.
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 8, marginTop: 8, paddingLeft: 12, paddingRight: 4, minHeight: 40, borderRadius: 20, backgroundColor: c.mist }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 8, marginTop: 8, paddingLeft: 12, paddingRight: 4, minHeight: 40, borderRadius: RADIUS.round, backgroundColor: c.mist }}>
       <MessageSquare size={16} color={c.inkSoft} />
       <T v="small" tone="soft" style={{ flex: 1, fontFamily: F.medium }} numberOfLines={1}>{words}</T>
       <Pressable accessibilityRole="button" accessibilityLabel={close} onPress={onClose} hitSlop={10} style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>

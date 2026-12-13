@@ -27,7 +27,7 @@ function useCountdown(): [number, () => void, () => void] {
   return [left, () => setLeft(WAIT_S), () => setLeft(0)]
 }
 
-const linkClass = 'inline-flex min-h-10 items-center text-sm text-ink-soft underline underline-offset-4 hover:text-ink'
+const linkClass = 'inline-flex min-h-10 items-center text-small text-ink-soft underline underline-offset-4 hover:text-ink'
 
 export function LinkICloud() {
   const me = useMe()
@@ -80,7 +80,7 @@ export function LinkICloud() {
     window.location.href = '/signin?next=%2Flink-icloud'
   }
   const signedInAs = (
-    <div className="mt-8 space-y-1 text-sm text-ink-faint">
+    <div className="mt-8 space-y-1 text-small text-ink-faint">
       <p>Signed in as {phone}</p>
       <button type="button" className={linkClass} onClick={signOut}>Use a different account</button>
     </div>
@@ -108,7 +108,7 @@ export function LinkICloud() {
           <button type="button" className={linkClass} disabled={wait > 0 || busy} onClick={() => void sendNumberCode()}>{wait > 0 ? `Send again in ${wait}s` : "Didn't get a code? Send again"}</button>
           <div><button type="button" className={linkClass} onClick={() => void navigate({ to: '/settings' })}>Cancel and return to Settings</button></div>
         </div>
-        <p className="mt-6 text-sm text-ink-soft">Not your number? <button type="button" className={linkClass} onClick={signOut}>Sign in with your own</button></p>
+        <p className="mt-6 text-small text-ink-soft">Not your number? <button type="button" className={linkClass} onClick={signOut}>Sign in with your own</button></p>
       </AuthShell>
     )
 
@@ -130,7 +130,7 @@ export function LinkICloud() {
           }}
         >
           <label className="block space-y-1.5">
-            <span className="block text-sm text-ink-soft">The email you text Impulse from</span>
+            <span className="block text-small text-ink-soft">The email you text Impulse from</span>
             <Input type="email" inputMode="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@icloud.com" aria-invalid={!!error} aria-describedby={error ? 'icloud-error' : undefined} />
           </label>
           <ErrorText id="icloud-error">{error}</ErrorText>

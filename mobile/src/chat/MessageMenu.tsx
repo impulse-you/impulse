@@ -7,7 +7,7 @@ import { Modal, Pressable, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Haptics from 'expo-haptics'
 import { Copy, Plus, Reply, Share } from 'lucide-react-native'
-import { alpha } from '@shared/tokens'
+import { alpha, RADIUS, TYPE } from '@shared/tokens'
 import { dayLabel, timeLabel, type ChatItem } from '@shared/chat'
 import { ring, useTheme } from '../theme'
 import { T } from '../ui/kit'
@@ -72,11 +72,11 @@ export function MessageMenu({ item, at, bubble, where = 'chat', onClose, onReact
           <Pressable onPress={() => undefined} style={[{ position: 'absolute', top: place.pillY, left: alignTo(at, mine, PILL_WIDTH, screen.width), height: PILL, borderRadius: PILL / 2, paddingHorizontal: PILL_PAD, flexDirection: 'row', alignItems: 'center', backgroundColor: c.surface }, ring(c, dark)]}>
             {QUICK.map((e) => (
               <Pressable key={e} accessibilityRole="button" accessibilityLabel={mineNow === e ? `Take back ${e}` : `React ${e}`} onPress={() => react(e)} style={{ width: SLOT, height: SLOT, borderRadius: SLOT / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: mineNow === e ? c.mist : 'transparent' }}>
-                <T style={{ fontSize: 25, lineHeight: 31 }}>{e}</T>
+                <T style={{ fontSize: TYPE.heading.size, lineHeight: 31 }}>{e}</T>
               </Pressable>
             ))}
             <Pressable accessibilityRole="button" accessibilityLabel={more ? 'Fewer reactions' : 'More reactions'} onPress={() => setMore(!more)} style={{ width: SLOT, height: SLOT, alignItems: 'center', justifyContent: 'center' }}>
-              <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: c.mist }}>
+              <View style={{ width: 32, height: 32, borderRadius: RADIUS.round, alignItems: 'center', justifyContent: 'center', backgroundColor: c.mist }}>
                 <Plus size={18} color={c.inkSoft} style={{ transform: [{ rotate: more ? '45deg' : '0deg' }] }} />
               </View>
             </Pressable>
@@ -88,7 +88,7 @@ export function MessageMenu({ item, at, bubble, where = 'chat', onClose, onReact
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', width: MORE_PER_ROW * SLOT, margin: GRID_PAD }}>
               {MORE.map((e) => (
                 <Pressable key={e} accessibilityRole="button" accessibilityLabel={mineNow === e ? `Take back ${e}` : `React ${e}`} onPress={() => react(e)} style={{ width: SLOT, height: SLOT, borderRadius: SLOT / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: mineNow === e ? c.mist : 'transparent' }}>
-                  <T style={{ fontSize: 24, lineHeight: 30 }}>{e}</T>
+                  <T style={{ fontSize: TYPE.heading.size, lineHeight: 30 }}>{e}</T>
                 </Pressable>
               ))}
             </View>
@@ -98,7 +98,7 @@ export function MessageMenu({ item, at, bubble, where = 'chat', onClose, onReact
               {can.copy ? <Choice icon={<Copy size={20} color={c.ink} />} label="Copy" onPress={onCopy} /> : null}
               {can.share ? <Choice icon={<Share size={20} color={c.ink} />} label="Share" onPress={onShare} /> : null}
               {/* When it was said: a message in the chat shows no time of its own. */}
-              <T v="fine" tone="faint" style={{ height: TIME_ROW, paddingHorizontal: 20, paddingTop: 6 }}>{`${dayLabel(item.at)}, ${timeLabel(item.at).toLowerCase()}`}</T>
+              <T v="fine" tone="faint" style={{ height: TIME_ROW, paddingHorizontal: 20, paddingTop: 8 }}>{`${dayLabel(item.at)}, ${timeLabel(item.at).toLowerCase()}`}</T>
             </View>
           )}
         </Pressable>

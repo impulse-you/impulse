@@ -44,7 +44,13 @@ test('the pace decides which kinds may be raised unasked', () => {
   // Any one kind can be turned off, including the nightly and the Thursday ones.
   assert.deepEqual(allowed({ off: ['nightly', 'thursday'] }), ['work', 'time_sensitive', 'mail', 'follow_up'])
   assert.deepEqual(allowed({ pace: 'more', off: ['ideas', 'mail'] }), ['work', 'time_sensitive', 'night_before', 'weekend', 'follow_up'])
-  assert.deepEqual(Object.keys(SWITCHES), ['nightly', 'thursday', 'mail', 'follow_ups', 'ideas'])
+  assert.deepEqual(Object.keys(SWITCHES), ['nightly', 'thursday', 'mail', 'follow_ups', 'ideas', 'prep_docs', 'morning'])
+  // The morning brief and prep docs come at the default pace and above, and each can be turned off on its own.
+  for (const kind of ['prep', 'brief'] as const) {
+    assert.deepEqual([mayRaise(kind, {}), mayRaise(kind, { pace: 'more' }), mayRaise(kind, { pace: 'less' }), mayRaise(kind, { pace: 'urgent' })], [true, true, false, false], kind)
+  }
+  assert.equal(mayRaise('brief', { off: ['morning'] }), false)
+  assert.equal(mayRaise('prep', { off: ['prep_docs'] }), false)
   // Nonsense stored for a person is the default, not a crash.
   assert.deepEqual(prefsOf({ proactive: { pace: 'loud', off: ['x', 'nightly'] } }), { pace: 'normal', off: ['nightly'] })
   assert.match(paceLine({ pace: 'less', off: ['thursday'] }), /less \(work they asked for and things with a clock on them; no check-ins\)\. Turned off: thursday\./)

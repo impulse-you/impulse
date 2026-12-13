@@ -51,7 +51,7 @@ interface InboundBase {
 
 export type Inbound =
   /** noCard: the person took the link card off before sending it (the Impulse app), so the message keeps none. */
-  | (InboundBase & { kind: 'text'; text: string; replyTo?: string; attachments?: Attachment[]; noCard?: boolean })
+  | (InboundBase & { kind: 'text'; text: string; replyTo?: string; attachments?: Attachment[]; noCard?: boolean; /** The id of the option picked from a channel's own list or buttons (a choice's `<question>:<n>`). */ pick?: string })
   | (InboundBase & { kind: 'reaction'; emoji: string; target: string })
   | (InboundBase & { kind: 'voice_note'; audio: Attachment; replyTo?: string })
   /**
@@ -68,11 +68,17 @@ export type Inbound =
 
 export type Outbound =
   /** topic: the thread of the person's own chat it is in, in the Impulse app only, so its notification opens it. */
-  | { kind: 'text'; text: string; replyTo?: string; attachments?: Attachment[]; effect?: 'confetti' | 'loud'; topic?: string }
+  | { kind: 'text'; text: string; replyTo?: string; attachments?: Attachment[]; effect?: 'confetti' | 'loud'; topic?: string; choices?: Choices }
   | { kind: 'reaction'; emoji: string; target: string }
   | { kind: 'voice_note'; audio: Attachment; transcript: string; topic?: string }
   /** iMessage: share Impulse's contact card. Elsewhere it degrades to nothing. */
   | { kind: 'contact_card' }
+
+/**
+ * A few options to pick from (agent/choice.ts). WhatsApp shows them as its own list; every other channel sends the
+ * message's text, which numbers them. The reply is the option's title, or its number.
+ */
+export interface Choices { prompt: string; options: Array<{ id: string; title: string; description?: string }> }
 
 export interface Capabilities {
   reactions: boolean

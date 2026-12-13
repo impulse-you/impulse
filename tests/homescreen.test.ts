@@ -37,10 +37,24 @@ test('the manifest makes it an app: standalone, its own icons for every shape, a
 
 test('the page tells an iPhone it is an app, with an opaque icon', () => {
   const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8')
-  for (const must of [/<link rel="manifest" href="\/manifest\.webmanifest"/, /name="apple-mobile-web-app-capable" content="yes"/, /name="mobile-web-app-capable" content="yes"/, /name="apple-mobile-web-app-title" content="Impulse"/, /name="apple-mobile-web-app-status-bar-style" content="default"/, /rel="apple-touch-icon" href="\/brand\/app-touch\.png"/, /viewport-fit=cover/]) assert.match(html, must)
-  const touch = PNG.sync.read(read('brand/app-touch.png'))
+  for (const must of [/<link rel="manifest" href="\/manifest\.webmanifest"/, /name="apple-mobile-web-app-capable" content="yes"/, /name="mobile-web-app-capable" content="yes"/, /name="apple-mobile-web-app-title" content="Impulse"/, /name="apple-mobile-web-app-status-bar-style" content="default"/, /rel="apple-touch-icon" href="\/brand\/home-touch\.png"/, /viewport-fit=cover/]) assert.match(html, must)
+  const touch = PNG.sync.read(read('brand/home-touch.png'))
   assert.equal(`${touch.width}x${touch.height}`, '180x180')
   assert.equal(touch.data[3], 255, 'an iPhone shows a transparent corner as black')
+})
+
+test('the mark fills a home screen icon as other apps fill theirs, not a small word in the middle', () => {
+  // The owner's iPhone, 2026-12-13: at 45% of the width the mark looked small beside the apps around it.
+  const m = JSON.parse(read('manifest.webmanifest').toString())
+  const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8')
+  const touch = html.match(/rel="apple-touch-icon" href="([^"]+)"/)![1]!
+  for (const src of [touch, ...(m.icons as Array<{ src: string }>).map((i) => i.src)]) {
+    const png = PNG.sync.read(read(src))
+    const xs: number[] = []
+    for (let y = 0; y < png.height; y++) for (let x = 0; x < png.width; x++) if (png.data[(y * png.width + x) * 4]! < 128) xs.push(x)
+    const wide = (Math.max(...xs) - Math.min(...xs)) / png.width
+    assert.ok(wide >= 0.65, `${src}: the mark spans ${Math.round(wide * 100)}% of the width`)
+  }
 })
 
 test('who is shown what: iPhone and iPad by hand, Android by its own dialog, and never inside another app', () => {
