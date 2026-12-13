@@ -27,7 +27,7 @@ export async function meData(u: User) {
  * The pages of the signed-in workspace. Settings' own pages (/settings/general and the rest) are any one word
  * under it, so a new one needs nothing here: the app shows its own not-found page for a name it does not have.
  */
-export const WORKSPACE = /^\/(chat(\/[^/]+|\/join\/[^/]+)?|chats|settings(\/[a-z]+(-[a-z]+)*)?|vault|connections|admin)\/?$/
+export const WORKSPACE = /^\/(chat(\/[^/]+|\/join\/[^/]+)?|chats|settings(\/[a-z]+(-[a-z]+)*)?|vault|connections|admin|design)\/?$/
 /** Settings and its own pages, which all carry what Settings shows: its rows say what each page holds. */
 export const SETTINGS = /^\/settings(\/[a-z]+(-[a-z]+)*)?\/?$/
 /**

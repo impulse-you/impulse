@@ -48,3 +48,12 @@ test("the web's class merge knows the scales' names, so a size is never dropped 
   assert.equal(cn('rounded-surface', 'rounded-card'), 'rounded-card')
   assert.equal(cn('text-body', 'text-ink'), 'text-body text-ink')
 })
+
+test('the /design catalog is one of the app\'s own pages: answered on a reload, and signed-out visitors are sent to sign in', async () => {
+  // The review of #401: a reload of /design got the server's 404, with no boot data and no redirect to sign in.
+  const { isPage, pageRedirect } = await import('../src/web/boot.ts')
+  assert.equal(isPage('/design'), true)
+  assert.equal(pageRedirect(new URL('http://localhost/design'), undefined), '/signin?next=%2Fdesign')
+  const server = readFileSync(new URL('../src/server.ts', import.meta.url), 'utf8')
+  assert.match(server, /\[\/\^\\\/design\\\/\?\$\/, 'src\/routes\/design\.tsx'\]/, 'and its code is sent with the page')
+})
