@@ -57,6 +57,8 @@ export async function deleteImportedData(userId: string) {
     // Orders read from their mail are imported too. Those Impulse placed for them are its own record, and stay.
     await c.query(`DELETE FROM orders WHERE user_id = $1 AND source = 'mail'`, [userId])
     await c.query(`DELETE FROM pages WHERE user_id = $1 AND from_account`, [userId])
+    // A morning brief is written from what was read in their accounts (brief/brief.ts).
+    await c.query(`DELETE FROM briefs WHERE user_id = $1`, [userId])
     // What a task's page showed from their accounts (shared/task.ts): a suggestion that rests on it goes whole, and
     // any other task keeps its work but loses the lines read there and why it was suggested.
     await c.query(`DELETE FROM tasks WHERE user_id = $1 AND status = 'suggested' AND from_account`, [userId])
@@ -70,7 +72,7 @@ export async function deleteImportedData(userId: string) {
   // Model calls still out that hold what was read (a profile rewrite, habits being learned, an Instinct export being
   // read), so none writes it back
   // later. One already in a batch is scrubbed rather than deleted, so its batch is still collected and deleted at the API.
-  await forgetCalls(userId, [PROFILE_WRITTEN, PATTERNS_WRITTEN, INSTINCT_DISTILLED])
+  await forgetCalls(userId, [PROFILE_WRITTEN, PATTERNS_WRITTEN, INSTINCT_DISTILLED, 'brief_prepared'])
 }
 
 /**
@@ -222,6 +224,7 @@ export async function eraseAccount(userId: string, o: { pages?: string[]; shared
   changed.ended({ userId })
   await db.delete(t.vaultItems).where(eq(t.vaultItems.userId, userId))
   await db.delete(t.taskUpdates).where(eq(t.taskUpdates.userId, userId))
+  await db.delete(t.briefs).where(eq(t.briefs.userId, userId))
   await db.delete(t.tasks).where(eq(t.tasks.userId, userId))
   await db.delete(t.openLoops).where(eq(t.openLoops.userId, userId))
   await db.delete(t.schedules).where(eq(t.schedules.userId, userId))

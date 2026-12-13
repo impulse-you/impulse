@@ -314,6 +314,8 @@ export const users = pgTable("users", {
 	nextHabitsAt: timestamp("next_habits_at", { precision: 3, mode: 'date' }).default(sql`'epoch'`).notNull(),
 	/** How much they want to hear unasked, when they have said: { pace: 'more' | 'less' | 'urgent', off: [...] } (see agent/pace.ts). */
 	proactive: jsonb(),
+	/** When the morning brief is next prepared for them (brief/brief.ts): their next local 03:00, once it has been once. */
+	nextBriefAt: timestamp("next_brief_at", { precision: 3, mode: 'date' }).default(sql`'epoch'`).notNull(),
 	/** When the nightly day pass (memory/day.ts) next looks at them: their next local night, once it has looked once. */
 	nextDayAt: timestamp("next_day_at", { precision: 3, mode: 'date' }).default(sql`'epoch'`).notNull(),
 	/**
@@ -333,6 +335,8 @@ export const users = pgTable("users", {
 	index("users_next_habits").on(table.nextHabitsAt).where(sql`status = 'active'`),
 	// The nightly day pass takes people in the order they fall due, as the evening pass does.
 	index("users_next_day").on(table.nextDayAt).where(sql`status = 'active'`).concurrently(),
+	// The morning brief's overnight pass takes people in the order their 03:00 comes (brief/brief.ts).
+	index("users_next_brief").on(table.nextBriefAt).where(sql`status = 'active'`).concurrently(),
 	// The people whose profile is due to be written again, oldest first. Holds only those, so a pass finding none
 	// reads nothing.
 	index("users_profile_due").on(table.profileDueAt).where(sql`profile_due_at IS NOT NULL AND status = 'active'`).concurrently(),
@@ -459,6 +463,39 @@ export const taskUpdates = pgTable("task_updates", {
 	// A task's page reads its updates in order; a person's are removed by "Delete imported data".
 	index("task_updates_task_at").on(table.taskId, table.at),
 	index("task_updates_user_id").on(table.userId),
+]);
+
+/**
+ * A person's morning brief for one local day (brief/brief.ts): prepared overnight at the batch price from what is
+ * already known (the calendar's copy, deadlines, what was noticed in mail, open and suggested tasks, docs), made into
+ * docs and suggested tasks, then sent once in their morning. `state` runs asked, making, ready, then sent or skipped.
+ * One row a person a day, so a job run twice makes one brief. Retention: removed after RETENTION.briefs days.
+ */
+export const briefs = pgTable("briefs", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	userId: text("user_id").notNull(),
+	// Their local date, YYYY-MM-DD.
+	day: text().notNull(),
+	state: text().default('asked').notNull(),
+	// What it was prepared from, hashed: when nothing changed since yesterday it is not asked again.
+	inputsHash: text("inputs_hash").notNull(),
+	// The items made: [{ kind: 'doc' | 'task', id, title, why, suggestion, onceStarted, scheduleId? }].
+	items: jsonb(),
+	// Their 08:00 that day, the first moment after the quiet hours: the morning pass takes it from then.
+	sendAt: timestamp("send_at", { precision: 3, mode: 'date' }).notNull(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+	sentAt: timestamp("sent_at", { precision: 3, mode: 'date' }),
+}, (table) => [
+	foreignKey({
+			columns: [table.userId],
+			foreignColumns: [users.id],
+			name: "briefs_user_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+	uniqueIndex("briefs_user_day").on(table.userId, table.day),
+	// The morning pass takes the briefs whose morning has come, in that order: never one still waiting for its 08:00.
+	index("briefs_ready").on(table.sendAt).where(sql`state = 'ready'`),
+	// The retention sweep, and the watch for briefs whose answer never came.
+	index("briefs_created_at").on(table.createdAt),
 ]);
 
 export const vaultItems = pgTable("vault_items", {

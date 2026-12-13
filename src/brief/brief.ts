@@ -1,0 +1,221 @@
+// The morning brief (R9.1), as Instinct sends it by default: "Good morning. Today's light, with just the meetup at
+// 4." then two or three things, each with its link, what is known and when, what Impulse suggests and why, and what it
+// will do once started; a doc already made where one helps (the owner's recording, 2026-12-13).
+//
+// Prepared overnight at the batch price (decideLater), since nobody waits on it, from what is already known: the
+// calendar's live copy, deadlines planned from mail, what was noticed in mail, open and suggested tasks, docs made this
+// week. Nothing is read from an account for it. Its answer is made into docs and suggested tasks, and kept as one row
+// a person a day (briefs), so a job run twice makes one brief. A read the brief cannot do from what it has (a file, a
+// whole mail) becomes work Impulse begins on its own at the brief's own hour, never at night, and only reads and drafts.
+// At the person's 08:00 the morning pass wakes Impulse to say it, once; a brief whose answer comes after 11:00 is let go.
+import { createHash } from 'node:crypto'
+import { config } from '../config.ts'
+import { decideLater } from '../agent/claude.ts'
+import { q, tx } from '../db/pool.ts'
+import { briefPeople, events, jobs, memory, schedules, tasks, TIMELY, users, type User } from '../db/repo.ts'
+import { queueOrRun } from '../runnow.ts'
+import { mayRaise, prefsOf } from '../agent/pace.ts'
+import { localDay } from '../agent/policy.ts'
+import { ON_ITS_OWN, ON_ITS_OWN_RULES } from '../agent/policy.ts'
+import { todayLines } from '../agent/today.ts'
+import { pages } from '../pages/pages.ts'
+import { taskLink } from '../agent/taskview.ts'
+import { nextRun } from '../schedule/cron.ts'
+import { identifying, notForLockScreen } from '../memory/sensitive.ts'
+import { allow, windows } from '../safety/limits.ts'
+import { OWN_WORK_A_DAY } from '../agent/tools.ts'
+import { Counter } from '../metrics.ts'
+import { alertOwner } from '../safety/alerts.ts'
+import { SOURCE_KINDS } from '../../shared/doc.ts'
+
+export const BRIEF_MAX_ITEMS = 3
+/** The hour the brief goes, by their clock: the first after the quiet hours (agent/policy.ts QUIET_UNTIL). */
+export const BRIEF_AT = '0 8 * * *'
+/** How late an answer may still be sent: after this many hours past 08:00 the morning is over. */
+export const BRIEF_LATE_HOURS = 3
+
+export const briefsTotal = new Counter('impulse_briefs_total', 'Morning briefs, by what happened: asked (sent to the batch), unchanged (nothing new since yesterday, not asked), empty (nothing known), off (their pace turns it off), made, sent, late (its answer came after the morning) and failed.')
+
+/** The overnight pass: people whose brief is to be prepared now, each queued as its own job. */
+export async function queueBriefs(now = new Date(), limit = 500): Promise<number> {
+  const people = await briefPeople(now, limit)
+  for (const p of people) await queueOrRun('brief_prepare', p.id, { at: now.getTime() }, { id: `brief_prepare:${p.id}:${localDay(now, p.timeZone)}` })
+  return people.length
+}
+
+/** What the brief is prepared from, as lines for the model, with ids it may name back. */
+async function inputsOf(u: User, now: Date): Promise<{ text: string; known: boolean; events: Set<string>; deadlines: Set<string> }> {
+  const ahead = await todayLines(u, now, 36)
+  const soon = new Date(now.getTime() + 36 * 3600_000)
+  const deadlines = (await schedules.active(u.id, 30)).filter((s) => s.kind === 'anticipate' && s.nextRunAt && s.nextRunAt <= soon)
+  const noticed = await memory.observations(u.id, 30)
+  const open = await tasks.open(u.id)
+  const suggested = await tasks.suggested(u.id)
+  const local = new Intl.DateTimeFormat('en-GB', { timeZone: u.timeZone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now)
+  const text = [
+    `Today is ${local}. Their name is ${u.name?.trim().split(/\s+/)[0] ?? 'unknown'}.`,
+    `Their calendar, the next 36 hours:\n${ahead.calendar.join('\n') || '(nothing, or no calendar connected)'}`,
+    `Deadlines planned from their mail:\n${deadlines.map((s) => `- [schedule ${s.id}] ${s.title}`).join('\n') || '(none)'}`,
+    `What was noticed in their mail and accounts (newest first):\n${noticed.map((n) => `- ${n.text}${n.source ? ` (${n.source}, ${n.updatedAt.toISOString().slice(0, 10)})` : ''}`).join('\n') || '(nothing)'}`,
+    `Work under way:\n${open.map((t) => `- "${t.title}": ${t.status}${t.waitingFor ? `, waiting for ${t.waitingFor}` : ''}`).join('\n') || '(none)'}`,
+    `Tasks already suggested, not started:\n${suggested.map((t) => `- "${t.title}"`).join('\n') || '(none)'}`,
+    `Docs already made this week:\n${ahead.docs.join('\n') || '(none)'}`,
+  ].join('\n\n')
+  const known = ahead.events.length + deadlines.length + noticed.length + open.length > 0
+  return { text, known, events: new Set(ahead.events.flatMap((e) => (e.id ? [e.id] : []))), deadlines: new Set(deadlines.map((d) => d.id)) }
+}
+
+/** What the model is asked overnight. */
+export const BRIEF_RULE = `You prepare a personal assistant's morning message for one person, from what it already knows of their day. Pick at most ${BRIEF_MAX_ITEMS} things that matter today or tomorrow and that the assistant can move forward for them: a meeting or call to prepare for, a deadline, a reply someone waits for, a renewal, something under way that needs them. Most pressing first. Nothing routine, nothing already handled, nothing they already have a doc or a suggested task for, no newsletters or promotions, and nothing medical, legal, intimate or about money trouble.
+
+For each, choose how the assistant helps:
+- doc: a short prep doc it writes now, from only what is given here (what is known, then what to ask or bring). Every line carries where it came from: label as they would name it, kind one of ${SOURCE_KINDS.join(', ')}, at the day. A line of your own is kind inferred. Give event_id when it is for an event listed.
+- task: a task to suggest, which runs only when they start it: why it matters, 2 to 4 steps, what the assistant will do once started, and the facts it rests on with their sources.
+- read: work the assistant begins itself at 8 in the morning, when what it needs is in a file or a whole mail named here and it can only read and draft (never send, pay or book). Say exactly what to read and what doc to make.
+Give schedule_id when it is a deadline listed. The headline is one plain sentence on how the day looks ("Today's light, with just the meetup at 4."). Titles are plain enough for a locked screen. Write complete, plain sentences with no colons, semicolons or dashes. If nothing is worth a message, give no items.`
+
+const FACT = { type: 'object', properties: { text: { type: 'string' }, label: { type: 'string' }, kind: { type: 'string', enum: [...SOURCE_KINDS] }, at: { type: 'string' } }, required: ['text', 'label', 'kind'], additionalProperties: false }
+export const BRIEF_SCHEMA = {
+  type: 'object',
+  properties: {
+    headline: { type: 'string' },
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string', enum: ['doc', 'task', 'read'] },
+          title: { type: 'string' },
+          why: { type: 'string', description: 'The fact and its date, and why it matters, in one or two sentences.' },
+          suggestion: { type: 'string', description: 'What you suggest and why, in one sentence.' },
+          once_started: { type: 'string', description: 'For a task: what the assistant will do once started.' },
+          steps: { type: 'array', items: { type: 'string' } },
+          facts: { type: 'array', items: FACT },
+          sections: { type: 'array', items: { type: 'object', properties: { heading: { type: 'string' }, numbered: { type: 'boolean' }, items: { type: 'array', items: FACT } }, required: ['heading', 'items'], additionalProperties: false } },
+          read: { type: 'string', description: 'For read: exactly what to read and the doc to make from it.' },
+          event_id: { type: 'string' },
+          schedule_id: { type: 'string' },
+        },
+        required: ['kind', 'title', 'why', 'suggestion'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['headline', 'items'],
+  additionalProperties: false,
+}
+
+type Fact = { text: string; label: string; kind: (typeof SOURCE_KINDS)[number]; at?: string }
+export interface BriefAnswer {
+  headline: string
+  items: Array<{ kind: 'doc' | 'task' | 'read'; title: string; why: string; suggestion: string; once_started?: string; steps?: string[]; facts?: Fact[]; sections?: Array<{ heading: string; numbered?: boolean; items: Fact[] }>; read?: string; event_id?: string; schedule_id?: string }>
+}
+
+/** One item of a brief as it is kept and said: what was made, and its link. */
+export interface BriefItem { kind: 'doc' | 'task' | 'read'; id: string; title: string; link: string; why: string; suggestion: string; onceStarted?: string; scheduleId?: string }
+
+/**
+ * The brief_prepare job: asks for the brief at the batch price, unless their pace turns it off, nothing is known, or
+ * nothing changed since yesterday's. One row a person a day: a second run for the same day does nothing.
+ */
+export async function prepareBrief(userId: string, now = new Date()): Promise<'asked' | 'off' | 'empty' | 'unchanged' | 'had'> {
+  const u = await users.byId(userId)
+  if (!u || u.status !== 'active') return 'off'
+  if (!mayRaise('brief', prefsOf(u))) return (briefsTotal.inc({ what: 'off' }), 'off')
+  // Someone who set up a brief of their own (schedule kind brief, in their own words) has theirs, and not two.
+  if ((await schedules.active(u.id, 30)).some((s) => s.kind === 'brief')) return (briefsTotal.inc({ what: 'off' }), 'off')
+  const day = localDay(now, u.timeZone)
+  const sendAt = nextRun(BRIEF_AT, u.timeZone, now) ?? new Date(now.getTime() + 5 * 3600_000)
+  const inputs = await inputsOf(u, now)
+  // The first line names the day; the rest is what it was prepared from.
+  const hash = createHash('sha256').update(inputs.text.split('\n').slice(1).join('\n')).digest('hex')
+  const [last] = await q<{ inputs_hash: string }>(`SELECT inputs_hash FROM briefs WHERE user_id = $1 AND day < $2 ORDER BY day DESC LIMIT 1`, [userId, day])
+  const skip = !inputs.known ? 'empty' : last?.inputs_hash === hash ? 'unchanged' : undefined
+  const [row] = await q<{ id: string }>(`INSERT INTO briefs (id, user_id, day, state, inputs_hash, send_at) VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5) ON CONFLICT (user_id, day) DO NOTHING RETURNING id`, [userId, day, skip ? 'skipped' : 'asked', hash, sendAt])
+  if (!row) return 'had'
+  if (skip) return (briefsTotal.inc({ what: skip }), skip)
+  await decideLater({ userId, purpose: 'morning_brief', model: config.models.main, system: BRIEF_RULE, input: inputs.text, schema: BRIEF_SCHEMA, then: 'brief_prepared', payload: { briefId: row.id, events: [...inputs.events], deadlines: [...inputs.deadlines] } })
+  briefsTotal.inc({ what: 'asked' })
+  return 'asked'
+}
+
+const plain = (s: string | undefined) => (s ?? '').trim()
+const refused = (words: string[]) => words.some((w) => identifying(w))
+
+/**
+ * The brief_prepared job: the answer, made into what the person can open. Taken once (asked to making), so a job run
+ * twice makes nothing twice. Each item is checked as the tools check it: no number that identifies or pays, a title fit
+ * for a locked screen, an event or deadline only of theirs, a doc never made twice for one event.
+ */
+export async function makeBrief(p: { briefId: string; events?: string[]; deadlines?: string[]; result: BriefAnswer }): Promise<BriefItem[] | undefined> {
+  const [b] = await q<{ user_id: string; send_at: Date }>(`UPDATE briefs SET state = 'making' WHERE id = $1 AND state = 'asked' RETURNING user_id, send_at`, [p.briefId])
+  if (!b) return undefined
+  const u = (await users.byId(b.user_id))!
+  const theirEvents = new Set(p.events ?? [])
+  const theirDeadlines = new Set(p.deadlines ?? [])
+  const made: BriefItem[] = []
+  for (const it of (p.result.items ?? []).slice(0, BRIEF_MAX_ITEMS)) {
+    const title = plain(it.title).slice(0, 120)
+    const facts = it.facts ?? []
+    if (!title || notForLockScreen(title) || refused([title, it.why, it.suggestion, it.once_started ?? '', it.read ?? '', ...facts.map((f) => f.text)])) continue
+    const event = it.event_id && theirEvents.has(it.event_id) ? it.event_id : undefined
+    const scheduleId = it.schedule_id && theirDeadlines.has(it.schedule_id) ? it.schedule_id : undefined
+    const base = { title, why: plain(it.why), suggestion: plain(it.suggestion), ...(scheduleId ? { scheduleId } : {}) }
+    if (it.kind === 'doc') {
+      if (event && (await pages.docFor(u.id, event))) continue
+      const sections = (it.sections ?? []).map((s) => ({ heading: s.heading, ...(s.numbered ? { numbered: true } : {}), items: s.items.map((f) => ({ text: f.text, source: { label: f.label, kind: f.kind, ...(f.at ? { at: f.at } : {}) } })) }))
+      const r = await pages.saveDoc(u.id, { title, doc: { lede: base.why, sections }, summary: base.suggestion, unasked: true, ...(event ? { sourceRef: event } : {}), ...(u.name ? { madeFor: u.name.trim().split(/\s+/)[0]! } : {}) })
+      if ('refused' in r) continue
+      made.push({ kind: 'doc', id: r.id, link: r.url, ...base })
+    } else if (it.kind === 'task') {
+      const t = await tasks.suggest(u.id, {
+        title, why: base.why, instructions: `${base.suggestion} ${plain(it.once_started)}`.trim(), steps: (it.steps ?? []).slice(0, 5).map((text) => ({ text })), offer: plain(it.once_started) || base.suggestion,
+        fromAccount: facts.some((f) => f.kind === 'mail' || f.kind === 'calendar' || f.kind === 'drive'), careful: false,
+        updates: facts.map((f) => ({ text: f.text, sourceLabel: f.at ? `${f.label}, ${f.at}` : f.label, sourceKind: f.kind })),
+      })
+      made.push({ kind: 'task', id: t.id, link: taskLink(t.id), ...(it.once_started ? { onceStarted: plain(it.once_started) } : {}), ...base })
+    } else if (it.kind === 'read' && plain(it.read)) {
+      // Begun on its own, reading and drafting only, at the brief's own hour: its news never comes in the night.
+      if (!(await allow(`ownwork:${u.id}`, OWN_WORK_A_DAY, windows.DAY))) continue
+      const t = await tasks.create(u.id, title, null, null, `${plain(it.read)} Make the doc with make_doc${event ? `, event_id ${event}` : ''}, then finish with its link.\n\n${ON_ITS_OWN}\n${ON_ITS_OWN_RULES}`, false)
+      await jobs.add('task_run', u.id, { taskId: t.id }, b.send_at)
+      made.push({ kind: 'read', id: t.id, link: taskLink(t.id), ...base })
+    }
+  }
+  await q(`UPDATE briefs SET state = $2, items = $3 WHERE id = $1`, [p.briefId, made.length ? 'ready' : 'skipped', JSON.stringify({ headline: plain(p.result.headline), items: made })])
+  briefsTotal.inc({ what: made.length ? 'made' : 'empty' })
+  return made
+}
+
+/**
+ * The morning pass: briefs whose 08:00 has come, at most `limit`, each taken once in the statement that marks it sent
+ * (or let go, past BRIEF_LATE_HOURS), and in the same transaction the wake that says it and the morning's deadline
+ * reminder the brief already names, so it is never said twice. Served by briefs_ready.
+ */
+export async function sendBriefs(now = new Date(), limit = 500): Promise<number> {
+  const sent = await tx(async (c) => {
+    const { rows } = await c.query<{ id: string; user_id: string; items: { headline: string; items: BriefItem[] }; late: boolean }>(
+      `WITH due AS (SELECT id FROM briefs WHERE state = 'ready' AND send_at <= $1 ORDER BY send_at LIMIT $2 FOR UPDATE SKIP LOCKED)
+       UPDATE briefs b SET state = CASE WHEN b.send_at < $1::timestamp - $3 * interval '1 hour' THEN 'skipped' ELSE 'sent' END, sent_at = $1
+       FROM due WHERE b.id = due.id RETURNING b.id, b.user_id, b.items, b.send_at < $1::timestamp - $3 * interval '1 hour' AS late`,
+      [now, limit, BRIEF_LATE_HOURS],
+    )
+    const go = rows.filter((r) => !r.late)
+    if (rows.length > go.length) briefsTotal.inc({ what: 'late' }, rows.length - go.length)
+    for (const r of go) {
+      const named = r.items.items.flatMap((i) => (i.scheduleId ? [i.scheduleId] : []))
+      if (named.length) await c.query(`UPDATE schedules SET active = false WHERE user_id = $1 AND id = ANY($2) AND kind = 'anticipate' AND next_run_at < $3::timestamp + interval '6 hours'`, [r.user_id, named, now])
+    }
+    // Each wake with its brief, in this transaction: a brief marked sent always has the wake that says it.
+    for (const r of go) {
+      await c.query(`INSERT INTO events (id, user_id, kind, payload) VALUES (gen_random_uuid()::text, $1, 'initiative', $2)`, [r.user_id, JSON.stringify({ kind: 'brief', briefId: r.id, headline: r.items.headline, items: r.items.items })])
+      await events.wake(r.user_id, undefined, TIMELY, c)
+    }
+    return go.length
+  })
+  if (sent) briefsTotal.inc({ what: 'sent' }, sent)
+  // A brief asked overnight whose answer never came is told to the people who run Impulse, once a day.
+  const [stuck] = await q<{ n: number }>(`SELECT count(*)::int AS n FROM briefs WHERE state IN ('asked', 'making') AND created_at < $1::timestamp - interval '12 hours' AND created_at > $1::timestamp - interval '2 days'`, [now])
+  if (stuck && stuck.n > 0) await alertOwner('briefs-stuck', `${stuck.n} morning briefs were asked for over 12 hours ago and never made. Check the batch calls (purpose morning_brief) and the brief_prepared jobs.`)
+  return sent
+}

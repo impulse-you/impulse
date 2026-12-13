@@ -19,6 +19,8 @@ export const RETENTION = {
   // A doc or page Impulse made unasked (a check-in, the brief) that its owner never opened: removed after 60 days
   // without a change. One they opened is kept like any page, until the account goes.
   unopenedDocs: 60,
+  // A morning brief's row: what it was made from and what it held, kept two weeks (its docs and tasks have their own).
+  briefs: 14,
 }
 const BATCH = () => Number(process.env.IMPULSE_RETENTION_BATCH) || 5_000
 const BATCHES = () => Number(process.env.IMPULSE_RETENTION_BATCHES) || 200
@@ -79,6 +81,8 @@ const RULES = {
   // and other people's numbers are not kept for someone who no longer uses them. Served by phone_contacts_synced_at.
   phoneContacts: `DELETE FROM phone_contacts WHERE (user_id, phone) IN (SELECT user_id, phone FROM phone_contacts WHERE synced_at < now() - interval '${RETENTION.phoneContacts} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
   // Served by secure_links_expires_at. An expired link answers as a missing one does (server.ts /api/links).
+  // Morning briefs past their two weeks (brief/brief.ts). Served by briefs_created_at.
+  briefs: `DELETE FROM briefs WHERE id IN (SELECT id FROM briefs WHERE created_at < now() - interval '${RETENTION.briefs} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
   // Read-only links to a page or task, a day after they stop opening it (pages/views.ts). Served by page_views_expires_at.
   pageViews: `DELETE FROM page_views WHERE token_hash IN (SELECT token_hash FROM page_views WHERE expires_at < now() - interval '${RETENTION.expired} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
   secureLinks: `DELETE FROM secure_links WHERE id IN (SELECT id FROM secure_links WHERE expires_at < now() - interval '${RETENTION.expired} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
@@ -153,7 +157,7 @@ export async function retentionPass(o: { batch?: number; maxBatches?: number; re
   const out: PassResult = {
     jobs: 0, deadJobs: 0, staleTurns: 0, seenEvents: 0, initiativeChecks: 0, learningCases: 0, taskOutcomes: 0, oldLessons: 0, spendRolledUp: 0,
     browserSessions: 0, exportRows: 0, confirmCodes: 0, googleMail: 0, googleEvents: 0, batchCalls: 0, exportFiles: 0, unopenedDocs: 0,
-    sessions: 0, pageViews: 0, secureLinks: 0, passkeyChallenges: 0, limits: 0, connectLinks: 0, closedLoops: 0, phoneContacts: 0,
+    sessions: 0, pageViews: 0, briefs: 0, secureLinks: 0, passkeyChallenges: 0, limits: 0, connectLinks: 0, closedLoops: 0, phoneContacts: 0,
   }
   // Export files first, so a row whose file has just gone is not left for a pass a year away.
   for (let i = 0; i < maxBatches; i++) {

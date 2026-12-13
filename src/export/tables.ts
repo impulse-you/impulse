@@ -119,11 +119,12 @@ export function twelveHour(words: string): string {
 
 export async function taskFiles(u: User, c: Clock, w: Scrub = asIs): Promise<File[]> {
   const db = orm()
-  const [todo, scheds, fired, updates] = await Promise.all([
+  const [todo, scheds, fired, updates, mornings] = await Promise.all([
     db.select().from(t.tasks).where(eq(t.tasks.userId, u.id)).orderBy(desc(t.tasks.createdAt), asc(t.tasks.title)),
     db.select().from(t.schedules).where(eq(t.schedules.userId, u.id)).orderBy(desc(t.schedules.createdAt), asc(t.schedules.title)),
     db.select({ payload: t.events.payload }).from(t.events).where(and(eq(t.events.userId, u.id), eq(t.events.kind, 'timer'))),
     db.select().from(t.taskUpdates).where(eq(t.taskUpdates.userId, u.id)).orderBy(asc(t.taskUpdates.at)),
+    db.select().from(t.briefs).where(eq(t.briefs.userId, u.id)).orderBy(desc(t.briefs.day)),
   ])
   const clean = (s: string | null | undefined) => (s ? w(hideBankCodes(s)) : '')
   const sentence = (s: string) => (/[.!?…]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`)
@@ -188,7 +189,13 @@ export async function taskFiles(u: User, c: Clock, w: Scrub = asIs): Promise<Fil
     clean((byTask.get(k.id) ?? []).join('\n')),
     k.noticedAt ? c.cell(k.noticedAt) : '',
   ]))
-  return [{ path: 'things-impulse-did-for-you.csv', content: tasks }, { path: 'reminders-and-routines.csv', content: reminders }, { path: 'your-decisions.csv', content: decisions }, ...(paged.length ? [{ path: 'task-pages.csv', content: pagesOfTasks }] : [])]
+  // The morning briefs of the last two weeks (brief/brief.ts): how the day looked and what each held.
+  const said = mornings.filter((m) => m.items)
+  const briefsFile = csv(['Day', 'How the day looked', 'What it held', 'Where it stands'], said.map((m) => {
+    const held = (m.items ?? {}) as { headline?: string; items?: Array<{ title?: string; why?: string }> }
+    return [m.day, clean(held.headline ?? ''), clean((held.items ?? []).map((i) => sentence(`${i.title ?? ''}. ${i.why ?? ''}`)).join('\n')), m.state === 'sent' ? `Sent ${c.cell(m.sentAt ?? m.createdAt)}` : m.state === 'skipped' ? 'Not sent' : 'Waiting for the morning']
+  }))
+  return [{ path: 'things-impulse-did-for-you.csv', content: tasks }, { path: 'reminders-and-routines.csv', content: reminders }, { path: 'your-decisions.csv', content: decisions }, ...(paged.length ? [{ path: 'task-pages.csv', content: pagesOfTasks }] : []), ...(said.length ? [{ path: 'morning-briefs.csv', content: briefsFile }] : [])]
 }
 
 // ---- purchases-and-bookings.csv --------------------------------------------------------------------------------

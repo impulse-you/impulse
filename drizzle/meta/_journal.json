@@ -470,6 +470,20 @@
       "when": 1797146015118,
       "tag": "0066_task_pages",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1797147260622,
+      "tag": "0067_morning_briefs",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1797147261342,
+      "tag": "0068_morning_briefs_index",
+      "breakpoints": true
     }
   ]
 }

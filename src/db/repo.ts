@@ -137,8 +137,8 @@ export const users = {
    * - 'agent': Impulse wrote to them.
    * Use after a quiet week also puts their Google accounts first in line for the background read (connect/observe.ts),
    * in the same statement: someone dormant is not read at all, and someone quiet for a week may have just become
-   * really active again. Someone who had not used it this month is brought back at once in the habits, check-in and
-   * evening passes too, which had moved them a week at a time (recentSql), so nobody waits for Impulse to be itself
+   * really active again. Someone who had not used it this month is brought back at once in the habits, check-in,
+   * evening and morning brief passes too, which had moved them a week at a time (recentSql), so nobody waits for Impulse to be itself
    * again. The check is on the use before this event, so for everyone who used it this week it is a constant false
    * and touches nothing more. One statement per event either way.
    */
@@ -148,7 +148,8 @@ export const users = {
         wrote AS (UPDATE users SET last_used_at = $2,${who === 'user' ? ' last_user_msg_at = $2,' : ''}
             next_habits_at = CASE WHEN ${recentSql('users', '$2')} THEN next_habits_at ELSE least(next_habits_at, $2) END,
             next_initiative_at = CASE WHEN ${recentSql('users', '$2')} THEN next_initiative_at ELSE least(next_initiative_at, $2) END,
-            next_evening_at = CASE WHEN ${recentSql('users', '$2')} THEN next_evening_at ELSE least(next_evening_at, $2) END
+            next_evening_at = CASE WHEN ${recentSql('users', '$2')} THEN next_evening_at ELSE least(next_evening_at, $2) END,
+            next_brief_at = CASE WHEN ${recentSql('users', '$2')} THEN next_brief_at ELSE least(next_brief_at, $2) END
           WHERE id = $1)
       UPDATE connectors SET indexed_at = NULL WHERE user_id = $1 AND provider = 'google'
         AND (SELECT coalesce(at, '-infinity'::timestamp) FROM was) < $2::timestamp - interval '${ACTIVE_WITHIN_DAYS} days'`, [id, new Date()])
@@ -1483,6 +1484,27 @@ const EVENING = `due AS (
 /** People whose evening it is and who have not had tonight's pass, taken and marked (see EVENING). */
 export async function eveningUsers(now = new Date(), limit = 500) {
   return claimPeople(EVENING, [now, limit])
+}
+
+/**
+ * The morning brief's overnight claim (brief/brief.ts): people whose next 03:00 has come, at most `limit`, in the order
+ * it came, each moved on to their following 03:00 in the same statement, so two copies never take the same person and
+ * a pass never reads everyone. Those for whom it is 02:00 to 05:59 now and who wrote this month are the ones to
+ * prepare a brief for; someone taken later (a backlog) waits for tomorrow, since the brief belongs to the morning.
+ * Served by users_next_brief. Someone who has not written this month is moved a week on with nothing done.
+ */
+const BRIEF = `due AS (
+      SELECT u.id, ${ZONE} AS zone,
+        ${recentSql('u', '$1')} AS recent,
+        extract(hour from ($1::timestamptz at time zone ${ZONE})) BETWEEN 2 AND 5 AND ${recentSql('u', '$1')} AS take
+      FROM users u WHERE u.status = 'active' AND u.next_brief_at <= $1
+      ORDER BY u.next_brief_at LIMIT $2 FOR UPDATE SKIP LOCKED),
+    taken AS (UPDATE users u SET next_brief_at = CASE WHEN d.recent THEN ${nextLocal('$1', 'd.zone', 3)} ELSE ${nextLocal(`($1::timestamp + ${DORMANT_WAIT})`, 'd.zone', 3)} END
+      FROM due d WHERE u.id = d.id RETURNING u.id, u.time_zone, d.take)`
+
+/** People whose morning brief is to be prepared now, taken and moved on (see BRIEF). */
+export async function briefPeople(now = new Date(), limit = 500) {
+  return claimPeople(BRIEF, [now, limit])
 }
 
 /** The evening claim, queueing an `evening` job for each person to look at. */
