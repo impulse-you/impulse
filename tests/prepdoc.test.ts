@@ -94,3 +94,13 @@ test('a check-in begins at most two pieces of work on its own in a day; a deadli
     else process.env.IMPULSE_LIMITS = was
   }
 })
+
+test('a moved event the doc was made for has the wake bring the doc up to date and say so with its link', opts, async () => {
+  const u = await person()
+  const e = { id: 'e1', kind: 'initiative', createdAt: NOON, payload: { kind: 'changed', eventId: 'ev-prateek', title: 'Mentor chat with Prateek', was: SIX.toISOString(), now: new Date(SIX.getTime() + 22 * 3600_000).toISOString(), docId: 'd1', docTitle: 'Notes for Prateek' } } as AgentEvent
+  const ctx = await buildContext(u, [e], NOON)
+  assert.match(ctx, /"Mentor chat with Prateek" on their calendar moved from .+ to .+, and you made them the doc "Notes for Prateek" \(d1\)/)
+  assert.match(ctx, /edit_doc/)
+  const gone = await buildContext(u, [{ ...e, payload: { ...e.payload, now: undefined, cancelled: true } } as AgentEvent], NOON)
+  assert.match(gone, /was cancelled/)
+})

@@ -90,6 +90,9 @@ export async function syncCalendar(connectorId: string, o: { full?: boolean; now
       try {
         // Only these may go with a sync token; the rest must match the full read's (singleEvents).
         const { items, token } = await pages(c.userId, `${CAL}?syncToken=${encodeURIComponent(w.cursor)}&singleEvents=true&maxResults=${PAGE}`)
+        // Events a doc of theirs was made for, as they stood before this change (pages_user_id_source_ref): one read,
+        // and none at all when no changed event has a doc.
+        const before = await docEventsBefore(c, items.map((e) => String(e.id ?? '')).filter(Boolean))
         await tx(async (db) => {
           for (const e of items) {
             const r = rowOf(c, e)
@@ -102,6 +105,7 @@ export async function syncCalendar(connectorId: string, o: { full?: boolean; now
           }
           await keepCursor(db, c, token ?? null, false, now)
         })
+        if (before.size) await raiseChanges(c, items, before, now)
         return { full: false, changed: items.length }
       } catch (e) {
         // The token is too old: Google says to clear the copy and read it all again.
@@ -124,6 +128,41 @@ export async function syncCalendar(connectorId: string, o: { full?: boolean; now
     })
     return { full: true, changed: rows.length }
   })
+}
+
+// ---- When something a doc rests on changes ---------------------------------------------------------------------
+
+/** The events among `ids` that a doc of this person's was made for, with their start as the copy holds it now. */
+async function docEventsBefore(c: Connector, ids: string[]): Promise<Map<string, { starts: Date; title: string; docId: string; docTitle: string }>> {
+  if (!ids.length) return new Map()
+  const rows = await q<{ event_id: string; starts: Date; title: string; doc_id: string; doc_title: string }>(
+    `SELECT e.event_id, e.starts, e.title, p.id AS doc_id, p.title AS doc_title FROM pages p
+     JOIN google_events e ON e.connector_id = $2 AND e.event_id = p.source_ref
+     WHERE p.user_id = $1 AND p.kind = 'doc' AND p.source_ref = ANY($3)`, [c.userId, c.id, ids])
+  return new Map(rows.map((r) => [r.event_id, { starts: r.starts, title: r.title, docId: r.doc_id, docTitle: r.doc_title }]))
+}
+
+/**
+ * An event a doc was made for moved or was cancelled (R9.24): Instinct's "Your Prateek chat moved to tomorrow at
+ * 4:30 PM ... this morning's prep doc still fits tomorrow's chat". Impulse is woken once for each, to bring the doc up
+ * to date and say so; in the person's night it waits for their 08:00. Only while it is still ahead, and only at a pace
+ * that has prep docs.
+ */
+async function raiseChanges(c: Connector, items: Json[], before: Map<string, { starts: Date; title: string; docId: string; docTitle: string }>, now: Date) {
+  const { users, events } = await import('../db/repo.ts')
+  const { mayRaise, prefsOf } = await import('../agent/pace.ts')
+  const { quietAt } = await import('../agent/policy.ts')
+  const { nextRun } = await import('../schedule/cron.ts')
+  const u = await users.byId(c.userId)
+  if (!u || !mayRaise('prep', prefsOf(u))) return
+  for (const e of items) {
+    const was = before.get(String(e.id ?? ''))
+    if (!was || was.starts.getTime() < now.getTime() - 3600_000) continue
+    const r = rowOf(c, e)
+    if (r && r.starts && r.starts.getTime() === was.starts.getTime()) continue
+    const at = quietAt(now, u.timeZone) ? nextRun('0 8 * * *', u.timeZone, now) : undefined
+    await events.add(u.id, 'initiative', { kind: 'changed', eventId: String(e.id), title: r?.title || was.title, was: was.starts.toISOString(), ...(r?.starts ? { now: r.starts.toISOString() } : { cancelled: true }), docId: was.docId, docTitle: was.docTitle }, at ? { at } : {})
+  }
 }
 
 // ---- Reading the calendar -----------------------------------------------------------------------------------
