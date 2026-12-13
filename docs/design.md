@@ -66,6 +66,10 @@ for someone who asked for reduced motion.
   `@shared/tokens` and the kit in the app.
 - When a value is missing, add a step to the scale in `shared/tokens.ts`, write it in `web/src/styles.css`, and
   show it in both catalogs. Never type a number in place.
+- A drawn detail is not a size of the interface and stays as drawn: a corner under 6 (a waveform's bar, a tick), text
+  under 11 or over 34 (a badge's digit, an emoji sent alone), a gap under 2, a length in `em`, or an animation over
+  half a second (the voice note's bin). The count keeps these apart as `drawn`, so a new one still shows. A length
+  against the screen's own edges (`env(safe-area-inset-*)`, the status bar, the tab bar) is a position, not spacing.
 - `tests/design.test.ts` fails when a file has more values off the scales than `tests/design-strays.json` records.
   When you move values onto the scales, record the lower counts with `node scripts/design/strays.ts --write`.
 - A change meant to move nothing on screen is proved by machine, not by eye: `scripts/design/styles-dump.mjs`
