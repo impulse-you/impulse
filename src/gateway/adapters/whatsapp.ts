@@ -94,7 +94,7 @@ export function parseWhatsApp(body: Json): Inbound[] {
             break
           case 'interactive': {
             const r = m.interactive?.button_reply ?? m.interactive?.list_reply
-            if (r) out.push({ ...base, kind: 'text', text: r.title, ...(replyTo ? { replyTo } : {}) })
+            if (r) out.push({ ...base, kind: 'text', text: r.title, ...(r.id ? { pick: String(r.id) } : {}), ...(replyTo ? { replyTo } : {}) })
             break
           }
           case 'reaction':

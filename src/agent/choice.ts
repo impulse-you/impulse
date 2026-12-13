@@ -57,13 +57,28 @@ export async function answerChoice(userId: string, questionId: string, pick: num
   return true
 }
 
-/** The newest choice still open for this person, asked within CHOICE_OPEN_MS, which `text` answers; or undefined. */
-export async function choiceAnswered(userId: string, text: string): Promise<{ id: string; pick: number | null } | undefined> {
+/**
+ * The open choice a message answers, and its pick; or undefined, and the message goes to Impulse as any other. A pick
+ * from a channel's own list names its question and option by id. Typed words ("2", an option's name, "not yet") answer
+ * only when they reply to the choice: quoting it, or sent while it is still the last thing Impulse said to them. "2"
+ * sent after Impulse asked something else is an answer to that, never a go-ahead.
+ */
+export async function choiceAnswered(userId: string, text: string, o: { replyTo?: string; pick?: string } = {}): Promise<{ id: string; pick: number | null } | undefined> {
+  const listed = o.pick ? /^([0-9a-f-]{36}):(\d{1,2})$/.exec(o.pick) : null
+  if (listed) {
+    const [qn] = await q<{ meta: ChoiceMeta }>(`SELECT meta FROM questions WHERE id = $1 AND user_id = $2 AND kind = $3 AND answer IS NULL`, [listed[1], userId, CHOICE])
+    const n = Number(listed[2])
+    return qn && n < qn.meta.options.length ? { id: listed[1]!, pick: n } : undefined
+  }
   if (text.length > 80) return undefined
-  const [qn] = await q<{ id: string; meta: ChoiceMeta }>(`SELECT id, meta FROM questions WHERE user_id = $1 AND kind = $2 AND answer IS NULL AND created_at > now() - $3 * interval '1 millisecond' ORDER BY created_at DESC LIMIT 1`, [userId, CHOICE, CHOICE_OPEN_MS])
+  const [qn] = await q<{ id: string; meta: ChoiceMeta; message_id: string }>(`SELECT id, meta, message_id FROM questions WHERE user_id = $1 AND kind = $2 AND answer IS NULL AND created_at > now() - $3 * interval '1 millisecond' ORDER BY created_at DESC LIMIT 1`, [userId, CHOICE, CHOICE_OPEN_MS])
   if (!qn) return undefined
   const pick = pickOf(text, qn.meta.options)
-  return pick === undefined ? undefined : { id: qn.id, pick }
+  if (pick === undefined) return undefined
+  if (o.replyTo) return o.replyTo === qn.message_id ? { id: qn.id, pick } : undefined
+  // Served by messages_user_id_created_at_idx: the newest message Impulse sent them, on any channel.
+  const [last] = await q<{ provider_id: string | null }>(`SELECT provider_id FROM messages WHERE user_id = $1 AND direction = 'out' ORDER BY created_at DESC LIMIT 1`, [userId])
+  return last && qn.message_id && last.provider_id === qn.message_id ? { id: qn.id, pick } : undefined
 }
 
 /** What the card and its page show of a choice: the question, the options, and what was chosen, if it was. */
@@ -98,6 +113,8 @@ export function choiceTool(user: User, state: TurnState): Tool {
       if (taskId) {
         const t = await tasks.byId(taskId)
         if (!t || t.userId !== user.id) return `There is no task ${taskId} of theirs.`
+        // Only a task that has stopped to wait for them: resuming one still running would start a second run beside it.
+        if (t.status !== 'waiting_on_user') return `Not asked: task ${taskId} is ${t.status === 'running' ? 'still running. Let it reach the point where it asks, then ask the choice for it' : `${t.status}, not waiting on them`}.`
       }
       const id = randomUUID()
       const text = choiceText(question, options)
@@ -107,7 +124,7 @@ export function choiceTool(user: User, state: TurnState): Tool {
       state.sent++
       const at = await route(user, r.channel)
       await q(`INSERT INTO questions (id, user_id, task_id, message_id, thread_key, text, kind, meta) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, [id, user.id, taskId ?? null, r.messageId ?? '', at ? threadOf(at) : '', question, CHOICE, JSON.stringify({ options, goAhead: String(i.go_ahead) })])
-      if (taskId) await tasks.update(taskId, { status: 'waiting_on_user', waitingFor: question })
+      if (taskId) await tasks.update(taskId, { waitingFor: question })
       return `Asked (choice ${id}). Wait for their pick: it comes to you, and to the task when one waits on it.`
     },
   }

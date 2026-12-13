@@ -62,6 +62,7 @@ test('WhatsApp: a template button and an interactive button or list choice arriv
   assert.deepEqual(pressed.kind === 'text' && [pressed.text, pressed.replyTo], ['Yes', 'wamid.Q2'])
   const picked = one(waHook([waMsg({ type: 'interactive', interactive: { type: 'list_reply', list_reply: { id: 'row2', title: 'Tomorrow 8pm', description: 'Table for two' } } })]))
   assert.equal(picked.kind === 'text' && picked.text, 'Tomorrow 8pm')
+  assert.equal(picked.kind === 'text' && picked.pick, 'row2', 'the row it picked, by id, whatever its cut title')
   assert.equal(picked.kind === 'text' && picked.replyTo, undefined)
   // An interactive reply of a kind it does not read (a flow's form) is passed over, not guessed at.
   assert.deepEqual(parseWhatsApp(waHook([waMsg({ type: 'interactive', interactive: { type: 'nfm_reply', nfm_reply: { response_json: '{}' } } })]) as never), [])

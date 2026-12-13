@@ -26,7 +26,7 @@ import { pageDataTool } from '../pages/store.ts'
 import { docTools } from '../pages/doctools.ts'
 import { healthDetail, identifying, notForLockScreen } from '../memory/sensitive.ts'
 import { taskLink } from './taskview.ts'
-import { choiceTool } from './choice.ts'
+import { answerChoice, CHOICE, choiceTool } from './choice.ts'
 import { pagePdf } from '../pages/pdf.ts'
 import { createLink } from './links.ts'
 import { mediaUrl } from '../storage/media.ts'
@@ -299,11 +299,18 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'record_answer',
-      description: 'When the person answers one of your yes/no questions in words ("yes go ahead", "no"), record it. A waiting task (e.g. a purchase approval) resumes with it. Only for their real answer to that question.',
-      input_schema: { type: 'object', properties: { question_id: { type: 'string' }, yes: { type: 'boolean' } }, required: ['question_id', 'yes'], additionalProperties: false },
+      description: 'When the person answers one of your yes/no questions in words ("yes go ahead", "no"), record it. A waiting task (e.g. a purchase approval) resumes with it. Only for their real answer to that question. For a choice (ask_choice), give pick instead: the number of the option they named, or 0 for "not yet"; a yes alone never answers a choice.',
+      input_schema: { type: 'object', properties: { question_id: { type: 'string' }, yes: { type: 'boolean' }, pick: { type: 'integer', description: 'For a choice only: the option they named, counted from 1, or 0 for not yet.' } }, required: ['question_id', 'yes'], additionalProperties: false },
       async run(i) {
         const qn = await questions.byId(String(i.question_id))
         if (!qn || qn.userId !== user.id) throw new Error('No such question.')
+        if (qn.kind === CHOICE) {
+          // Their own words, after it was asked, naming one option: never a bare yes, never a reaction.
+          if (typeof i.pick !== 'number' || !Number.isInteger(i.pick) || i.pick < 0) throw new Error('A choice is answered only with pick: the option they named, or 0 for not yet. Ask them which one if they did not say.')
+          if (!(await messages.inboundAfter(user.id, qn.createdAt, 'text'))) throw new Error('The person has not replied in words since this was asked.')
+          const ok = await answerChoice(user.id, qn.id, i.pick === 0 ? null : i.pick - 1)
+          return ok ? 'Recorded their pick.' : 'Not recorded: it was already answered, or there is no such option.'
+        }
         // Only a message from the person after the question was asked can answer it. A yes that spends money or
         // sends an email in their name must be in words (a heart or a 😂 on something else is not consent).
         const written = WRITTEN[qn.kind]

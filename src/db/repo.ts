@@ -994,10 +994,11 @@ export const questions = {
 
 /** The gateway's PendingQuestions, backed by the questions table. */
 export const pendingQuestions: PendingQuestions = {
+  // A choice is never answered by a yes, a no or a reaction: only by its pick (agent/choice.ts).
   find: async (threadKey, messageId) =>
-    first(await orm().select({ id: t.questions.id }).from(t.questions).where(and(eq(t.questions.threadKey, threadKey), eq(t.questions.messageId, messageId), isNull(t.questions.answer)))),
+    first(await orm().select({ id: t.questions.id }).from(t.questions).where(and(eq(t.questions.threadKey, threadKey), eq(t.questions.messageId, messageId), isNull(t.questions.answer), ne(t.questions.kind, 'choice')))),
   findForUser: async (userId, messageId) =>
-    messageId ? first(await orm().select({ id: t.questions.id }).from(t.questions).where(and(eq(t.questions.userId, userId), eq(t.questions.messageId, messageId), isNull(t.questions.answer)))) : undefined,
+    messageId ? first(await orm().select({ id: t.questions.id }).from(t.questions).where(and(eq(t.questions.userId, userId), eq(t.questions.messageId, messageId), isNull(t.questions.answer), ne(t.questions.kind, 'choice')))) : undefined,
 }
 
 /** The gateway's SeenEvents, backed by seen_events (insert wins once). */

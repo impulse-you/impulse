@@ -338,7 +338,7 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   const ahead = await (await import('./today.ts')).todayLines(user, now, 24).catch(() => undefined)
   if (ahead?.calendar.length || ahead?.docs.length) lines.push(`\n## Today and tomorrow\n${ahead.calendar.length ? `Calendar, next 24 hours:\n${ahead.calendar.join('\n')}` : ''}${ahead.docs.length ? `${ahead.calendar.length ? '\n' : ''}Docs you made them this week (edit_doc keeps the link):\n${ahead.docs.join('\n')}` : ''}`)
   if (done.length) lines.push(`\n## Recently finished tasks\n${done.map((t) => `- ${t.id}: "${t.title}" — ${t.status}: ${(t.result ?? '').slice(0, 300)}`).join('\n')}`)
-  if (openQs.length) lines.push(`\n## Your open yes/no questions (record_answer when they reply in words)\n${openQs.map((x) => `- ${x.id} (${x.kind}${x.taskId ? `, task ${x.taskId}` : ''}): ${x.text.slice(0, 200)}`).join('\n')}`)
+  if (openQs.length) lines.push(`\n## Your open yes/no questions (record_answer when they reply in words)\n${openQs.map((x) => `- ${x.id} (${x.kind === 'choice' ? 'a choice, answered only with pick' : x.kind}${x.taskId ? `, task ${x.taskId}` : ''}): ${x.text.slice(0, 200)}`).join('\n')}`)
   if (scheds.length) lines.push(`\n## Schedules${scheds.length > SCHEDULES_SHOWN ? ` (the ${SCHEDULES_SHOWN} soonest of more: list_schedules shows every one, so use it before saying what they have or don't have)` : ''}\n${scheds.slice(0, SCHEDULES_SHOWN).map((s) => `- ${s.id}: ${s.kind} "${s.title}" ${s.cron ? `(cron ${s.cron})` : ''} next ${s.nextRunAt ? localTime(s.nextRunAt, tz) : '-'}`).join('\n')}`)
   const first = !recent.some((m) => m.direction === 'out') && !reset
   if (first) {
