@@ -18,6 +18,7 @@ import { MORE, MORE_PER_ROW, QUICK, actionsFor, alignTo, placeMenu } from '@/cha
 import { level, MAX_SECONDS, MIN_SECONDS, shape, worthKeeping } from '@/chat/voice-shape'
 import { rowsOf } from '@/chat/rows'
 import { SWIPE_ARM, SWIPE_MAX, swipeArmed, swipeShift } from '@/chat/swipe-rules'
+import { callSession, canCallOn } from '@/call/route'
 import { pendingItem, statusOf } from '@/chat/status'
 
 const item = (o: Partial<ChatItem> & { id: string }): ChatItem => ({ at: '2026-12-11T10:00:00.000Z', from: 'impulse', channel: 'app', kind: 'text', text: 'Hello', ...o })
@@ -813,5 +814,25 @@ describe("the call's screen once the call is over", () => {
     for (const at of ['idle', 'asking', 'ringing', 'live'] as CallAt[]) expect(closesBySelf(at)).toBe(false)
     expect(ENDED_SHOWN_MS).toBeGreaterThanOrEqual(800)
     expect(ENDED_SHOWN_MS).toBeLessThanOrEqual(2500)
+  })
+})
+
+describe('a call on Android and on an iPhone', () => {
+  test("a call can be made in the app's own build on both, and never in Expo Go or a browser", () => {
+    expect(canCallOn('android', false)).toBe(true)
+    expect(canCallOn('ios', false)).toBe(true)
+    expect(canCallOn('android', true)).toBe(false)
+    expect(canCallOn('ios', true)).toBe(false)
+    expect(canCallOn('web', false)).toBe(false)
+  })
+
+  test("Android is put in a call's mode, and the earpiece or speaker is chosen apart from it", () => {
+    expect(callSession('android', false)).toEqual({ android: { mode: 'inCommunication' } })
+    expect(callSession('android', true)).toEqual({ android: { mode: 'inCommunication' } })
+  })
+
+  test("an iPhone plays and records as a voice call, on the earpiece unless the speaker is on, with a headset's microphone allowed", () => {
+    expect(callSession('ios', false)).toEqual({ ios: { category: 'playAndRecord', mode: 'voiceChat', options: ['allowBluetoothHFP'] } })
+    expect(callSession('ios', true)).toEqual({ ios: { category: 'playAndRecord', mode: 'voiceChat', options: ['allowBluetoothHFP', 'defaultToSpeaker'] } })
   })
 })

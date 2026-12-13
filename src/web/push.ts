@@ -6,7 +6,7 @@
 // A phone with the Android app (issue #348) is a row in push_devices and is reached through Firebase (fcm.ts),
 // by the same door: notify() sends to every device of either kind, and a phone Firebase says is gone is removed
 // the same way. Callers never ask which kind a person has.
-import { and, count, desc, eq, notInArray } from 'drizzle-orm'
+import { and, count, desc, eq, inArray, notInArray } from 'drizzle-orm'
 import webpush from 'web-push'
 import { route, json, body, type Ctx } from '../server.ts'
 import { AuthError } from './auth.ts'
@@ -14,6 +14,7 @@ import { hashToken } from './tokens.ts'
 import { orm } from '../db/pool.ts'
 import { pushDevices, pushSubscriptions } from '../db/schema.ts'
 import { fcmOn, sendToPhone } from './fcm.ts'
+import { apnsOn, sendToIphone } from './apns.ts'
 import { config } from '../config.ts'
 import { ceilings } from '../safety/limits.ts'
 
@@ -38,12 +39,19 @@ export async function hasPush(userId: string): Promise<boolean> {
     const [r] = await orm().select({ n: count() }).from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId))
     if ((r?.n ?? 0) > 0) return true
   }
-  if (fcmOn()) {
-    const [r] = await orm().select({ n: count() }).from(pushDevices).where(eq(pushDevices.userId, userId))
+  // A phone counts only when the service that reaches it is set up: Firebase for Android, Apple's for an iPhone.
+  const platforms = phonePlatforms()
+  if (platforms.length) {
+    const [r] = await orm().select({ n: count() }).from(pushDevices).where(and(eq(pushDevices.userId, userId), inArray(pushDevices.platform, platforms)))
     if ((r?.n ?? 0) > 0) return true
   }
   return false
 }
+
+/** The platforms whose phones can be sent to now. */
+const phonePlatforms = () => [...(fcmOn() ? ['android'] : []), ...(apnsOn() ? ['ios'] : [])]
+/** Whether a phone of this platform can be sent to. */
+const platformOn = (platform: string) => (platform === 'ios' ? apnsOn() : fcmOn())
 
 export interface Note { title: string; body: string; tag?: string; url?: string; badge?: number }
 
@@ -65,7 +73,7 @@ export const setSender = (s: Sender) => void (sender = s)
 export async function notify(userId: string, n: Note): Promise<number> {
   const [subs, phones] = await Promise.all([
     pushOn() ? orm().select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId)) : [],
-    fcmOn() ? orm().select({ id: pushDevices.id, token: pushDevices.token }).from(pushDevices).where(eq(pushDevices.userId, userId)) : [],
+    phonePlatforms().length ? orm().select({ id: pushDevices.id, token: pushDevices.token, platform: pushDevices.platform }).from(pushDevices).where(and(eq(pushDevices.userId, userId), inArray(pushDevices.platform, phonePlatforms()))) : [],
   ])
   let sent = 0
   await Promise.all([
@@ -75,7 +83,9 @@ export async function notify(userId: string, n: Note): Promise<number> {
       else if (status >= 200 && status < 300) sent++
     }),
     ...phones.map(async (p) => {
-      const how = await sendToPhone(p.token, { title: n.title, body: n.body, ...(n.tag ? { tag: n.tag } : {}), ...(n.url ? { url: n.url } : {}) })
+      const phoneNote = { title: n.title, body: n.body, ...(n.tag ? { tag: n.tag } : {}), ...(n.url ? { url: n.url } : {}) }
+      // An iPhone by Apple's service, with the number for its icon; an Android phone by Firebase.
+      const how = p.platform === 'ios' ? await sendToIphone(p.token, { ...phoneNote, ...(typeof n.badge === 'number' ? { badge: n.badge } : {}) }) : await sendToPhone(p.token, phoneNote)
       if (how === 'gone') await orm().delete(pushDevices).where(eq(pushDevices.id, p.id))
       else if (how === 'sent') sent++
     }),
@@ -130,16 +140,20 @@ const PHONE_TOKEN = /^[A-Za-z0-9_:\-]{32,4096}$/
  */
 route('POST', '/api/push/device', async (_req, res, ctx) => {
   const u = me(ctx)
-  const token = body<{ token?: unknown }>(ctx).token
+  const b = body<{ token?: unknown; platform?: unknown }>(ctx)
+  const token = b.token
   if (typeof token !== 'string' || !PHONE_TOKEN.test(token)) throw new AuthError('Bad request.')
+  // An app built before iPhones were sent to names no platform: it is Android's.
+  if (b.platform !== undefined && b.platform !== 'android' && b.platform !== 'ios') throw new AuthError('Bad request.')
+  const platform = b.platform === 'ios' ? 'ios' : 'android'
   const sessionId = hashToken(ctx.token!)
   // One row per phone: a phone signed in as someone else since takes the row over.
-  await orm().insert(pushDevices).values({ userId: u.id, sessionId, token, platform: 'android' })
-    .onConflictDoUpdate({ target: pushDevices.token, set: { userId: u.id, sessionId } })
+  await orm().insert(pushDevices).values({ userId: u.id, sessionId, token, platform })
+    .onConflictDoUpdate({ target: pushDevices.token, set: { userId: u.id, sessionId, platform } })
   // Only so many for one person, the newest kept, as with browsers: every message is sent to each of them.
   const keep = await orm().select({ id: pushDevices.id }).from(pushDevices).where(eq(pushDevices.userId, u.id)).orderBy(desc(pushDevices.createdAt), desc(pushDevices.id)).limit(ceilings.pushDevicesPerPerson())
   if (keep.length >= ceilings.pushDevicesPerPerson()) await orm().delete(pushDevices).where(and(eq(pushDevices.userId, u.id), notInArray(pushDevices.id, keep.map((k) => k.id))))
-  json(res, 200, { ok: true, on: fcmOn() })
+  json(res, 200, { ok: true, on: platformOn(platform) })
 })
 
 /** The app turned notifications off. Only the person's own phone is removed. */

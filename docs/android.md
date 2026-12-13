@@ -51,7 +51,7 @@ balance, and running it dry stops production. To send no code, add `TWILIO_ACCOU
 IMPULSE_DEV_CODES=1`: the code is then written to the server's output. To spend nothing on a model, add
 `ANTHROPIC_API_KEY= OPENAI_API_KEY=`: every screen still works, and Impulse answers only that something went wrong.
 
-The same app opens in Expo Go on an iPhone. Nothing has been checked there.
+The same app runs on an iPhone: `docs/ios.md` says what is particular to it.
 
 Pages opened inside the app (a vault link, a private file) need `https`, since their sign-in is a cookie marked
 Secure. They do not open against a plain `http` server.
