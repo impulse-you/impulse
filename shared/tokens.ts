@@ -25,6 +25,12 @@ export interface Palette {
   danger: string
   /** A switch that is on. */
   on: string
+  /**
+   * The person's own message, and its words. In light the ink with the paper on it. In dark the same Umber ink with
+   * the dark theme's light ink on it, never the light ink as a bubble, which glared in the dark (the owner, 2026-12-13).
+   */
+  mine: string
+  mineInk: string
 }
 
 export const LIGHT: Palette = {
@@ -40,6 +46,8 @@ export const LIGHT: Palette = {
   surface: '#ffffff',
   danger: '#a8402f',
   on: '#3d312d',
+  mine: '#3d312d',
+  mineInk: '#fbfaf7',
 }
 
 export const DARK: Palette = {
@@ -55,6 +63,8 @@ export const DARK: Palette = {
   surface: '#221e1c',
   danger: '#b8483a',
   on: '#ece6df',
+  mine: '#3d312d',
+  mineInk: '#ece6df',
 }
 
 /** A palette colour with some of what is behind it showing through, for a shadow, a hairline or a fade. */

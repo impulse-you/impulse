@@ -23,6 +23,9 @@
   --color-danger: #a8402f;
   /* A switch that is on: the ink, in both themes. Its thumb is the paper. */
   --color-on: #3d312d;
+  /* One's own message and its words: the ink with the paper on it. In dark, the same Umber ink (below). */
+  --color-mine: #3d312d;
+  --color-mine-ink: #fbfaf7;
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-serif: "Newsreader Variable", Georgia, serif;
   /* Where the list comes to sit beside the conversation: 900 pixels, so a tablet held upright is laid out as a phone
@@ -52,6 +55,9 @@ html[data-theme='dark'] {
   /* Dark: a deep red under white text. A switch that is on is the ink here too, with the paper for its thumb. */
   --color-danger: #b8483a;
   --color-on: #ece6df;
+  /* One's own message: the light theme's Umber ink with the dark ink on it, never the light ink as a bubble, which glared. */
+  --color-mine: #3d312d;
+  --color-mine-ink: #ece6df;
 }
 
 html, body, #root { min-height: 100%; }
@@ -489,14 +495,15 @@ html:active-view-transition-type(chat-out)::view-transition-new(root) { animatio
  * here too, so every colour below comes from the palette and follows it in light and in dark. WhatsApp's placements,
  * sizes and gestures above and below are unchanged. The one colour kept is the blue of a read tick.
  *
- * Your own bubble is the ink with the paper's colour on it, as in the Android app. That turns the bubble dark in
- * light and light in dark, so what sits inside it (a quote, a link card, a voice note) takes its colours from the
- * `.chat-mine` rule below, which swaps the ink and the paper for everything within.
+ * Your own bubble is the palette's `mine` with `mineInk` on it, as in the Android app: the ink with the paper on it
+ * in light, and the same Umber ink with the dark theme's light ink on it in dark (a light bubble glared there). What sits inside it (a
+ * quote, a link card, a voice note) takes its colours from the `.chat-mine` rule below, which sets them from these
+ * two for everything within.
  */
 .chat {
-  --mine-bg: var(--color-ink);
-  --mine-fg: var(--color-paper);
-  --mine-soft: color-mix(in srgb, var(--color-paper) 74%, var(--color-ink));
+  --mine-bg: var(--color-mine);
+  --mine-fg: var(--color-mine-ink);
+  --mine-soft: color-mix(in srgb, var(--color-mine-ink) 74%, var(--color-mine));
   --chat-wall: var(--color-paper);
   --chat-bar: var(--color-paper);
   --chat-head: var(--color-paper);
@@ -567,7 +574,6 @@ html:active-view-transition-type(chat-out)::view-transition-new(root) { animatio
   --chat-jump: var(--color-surface);
   --chat-jump-ink: var(--color-ink-soft);
 }
-html[data-theme='dark'] .chat { --chat-tick-read: #2f7fc2; --chat-blue: #2f7fc2; }
 /* Inside your own bubble the ink and the paper change places, for the palette's own names and for the chat's. */
 .chat .chat-mine {
   --color-ink: var(--mine-fg);

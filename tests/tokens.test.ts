@@ -144,3 +144,24 @@ test("a message's corners and its cards' inset are the app's on every web platfo
   // And a card takes the message's big corner less its inset only at its top or foot (cardCorners in bubble.tsx).
   assert.doesNotMatch(bubble, /'[^']*\brounded-\[calc\(var\(--br\)_-_var\(--qi\)\)\][^']*'/, 'no card has the big corner all round: cardCorners decides each side')
 })
+
+test("in the dark theme one's own message is a deep warm colour with light words, never a glaring light bubble", () => {
+  // The owner, 2026-12-13: the light bubble hurt the eye in the dark (Instinct's own messages there are a deep brown).
+  const lum = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+  }
+  const contrast = (a: string, b: string) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05)
+  assert.ok(lum(DARK.mine) < 0.08, `dark, not glaring: ${DARK.mine}`)
+  assert.ok(contrast(DARK.mineInk, DARK.mine) >= 7, 'its words read easily')
+  assert.ok(contrast(DARK.mine, DARK.mist) >= 1.15, "and it stands apart from Impulse's replies")
+  // The blue of a read tick sits on one's own message, so it reads there in both themes (3 to 1 for a mark).
+  const sheet = readFileSync(new URL('../web/src/styles.css', import.meta.url), 'utf8')
+  const ticks = [...sheet.matchAll(/--chat-tick-read:\s*(#[0-9a-f]{6})/g)].map((m) => m[1]!)
+  assert.ok(ticks.length > 0)
+  for (const t of ticks) for (const bg of [LIGHT.mine, DARK.mine]) assert.ok(contrast(t, bg) >= 3, `tick ${t} on ${bg}`)
+  // It is Impulse's own Umber ink in both themes, not a colour taken from another product (the owner, 2026-12-13).
+  assert.equal(DARK.mine, LIGHT.ink)
+  // In light, one's own message stays the ink with the paper on it.
+  assert.deepEqual([LIGHT.mine, LIGHT.mineInk], [LIGHT.ink, LIGHT.paper])
+})
