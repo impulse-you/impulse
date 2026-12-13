@@ -343,7 +343,7 @@ export function Composer(p: {
         const where = habits()
         // WhatsApp's field (the owner's screenshots, 2026-12-04): a hairline edge and nothing more while typing; on an
         // iPhone 30 tall.
-        const pill = cn('flex min-w-0 flex-1 items-end rounded-surface bg-[var(--chat-field)] ring-[var(--chat-field-line)] [@media(pointer:fine)]:focus-within:ring-3 ring-[var(--chat-ring)]', where === 'ios' ? 'min-h-[30px] ring-[0.5px] ring-inset' : 'min-h-9 ring-1')
+        const pill = cn('flex min-w-0 flex-1 items-end rounded-surface bg-[var(--chat-field)] ring-[var(--chat-field-line)] [@media(pointer:fine)]:focus-within:ring-3 [@media(pointer:fine)]:focus-within:ring-[var(--chat-ring)]', where === 'ios' ? 'min-h-[30px] ring-[0.5px] ring-inset' : 'min-h-9 ring-1')
         // 36px to see, 44px to touch: an invisible edge around each button keeps the target a finger's size.
         const icon = "relative flex size-9 shrink-0 items-center justify-center rounded-full text-[var(--chat-ink)] after:absolute after:-inset-1 after:content-[''] hover:opacity-80"
         const emojiButton = (

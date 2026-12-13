@@ -112,7 +112,7 @@ export function DeskSearch({ find, matches, at, title, isGroup, names, onFind, o
   return (
     <Panel title="Search messages" onClose={onClose}>
       <div className="p-3">
-        <label className="flex h-10 items-center gap-2 rounded-full bg-[var(--chat-search)] px-3.5 text-[var(--chat-meta)] focus-within:ring-3 ring-[var(--chat-ring)]">
+        <label className="flex h-10 items-center gap-2 rounded-full bg-[var(--chat-search)] px-3.5 text-[var(--chat-meta)] focus-within:ring-3 focus-within:ring-[var(--chat-ring)]">
           <Search className="size-[18px] shrink-0" aria-hidden />
           <input autoFocus value={find} onChange={(e) => onFind(e.target.value)} placeholder="Search" aria-label="Search the conversation" className="h-full min-w-0 flex-1 bg-transparent text-body text-[var(--chat-ink)] outline-none placeholder:text-[var(--chat-meta)]" />
         </label>

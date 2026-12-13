@@ -2,7 +2,7 @@
 // shadow, spacing and duration off the scales is counted per file, and a count may fall but never rise.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { findStrays, RECORD, scanApp, scanCss, scanWeb, type Counts } from '../scripts/design/strays.ts'
 
 test('no file has more values off the scales than it had: new code takes them from the scales', () => {
@@ -74,4 +74,12 @@ test('a shadow level joins a ring as Tailwind\'s own shadows do, and a later sha
 
 test("Tailwind's own corner and shadow names make nothing now, so each one counts, a bare one too", () => {
   assert.deepEqual(scanWeb(`"shadow rounded rounded-t rounded-sm"`), { shadow: 1, radius: 3 })
+})
+
+test('a focus ring takes its colour only while it shows, never the field\'s resting edge', () => {
+  // The review of #401: `focus-within:ring-3 ring-[var(--chat-ring)]` coloured the composer's resting hairline with the
+  // focus colour, as the merge kept only the last ring colour.
+  const walk = (d: URL): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(new URL(`${e.name}/`, d)) : e.name.endsWith('.tsx') ? [readFileSync(new URL(e.name, d), 'utf8')] : []))
+  const loose = walk(new URL('../web/src/', import.meta.url)).flatMap((s) => [...s.matchAll(/(\S+:)ring-\d+ ring-\[/g)].map((m) => m[0]))
+  assert.deepEqual(loose, [])
 })
