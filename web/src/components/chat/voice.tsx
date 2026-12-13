@@ -825,7 +825,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
               <span className="pointer-events-none absolute inset-0 scale-[1.94] rounded-full bg-[var(--chat-mic)]" style={{ translate: `0 ${Math.max(-LOCK_AT, Math.min(0, dy))}px` }} aria-hidden />
             </>
           ) : phase === 'holding' ? (
-            <span className={cn('absolute -top-14 left-1/2 flex -translate-x-1/2 items-center rounded-full bg-[var(--chat-surface)] p-2 text-[var(--chat-meta)] shadow transition-opacity', dy < -20 ? 'opacity-100' : 'opacity-70')} aria-hidden>
+            <span className={cn('absolute -top-14 left-1/2 flex -translate-x-1/2 items-center rounded-full bg-[var(--chat-surface)] p-2 text-[var(--chat-meta)] elevation-floating transition-opacity', dy < -20 ? 'opacity-100' : 'opacity-70')} aria-hidden>
               <Lock className="size-4" />
             </span>
           ) : null}

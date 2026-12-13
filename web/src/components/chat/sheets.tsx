@@ -295,7 +295,7 @@ export function AboutPanel(p: { thread: string; title: string; picture?: string;
         <button type="button" role="switch" aria-checked={isMuted} onClick={mute} className={row}>
           <BellOff className="size-5 text-[var(--chat-meta)]" aria-hidden /> <span className="flex-1">Mute notifications</span>
           <span className={cn('relative h-[26px] w-[46px] shrink-0 rounded-full transition-colors', isMuted ? 'bg-[var(--color-on)]' : 'bg-[var(--chat-switch-off)]')}>
-            <span className={cn('absolute top-[3px] size-5 rounded-full bg-[var(--chat-surface)] shadow transition-[left]', isMuted ? 'left-[23px]' : 'left-[3px]')} />
+            <span className={cn('absolute top-[3px] size-5 rounded-full bg-[var(--chat-surface)] elevation-flat transition-[left]', isMuted ? 'left-[23px]' : 'left-[3px]')} />
           </span>
         </button>
       </div>

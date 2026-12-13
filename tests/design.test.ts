@@ -30,7 +30,7 @@ test('the count sees what is off the scales and lets through what is on them', (
   assert.deepEqual(scanWeb(`"rounded-lg rounded-t-xl rounded-[10px] text-sm text-[15px] shadow-md shadow-[0_1px_3px_rgb(0_0_0/0.2)] shadow-[var(--chat-pop)] px-[13px] duration-[160ms] duration-240 rounded-[var(--chat-r)]"`), { radius: 4, text: 2, shadow: 3, space: 1, motion: 2 })
   // Drawn details are counted apart: a tiny corner, a badge's digit, a hairline gap, text-relative lengths, a long
   // choreographed animation. Insets against the screen's edges are not spacing at all.
-  assert.deepEqual(scanWeb(`"rounded rounded-[1.5px] text-[9px] text-5xl gap-[1.25px] pl-[1.6em]" style={{ animation: 'bin 900ms ease both' }}`), { drawn: 7 })
+  assert.deepEqual(scanWeb(`"rounded-[1.5px] text-[9px] text-5xl gap-[1.25px] pl-[1.6em]" style={{ animation: 'bin 900ms ease both' }}`), { drawn: 6 })
   assert.deepEqual(scanWeb(`"pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[calc(var(--status-clear)+4.25rem)] mt-[12vh]"`), {})
   assert.deepEqual(scanWeb(`"animate-[rise-in_160ms_ease-out] animate-[fade-in_150ms_ease-out] animate-[blink_0.5s_infinite]"`), { motion: 1, drawn: 1 })
   assert.deepEqual(scanWeb(`style={{ borderRadius: 14, fontSize: 15, transition: 'opacity 260ms' }}`), { text: 1, motion: 1 })
@@ -56,4 +56,22 @@ test('the /design catalog is one of the app\'s own pages: answered on a reload, 
   assert.equal(pageRedirect(new URL('http://localhost/design'), undefined), '/signin?next=%2Fdesign')
   const server = readFileSync(new URL('../src/server.ts', import.meta.url), 'utf8')
   assert.match(server, /\[\/\^\\\/design\\\/\?\$\/, 'src\/routes\/design\.tsx'\]/, 'and its code is sent with the page')
+})
+
+test('a shadow level joins a ring as Tailwind\'s own shadows do, and a later shadow class replaces it', async () => {
+  // The review of #401: the levels set box-shadow outright, so a ring beside one was never drawn, and the held Android
+  // mic kept its shadow under shadow-none.
+  const sheet = readFileSync(new URL('../web/src/styles.css', import.meta.url), 'utf8')
+  for (const k of ['flat', 'floating', 'overlay']) {
+    const rule = sheet.match(new RegExp(`@utility elevation-${k} \\{([^}]*)\\}`))?.[1] ?? ''
+    assert.match(rule, new RegExp(`--tw-shadow: var\\(--elevation-${k}\\)`), k)
+    assert.match(rule, /var\(--tw-ring-shadow/, `${k} keeps a ring`)
+  }
+  const { cn } = await import('../web/src/lib/utils.ts')
+  assert.equal(cn('elevation-flat', 'shadow-none'), 'shadow-none')
+  assert.equal(cn('elevation-floating', 'ring-1'), 'elevation-floating ring-1')
+})
+
+test("Tailwind's own corner and shadow names make nothing now, so each one counts, a bare one too", () => {
+  assert.deepEqual(scanWeb(`"shadow rounded rounded-t rounded-sm"`), { shadow: 1, radius: 3 })
 })

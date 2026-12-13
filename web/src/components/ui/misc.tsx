@@ -9,7 +9,7 @@ import { Button } from './button'
 export function Switch(props: React.ComponentProps<typeof SwitchP.Root>) {
   return (
     <SwitchP.Root {...props} className={cn('relative h-7 w-12 shrink-0 rounded-full bg-field transition-colors data-[state=checked]:bg-on disabled:opacity-50', props.className)}>
-      <SwitchP.Thumb className="block size-6 translate-x-0.5 rounded-full bg-paper shadow transition-transform data-[state=checked]:translate-x-[22px]" />
+      <SwitchP.Thumb className="block size-6 translate-x-0.5 rounded-full bg-paper elevation-flat transition-transform data-[state=checked]:translate-x-[22px]" />
     </SwitchP.Root>
   )
 }

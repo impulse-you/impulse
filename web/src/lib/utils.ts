@@ -8,6 +8,8 @@ import { RADIUS, TYPE } from '../../../shared/tokens.ts'
 const twMerge = extendTailwindMerge({
   extend: {
     theme: { text: Object.keys(TYPE), radius: Object.keys(RADIUS), ease: ['standard', 'enter', 'exit'] },
+    // A level of elevation is a shadow: shadow-none after it takes it away, as it would shadow-md.
+    classGroups: { shadow: [{ elevation: ['flat', 'floating', 'overlay'] }] },
   },
 })
 

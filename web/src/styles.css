@@ -71,9 +71,10 @@
   --motion-base: 200ms;
   --motion-slow: 300ms;
 }
-@utility elevation-flat { box-shadow: var(--elevation-flat); }
-@utility elevation-floating { box-shadow: var(--elevation-floating); }
-@utility elevation-overlay { box-shadow: var(--elevation-overlay); }
+/* A level is Tailwind's own shadow slot, so a ring beside it is drawn too and shadow-none takes it away. */
+@utility elevation-flat { --tw-shadow: var(--elevation-flat); box-shadow: var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow); }
+@utility elevation-floating { --tw-shadow: var(--elevation-floating); box-shadow: var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow); }
+@utility elevation-overlay { --tw-shadow: var(--elevation-overlay); box-shadow: var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow); }
 @utility motion-quick { transition-duration: var(--motion-quick); }
 @utility motion-base { transition-duration: var(--motion-base); }
 @utility motion-slow { transition-duration: var(--motion-slow); }

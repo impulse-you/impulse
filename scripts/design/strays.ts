@@ -22,8 +22,8 @@ const RADII = new Set<number>(Object.values(RADIUS).filter((r) => r < 9999))
 const SIZES = new Set<number>([...Object.values(TYPE).map((t) => t.size), CHAT_TEXT.iphone, CHAT_TEXT.other])
 const SPACES = new Set<number>(SPACE)
 const TIMES = new Set<number>([MOTION.quick, MOTION.base, MOTION.slow])
-/** The scales' own variables: the theme's, and the message's shape that BUBBLE writes (tests/tokens.test.ts). */
-const OWN_VAR = /^--(radius|text|elevation|motion|ease|spacing)-|^--(br|qi|bx|by|bb|qr)$/
+/** The scales' own variables: the theme's, the message's shape that BUBBLE writes (tests/tokens.test.ts), and Tailwind's own slots that a level fills. */
+const OWN_VAR = /^--(radius|text|elevation|motion|ease|spacing|tw)-|^--(br|qi|bx|by|bb|qr)$/
 
 /** True when every variable in a value is one of the scales' own, and it has at least one. */
 function fromScale(value: string): boolean {
@@ -62,11 +62,12 @@ export function scanWeb(text: string): Partial<Record<Kind, number>> {
   for (const m of src.matchAll(/(?<![\w-])rounded(?:-(?:[trbl]|tl|tr|bl|br|s|e|ss|se|es|ee))?(?:-(xs|sm|md|lg|xl|2xl|3xl|4xl|\[[^\]\s]+\]))?(?![\w-])/g)) {
     const v = m[1]
     const named: Record<string, number> = { xs: 2, sm: 4, md: 6, lg: 8, xl: 12, '2xl': 16, '3xl': 24, '4xl': 32 }
-    if (v === undefined) add('radius', m[0], 4)
+    // Tailwind's own names are switched off (web/src/styles.css): a bare or named corner makes nothing, so it counts.
+    if (v === undefined) add('radius', m[0])
     else if (v.startsWith('[')) {
       const inner = v.slice(1, -1).replace(/_/g, ' ')
       if (!fromScale(inner) && !RADII.has(px(inner))) add('radius', m[0], px(inner), inner)
-    } else add('radius', m[0], named[v]!)
+    } else add('radius', m[0])
   }
   // Text sizes: Tailwind's own (text-sm, text-2xl) and bracketed lengths off the scale. A bracketed colour is not a size.
   for (const m of src.matchAll(/(?<![\w-])text-(xs|sm|base|lg|xl|[2-9]xl|\[[^\]\s]+\])(?:\/[\w[\].]+)?(?![\w-])/g)) {
@@ -82,8 +83,8 @@ export function scanWeb(text: string): Partial<Record<Kind, number>> {
     }
   }
   // Shadows: Tailwind's own sizes and any bracketed shadow not built from the scales.
-  for (const m of src.matchAll(/(?<![\w-])shadow-(2xs|xs|sm|md|lg|xl|2xl|\[[^\]\s]+\])(?![\w-])/g)) {
-    const v = m[1]!
+  for (const m of src.matchAll(/(?<![\w-])shadow(?:-(2xs|xs|sm|md|lg|xl|2xl|\[[^\]\s]+\]))?(?![\w:-])/g)) {
+    const v = m[1] ?? ''
     if (!v.startsWith('[') || !fromScale(v.slice(1, -1))) add('shadow', m[0])
   }
   // Spacing: bracketed padding, margin and gaps off the steps of 4.
