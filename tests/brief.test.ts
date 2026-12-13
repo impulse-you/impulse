@@ -167,3 +167,36 @@ test('someone back after a quiet month is in the next night’s brief again', op
   const [{ next }] = await q<{ next: Date }>(`SELECT next_brief_at AS next FROM users WHERE id = $1`, [u.id])
   assert.ok(next.getTime() <= Date.now(), 'due again at once, and taken at their next night')
 })
+
+test('a brief may end with one tool of the day, never twice in a week, and only one they could connect', opts, async () => {
+  const { config } = await import('../src/config.ts')
+  const was = config.notion.clientId
+  config.notion.clientId = 'notion-test'
+  try {
+    const u = await person()
+    await q(`INSERT INTO memory_notes (id, user_id, kind, text, source) VALUES (gen_random_uuid()::text, $1, 'observation', 'Notion sent three page invites this week.', 'gmail:v@example.com')`, [u.id])
+    await prepareBrief(u.id, NIGHT)
+    const [b] = await q<{ id: string }>(`SELECT id FROM briefs WHERE user_id = $1`, [u.id])
+    const tool = { provider: 'notion', why: 'three Notion page invites reached your mail this week, and I cannot open them' }
+    await makeBrief({ briefId: b!.id, events: [], deadlines: [], result: { ...answer(), items: answer().items.slice(1, 2), tool } })
+    const [kept] = await q<{ items: { tool?: { provider: string; name: string } } }>(`SELECT items FROM briefs WHERE id = $1`, [b!.id])
+    assert.deepEqual([kept!.items.tool?.provider, kept!.items.tool?.name], ['notion', 'Notion'])
+    // The next morning: none, as one was named this week.
+    await q(`INSERT INTO memory_notes (id, user_id, kind, text, source) VALUES (gen_random_uuid()::text, $1, 'observation', 'Something new.', 'gmail:v@example.com')`, [u.id])
+    await prepareBrief(u.id, new Date(NIGHT.getTime() + 86_400_000))
+    const [b2] = await q<{ id: string }>(`SELECT id FROM briefs WHERE user_id = $1 AND id <> $2`, [u.id, b!.id])
+    await makeBrief({ briefId: b2!.id, events: [], deadlines: [], result: { ...answer(), items: answer().items.slice(1, 2), tool } })
+    const [again] = await q<{ items: { tool?: unknown } }>(`SELECT items FROM briefs WHERE id = $1`, [b2!.id])
+    assert.equal(again!.items.tool, undefined)
+    // Never a service that is not there to connect.
+    const other = await person()
+    await q(`INSERT INTO memory_notes (id, user_id, kind, text, source) VALUES (gen_random_uuid()::text, $1, 'observation', 'x', 'gmail:v@example.com')`, [other.id])
+    await prepareBrief(other.id, NIGHT)
+    const [b3] = await q<{ id: string }>(`SELECT id FROM briefs WHERE user_id = $1`, [other.id])
+    await makeBrief({ briefId: b3!.id, events: [], deadlines: [], result: { ...answer(), items: answer().items.slice(1, 2), tool: { provider: 'myspace', why: 'x' } } })
+    const [none] = await q<{ items: { tool?: unknown } }>(`SELECT items FROM briefs WHERE id = $1`, [b3!.id])
+    assert.equal(none!.items.tool, undefined)
+  } finally {
+    config.notion.clientId = was
+  }
+})

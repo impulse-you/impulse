@@ -43,6 +43,14 @@ export async function queueBriefs(now = new Date(), limit = 500): Promise<number
   return people.length
 }
 
+/** The services they could connect and have not: a brief may name one of them as its tool of the day. */
+async function unconnected(userId: string): Promise<Array<{ id: string; name: string; description: string }>> {
+  const { catalog } = await import('../connect/catalog.ts')
+  const { connectedProviders } = await import('../connect/oauth.ts')
+  const have = await connectedProviders(userId)
+  return catalog().filter((c) => c.available && !c.beta && !have.has(c.id)).map((c) => ({ id: c.id, name: c.name, description: c.description }))
+}
+
 /** What the brief is prepared from, as lines for the model, with ids it may name back. */
 async function inputsOf(u: User, now: Date): Promise<{ text: string; known: boolean; events: Set<string>; deadlines: Set<string> }> {
   const ahead = await todayLines(u, now, 36)
@@ -60,6 +68,7 @@ async function inputsOf(u: User, now: Date): Promise<{ text: string; known: bool
     `Work under way:\n${open.map((t) => `- "${t.title}": ${t.status}${t.waitingFor ? `, waiting for ${t.waitingFor}` : ''}`).join('\n') || '(none)'}`,
     `Tasks already suggested, not started:\n${suggested.map((t) => `- "${t.title}"`).join('\n') || '(none)'}`,
     `Docs already made this week:\n${ahead.docs.join('\n') || '(none)'}`,
+    `Services they have not connected:\n${(await unconnected(u.id)).map((c) => `- ${c.id}: ${c.name} (${c.description})`).join('\n') || '(none)'}`,
   ].join('\n\n')
   const known = ahead.events.length + deadlines.length + noticed.length + open.length > 0
   return { text, known, events: new Set(ahead.events.flatMap((e) => (e.id ? [e.id] : []))), deadlines: new Set(deadlines.map((d) => d.id)) }
@@ -72,13 +81,14 @@ For each, choose how the assistant helps:
 - doc: a short prep doc it writes now, from only what is given here (what is known, then what to ask or bring). Every line carries where it came from: label as they would name it, kind one of ${SOURCE_KINDS.join(', ')}, at the day. A line of your own is kind inferred. Give event_id when it is for an event listed.
 - task: a task to suggest, which runs only when they start it: why it matters, 2 to 4 steps, what the assistant will do once started, and the facts it rests on with their sources.
 - read: work the assistant begins itself at 8 in the morning, when what it needs is in a file or a whole mail named here and it can only read and draft (never send, pay or book). Say exactly what to read and what doc to make.
-Give schedule_id when it is a deadline listed. The headline is one plain sentence on how the day looks ("Today's light, with just the meetup at 4."). Titles are plain enough for a locked screen. Write complete, plain sentences with no colons, semicolons or dashes. If nothing is worth a message, give no items.`
+Give schedule_id when it is a deadline listed. Tool of the day: at most one service they have not connected, and only when something given here shows it would have helped this week (build notices from a service in their mail, meeting invites from a notes app); why says that, from what was seen. Leave it out otherwise. The headline is one plain sentence on how the day looks ("Today's light, with just the meetup at 4."). Titles are plain enough for a locked screen. Write complete, plain sentences with no colons, semicolons or dashes. If nothing is worth a message, give no items.`
 
 const FACT = { type: 'object', properties: { text: { type: 'string' }, label: { type: 'string' }, kind: { type: 'string', enum: [...SOURCE_KINDS] }, at: { type: 'string' } }, required: ['text', 'label', 'kind'], additionalProperties: false }
 export const BRIEF_SCHEMA = {
   type: 'object',
   properties: {
     headline: { type: 'string' },
+    tool: { type: 'object', properties: { provider: { type: 'string' }, why: { type: 'string' } }, required: ['provider', 'why'], additionalProperties: false },
     items: {
       type: 'array',
       items: {
@@ -108,6 +118,7 @@ export const BRIEF_SCHEMA = {
 type Fact = { text: string; label: string; kind: (typeof SOURCE_KINDS)[number]; at?: string }
 export interface BriefAnswer {
   headline: string
+  tool?: { provider: string; why: string }
   items: Array<{ kind: 'doc' | 'task' | 'read'; title: string; why: string; suggestion: string; once_started?: string; steps?: string[]; facts?: Fact[]; sections?: Array<{ heading: string; numbered?: boolean; items: Fact[] }>; read?: string; event_id?: string; schedule_id?: string }>
 }
 
@@ -182,9 +193,28 @@ export async function makeBrief(p: { briefId: string; events?: string[]; deadlin
       made.push({ kind: 'read', id: t.id, link: taskLink(t.id), ...base })
     }
   }
-  await q(`UPDATE briefs SET state = $2, items = $3 WHERE id = $1`, [p.briefId, made.length ? 'ready' : 'skipped', JSON.stringify({ headline: plain(p.result.headline), items: made })])
+  const tool = await toolOfTheDay(u.id, p.result.tool)
+  await q(`UPDATE briefs SET state = $2, items = $3 WHERE id = $1`, [p.briefId, made.length ? 'ready' : 'skipped', JSON.stringify({ headline: plain(p.result.headline), items: made, ...(tool ? { tool } : {}) })])
   briefsTotal.inc({ what: made.length ? 'made' : 'empty' })
   return made
+}
+
+/** How often a brief may name a tool of the day, and how long before the same one is named again. */
+export const TOOL_EVERY_DAYS = 7
+export const TOOL_AGAIN_DAYS = 30
+
+/**
+ * The tool of the day a brief may end with, held in code: a service they could connect and have not, no other named
+ * in the last week, and not this one in the last month. Read from their own briefs (briefs_user_day).
+ */
+async function toolOfTheDay(userId: string, asked: BriefAnswer['tool']): Promise<{ provider: string; name: string; why: string } | undefined> {
+  if (!asked?.provider || !plain(asked.why) || identifying(asked.why) || notForLockScreen(asked.why)) return undefined
+  const service = (await unconnected(userId)).find((c) => c.id === asked.provider)
+  if (!service) return undefined
+  const [recent] = await q<{ week: number; same: number }>(`SELECT count(*) FILTER (WHERE created_at > now() - $2 * interval '1 day')::int AS week, count(*) FILTER (WHERE items->'tool'->>'provider' = $3)::int AS same
+    FROM briefs WHERE user_id = $1 AND items ? 'tool' AND created_at > now() - $4 * interval '1 day'`, [userId, TOOL_EVERY_DAYS, service.id, TOOL_AGAIN_DAYS])
+  if (recent && (recent.week > 0 || recent.same > 0)) return undefined
+  return { provider: service.id, name: service.name, why: plain(asked.why) }
 }
 
 /**
@@ -194,7 +224,7 @@ export async function makeBrief(p: { briefId: string; events?: string[]; deadlin
  */
 export async function sendBriefs(now = new Date(), limit = 500): Promise<number> {
   const sent = await tx(async (c) => {
-    const { rows } = await c.query<{ id: string; user_id: string; items: { headline: string; items: BriefItem[] }; late: boolean }>(
+    const { rows } = await c.query<{ id: string; user_id: string; items: { headline: string; items: BriefItem[]; tool?: { provider: string; name: string; why: string } }; late: boolean }>(
       `WITH due AS (SELECT id FROM briefs WHERE state = 'ready' AND send_at <= $1 ORDER BY send_at LIMIT $2 FOR UPDATE SKIP LOCKED)
        UPDATE briefs b SET state = CASE WHEN b.send_at < $1::timestamp - $3 * interval '1 hour' THEN 'skipped' ELSE 'sent' END, sent_at = $1
        FROM due WHERE b.id = due.id RETURNING b.id, b.user_id, b.items, b.send_at < $1::timestamp - $3 * interval '1 hour' AS late`,
@@ -208,7 +238,7 @@ export async function sendBriefs(now = new Date(), limit = 500): Promise<number>
     }
     // Each wake with its brief, in this transaction: a brief marked sent always has the wake that says it.
     for (const r of go) {
-      await c.query(`INSERT INTO events (id, user_id, kind, payload) VALUES (gen_random_uuid()::text, $1, 'initiative', $2)`, [r.user_id, JSON.stringify({ kind: 'brief', briefId: r.id, headline: r.items.headline, items: r.items.items })])
+      await c.query(`INSERT INTO events (id, user_id, kind, payload) VALUES (gen_random_uuid()::text, $1, 'initiative', $2)`, [r.user_id, JSON.stringify({ kind: 'brief', briefId: r.id, headline: r.items.headline, items: r.items.items, ...(r.items.tool ? { tool: r.items.tool } : {}) })])
       await events.wake(r.user_id, undefined, TIMELY, c)
     }
     return go.length
