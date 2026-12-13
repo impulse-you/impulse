@@ -60,7 +60,7 @@ export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, lab
   // A voice message is a light pill with a ring, whoever said it, as in Instinct's app.
   const voice = item.kind === 'voice'
   // One's own message is the palette's `mine`: dark in both themes, never a light bubble in the dark (shared/tokens.ts).
-  const bg = voice ? c.surface : mine ? c.mine : c.mist
+  const bg = voice ? c.surface : mine ? c.mine : c.theirs
   const fg = voice ? c.ink : mine ? c.mineInk : c.ink
   const soft = voice ? c.inkSoft : mine ? alpha(c.mineInk, dark ? 0.65 : 0.72) : c.inkSoft
   const pictures = (item.files ?? []).filter((f) => !f.doc && (isImage(f) || isVideo(f)))

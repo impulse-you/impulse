@@ -184,3 +184,18 @@ test("what sits inside one's own message takes its colours from that message, ne
   assert.ok(out.length > 5)
   for (const [, name, value] of out) assert.doesNotMatch(value!, /var\(--color-(ink|paper)\)/, `${name}: ${value}`)
 })
+
+test("in the dark theme Impulse's replies are a neutral grey, so one's own warm messages stand apart from them", () => {
+  // The owner, 2026-12-13: in dark both sides were the same warm brown and looked alike. Replies lose the warmth,
+  // one's own message keeps the Umber ink. In light the two are far apart already, so the replies stay the mist.
+  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+  const [r, g, b] = rgb(DARK.theirs)
+  assert.ok(Math.max(r!, g!, b!) - Math.min(r!, g!, b!) <= 3, `neutral: ${DARK.theirs}`)
+  assert.equal(LIGHT.theirs, LIGHT.mist)
+  assert.ok(contrast(DARK.theirs, DARK.paper) >= 1.2, 'a reply still shows on the page')
+  assert.ok(contrast(DARK.inkFaint, DARK.theirs) >= 4.5, 'and its faintest words read')
+  const sheet = readFileSync(new URL('../web/src/styles.css', import.meta.url), 'utf8')
+  assert.match(sheet, /--chat-in: var\(--color-theirs\);/, 'the web draws replies from it')
+  const app = readFileSync(new URL('../mobile/src/chat/Bubble.tsx', import.meta.url), 'utf8')
+  assert.match(app, /: c\.theirs\b/, 'and so does the app')
+})
