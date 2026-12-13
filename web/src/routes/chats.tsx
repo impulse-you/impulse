@@ -219,7 +219,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
           <>
             {/* On a computer, as WhatsApp Web's: nothing about the box changes when it is clicked, and the filters stay
                 until something is typed (the owner, 2026-12-05: a ring pushed it out of line and the list jumped up). */}
-            <label className={cn('mt-2 flex h-10 items-center gap-2 rounded-full bg-[var(--chat-search)] px-3.5 text-[var(--chat-meta)]', habits() === 'web' ? '' : 'focus-within:ring-3 'focus-within:ring-[var(--chat-ring)]')}>
+            <label className={cn('mt-2 flex h-10 items-center gap-2 rounded-full bg-[var(--chat-search)] px-3.5 text-[var(--chat-meta)]', habits() === 'web' ? '' : 'focus-within:ring-3 focus-within:ring-[var(--chat-ring)]')}>
               <Search className="size-[18px] shrink-0" aria-hidden />
               <input value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => setSearching(true)} onBlur={() => setSearching(false)} placeholder="Search" aria-label="Search chats and messages" enterKeyHint="search" className="h-full min-w-0 flex-1 bg-transparent text-body text-[var(--chat-ink)] outline-none placeholder:text-[var(--chat-meta)]" />
               {q ? (
