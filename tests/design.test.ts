@@ -1,0 +1,35 @@
+// The design system's scales are kept, not just written down (issue #394, docs/design.md): every corner, text size,
+// shadow, spacing and duration off the scales is counted per file, and a count may fall but never rise.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { findStrays, RECORD, scanApp, scanCss, scanWeb, type Counts } from '../scripts/design/strays.ts'
+
+test('no file has more values off the scales than it had: new code takes them from the scales', () => {
+  const was = JSON.parse(readFileSync(RECORD, 'utf8')) as Counts
+  const now = findStrays()
+  const rose: string[] = []
+  const fell: string[] = []
+  for (const [file, kinds] of Object.entries(now)) {
+    for (const [kind, n] of Object.entries(kinds)) {
+      const before = was[file]?.[kind as keyof typeof kinds] ?? 0
+      if (n! > before) rose.push(`${file}: ${n} ${kind} values off the scale, was ${before}`)
+    }
+  }
+  for (const [file, kinds] of Object.entries(was)) {
+    for (const [kind, n] of Object.entries(kinds)) if ((now[file]?.[kind as keyof typeof kinds] ?? 0) < n!) fell.push(`${file} ${kind}`)
+  }
+  assert.deepEqual(rose, [], 'take the value from the scales in shared/tokens.ts (docs/design.md says which), or add a step to a scale there')
+  assert.deepEqual(fell, [], 'fewer values off the scales: well done. Record it with `node scripts/design/strays.ts --write` so they stay gone')
+})
+
+test('the count sees what is off the scales and lets through what is on them', () => {
+  // On the scales: their own classes, their numbers, and their own variables.
+  assert.deepEqual(scanWeb(`"rounded-card rounded-full text-small elevation-floating motion-quick duration-150 p-4 px-[12px] rounded-[var(--radius-card)] rounded-[calc(var(--br)_-_var(--qi))] text-[#fff] text-[var(--chat-ink)]"`), {})
+  // Off them: Tailwind's own sizes, other numbers, and a variable that is not a scale's.
+  assert.deepEqual(scanWeb(`"rounded-lg rounded rounded-t-xl rounded-[10px] text-sm text-[15px] shadow-md shadow-[0_1px_3px_rgb(0_0_0/0.2)] px-[13px] duration-[160ms] duration-240 rounded-[var(--chat-r)]"`), { radius: 5, text: 2, shadow: 2, space: 1, motion: 2 })
+  assert.deepEqual(scanWeb(`style={{ borderRadius: 14, fontSize: 15, transition: 'opacity 260ms' }}`), { text: 1, motion: 1 })
+  assert.deepEqual(scanCss(`.a { border-radius: 22px; font-size: 13px; box-shadow: var(--elevation-flat); transition: opacity 0.18s; } /* border-radius: 3px */ .b { --radius-card: 14px; --chat-shadow: 0 1px 2px black; box-shadow: 0 0 0 1px red; }`), { text: 1, motion: 1, shadow: 2 })
+  assert.deepEqual(scanApp(`{ borderRadius: 22, fontSize: 30, padding: 16, gap: 10, marginTop: -6, duration: 200 }`), { space: 2 })
+  assert.deepEqual(scanApp(`{ borderRadius: 13, fontSize: 25, duration: 260, borderRadius: size / 2 }`), { radius: 1, text: 1, motion: 1 })
+})

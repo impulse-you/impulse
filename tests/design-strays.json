@@ -1,0 +1,360 @@
+{
+  "mobile/src/app/account.tsx": {
+    "space": 1
+  },
+  "mobile/src/app/call.tsx": {
+    "radius": 3,
+    "space": 3
+  },
+  "mobile/src/app/connectors.tsx": {
+    "space": 4
+  },
+  "mobile/src/app/contacts.tsx": {
+    "space": 1
+  },
+  "mobile/src/app/export.tsx": {
+    "space": 3,
+    "text": 1
+  },
+  "mobile/src/app/group/[id].tsx": {
+    "space": 1
+  },
+  "mobile/src/app/help.tsx": {
+    "space": 2
+  },
+  "mobile/src/app/people.tsx": {
+    "space": 8,
+    "text": 1
+  },
+  "mobile/src/app/privacy.tsx": {
+    "space": 2
+  },
+  "mobile/src/app/search.tsx": {
+    "radius": 5,
+    "space": 15
+  },
+  "mobile/src/app/settings.tsx": {
+    "radius": 2,
+    "space": 1,
+    "text": 1
+  },
+  "mobile/src/app/signin.tsx": {
+    "space": 3,
+    "text": 1
+  },
+  "mobile/src/app/vault-item.tsx": {
+    "space": 4
+  },
+  "mobile/src/app/vault.tsx": {
+    "radius": 1,
+    "space": 5
+  },
+  "mobile/src/call/CallBar.tsx": {
+    "space": 2
+  },
+  "mobile/src/chat/AttachMenu.tsx": {
+    "radius": 1,
+    "space": 1
+  },
+  "mobile/src/chat/Bubble.tsx": {
+    "radius": 1,
+    "space": 9,
+    "text": 1
+  },
+  "mobile/src/chat/CardView.tsx": {
+    "radius": 2
+  },
+  "mobile/src/chat/Composer.tsx": {
+    "radius": 7,
+    "space": 5
+  },
+  "mobile/src/chat/Conversation.tsx": {
+    "radius": 1,
+    "space": 9
+  },
+  "mobile/src/chat/GroupSheet.tsx": {
+    "radius": 2,
+    "space": 2
+  },
+  "mobile/src/chat/MessageMenu.tsx": {
+    "radius": 1,
+    "space": 1,
+    "text": 2
+  },
+  "mobile/src/chat/NewGroup.tsx": {
+    "radius": 1,
+    "space": 2
+  },
+  "mobile/src/chat/SwipeReply.tsx": {
+    "motion": 1,
+    "radius": 1
+  },
+  "mobile/src/chat/VoiceRow.tsx": {
+    "radius": 2,
+    "space": 1
+  },
+  "mobile/src/chat/Working.tsx": {
+    "motion": 3,
+    "radius": 2,
+    "space": 3
+  },
+  "mobile/src/screens/Profile.tsx": {
+    "space": 5
+  },
+  "mobile/src/screens/Welcome.tsx": {
+    "space": 2,
+    "text": 1
+  },
+  "mobile/src/ui/Confirm.tsx": {
+    "radius": 1,
+    "space": 3
+  },
+  "mobile/src/ui/CountryPicker.tsx": {
+    "radius": 1,
+    "space": 3
+  },
+  "mobile/src/ui/kit.tsx": {
+    "radius": 1,
+    "space": 1
+  },
+  "mobile/src/ui/Mark.tsx": {
+    "motion": 1
+  },
+  "mobile/src/ui/person.tsx": {
+    "radius": 1,
+    "space": 3
+  },
+  "mobile/src/ui/rows.tsx": {
+    "radius": 2,
+    "space": 6
+  },
+  "web/src/components/call-sheet.tsx": {
+    "radius": 1,
+    "space": 4,
+    "text": 8
+  },
+  "web/src/components/chat/bubble.tsx": {
+    "radius": 8,
+    "shadow": 3,
+    "space": 39,
+    "text": 31
+  },
+  "web/src/components/chat/composer.tsx": {
+    "motion": 4,
+    "radius": 6,
+    "shadow": 5,
+    "space": 9,
+    "text": 10
+  },
+  "web/src/components/chat/conversation-parts.tsx": {
+    "radius": 1,
+    "shadow": 3,
+    "space": 3,
+    "text": 5
+  },
+  "web/src/components/chat/forward.tsx": {
+    "text": 2
+  },
+  "web/src/components/chat/location.tsx": {
+    "motion": 1,
+    "radius": 5,
+    "shadow": 3,
+    "space": 3,
+    "text": 8
+  },
+  "web/src/components/chat/map.tsx": {
+    "radius": 1,
+    "text": 1
+  },
+  "web/src/components/chat/menu.tsx": {
+    "motion": 6,
+    "radius": 4,
+    "shadow": 2,
+    "space": 10,
+    "text": 4
+  },
+  "web/src/components/chat/mini-player.tsx": {
+    "motion": 1,
+    "text": 1
+  },
+  "web/src/components/chat/reactions.tsx": {
+    "text": 6
+  },
+  "web/src/components/chat/row-menus.tsx": {
+    "motion": 1,
+    "radius": 1,
+    "shadow": 1,
+    "space": 7
+  },
+  "web/src/components/chat/row.tsx": {
+    "radius": 1,
+    "space": 1,
+    "text": 5
+  },
+  "web/src/components/chat/send-media.tsx": {
+    "motion": 3,
+    "radius": 2,
+    "space": 1,
+    "text": 3
+  },
+  "web/src/components/chat/sheet.tsx": {
+    "radius": 3,
+    "shadow": 1,
+    "space": 1,
+    "text": 1
+  },
+  "web/src/components/chat/sheets.tsx": {
+    "radius": 8,
+    "shadow": 1,
+    "space": 18,
+    "text": 25
+  },
+  "web/src/components/chat/starred.tsx": {
+    "text": 3
+  },
+  "web/src/components/chat/viewer.tsx": {
+    "space": 2,
+    "text": 3
+  },
+  "web/src/components/chat/voice.tsx": {
+    "motion": 3,
+    "radius": 19,
+    "shadow": 5,
+    "space": 38,
+    "text": 19
+  },
+  "web/src/components/chat/wa-icons.tsx": {
+    "radius": 3,
+    "text": 3
+  },
+  "web/src/components/chat/when-sheet.tsx": {
+    "radius": 3,
+    "text": 1
+  },
+  "web/src/components/code-input.tsx": {
+    "text": 1
+  },
+  "web/src/components/country-picker.tsx": {
+    "radius": 3,
+    "shadow": 1,
+    "text": 6
+  },
+  "web/src/components/data-export.tsx": {
+    "radius": 1,
+    "text": 6
+  },
+  "web/src/components/install-guide.tsx": {
+    "radius": 2,
+    "text": 4
+  },
+  "web/src/components/say-hi.tsx": {
+    "radius": 2,
+    "text": 5
+  },
+  "web/src/components/shell.tsx": {
+    "radius": 4,
+    "space": 8,
+    "text": 8
+  },
+  "web/src/components/ui/button.tsx": {
+    "text": 2
+  },
+  "web/src/components/ui/card.tsx": {
+    "radius": 6,
+    "text": 10
+  },
+  "web/src/components/ui/dialog.tsx": {
+    "radius": 1,
+    "shadow": 1,
+    "text": 2
+  },
+  "web/src/components/ui/input.tsx": {
+    "radius": 3,
+    "text": 6
+  },
+  "web/src/components/ui/misc.tsx": {
+    "radius": 3,
+    "shadow": 1,
+    "text": 3
+  },
+  "web/src/components/ui/toast.tsx": {
+    "shadow": 1,
+    "text": 1
+  },
+  "web/src/components/vault-forms.tsx": {
+    "radius": 1,
+    "text": 5
+  },
+  "web/src/main.tsx": {
+    "text": 1
+  },
+  "web/src/routes/admin.tsx": {
+    "radius": 8,
+    "text": 45
+  },
+  "web/src/routes/chat.tsx": {
+    "motion": 1,
+    "radius": 5,
+    "shadow": 2,
+    "space": 12,
+    "text": 13
+  },
+  "web/src/routes/chats.tsx": {
+    "radius": 3,
+    "shadow": 1,
+    "space": 1,
+    "text": 11
+  },
+  "web/src/routes/connect-whatsapp.tsx": {
+    "radius": 2,
+    "text": 3
+  },
+  "web/src/routes/connections.tsx": {
+    "radius": 1,
+    "text": 5
+  },
+  "web/src/routes/invites.tsx": {
+    "radius": 2,
+    "text": 2
+  },
+  "web/src/routes/link-icloud.tsx": {
+    "text": 4
+  },
+  "web/src/routes/not-found.tsx": {
+    "radius": 2,
+    "space": 2,
+    "text": 5
+  },
+  "web/src/routes/page-share.tsx": {
+    "text": 5
+  },
+  "web/src/routes/secure.tsx": {
+    "radius": 1,
+    "text": 4
+  },
+  "web/src/routes/settings-pages.tsx": {
+    "shadow": 1,
+    "text": 10
+  },
+  "web/src/routes/settings.tsx": {
+    "radius": 1,
+    "text": 7
+  },
+  "web/src/routes/shortcut.tsx": {
+    "text": 2
+  },
+  "web/src/routes/signin.tsx": {
+    "radius": 3,
+    "text": 4
+  },
+  "web/src/routes/vault.tsx": {
+    "radius": 1,
+    "text": 1
+  },
+  "web/src/styles.css": {
+    "motion": 17,
+    "radius": 1,
+    "shadow": 6,
+    "text": 1
+  }
+}
