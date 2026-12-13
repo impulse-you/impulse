@@ -36,7 +36,7 @@ export function Sheet({ title, label, onClose, children, className, closeButton 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={label ?? title ?? 'Options'}>
       <div className="absolute inset-0 bg-black/35" style={{ animation: 'chat-fade 200ms ease-out both' }} onClick={onClose} />
-      <div ref={panel} className={cn('chat-sheet relative w-full max-w-md rounded-t-surface bg-[var(--chat-surface)] pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-surface', className)} style={{ animation: 'chat-sheet 300ms cubic-bezier(0.22, 1, 0.36, 1) both' }}>
+      <div ref={panel} className={cn('chat-sheet relative w-full max-w-md rounded-t-surface bg-[var(--chat-surface)] pb-[max(0.75rem,env(safe-area-inset-bottom))] elevation-overlay sm:rounded-surface', className)} style={{ animation: 'chat-sheet 300ms cubic-bezier(0.22, 1, 0.36, 1) both' }}>
         <div className="flex justify-center pb-1 pt-2 sm:hidden" aria-hidden>
           <span className="h-1 w-9 rounded-full bg-black/15" />
         </div>

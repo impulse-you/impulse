@@ -39,11 +39,11 @@ export function MoreSheet({ c, onClose, onAct, onInfo, onLeave }: { c: ChatRow; 
   return (
     <div className="fixed inset-0 z-50 flex select-none items-end [-webkit-touch-callout:none]" role="dialog" aria-modal="true" aria-label={c.name}>
       <div className="absolute inset-0 bg-black/30" style={{ animation: 'chat-fade 200ms ease-out both' }} onClick={onClose} />
-      <div className="relative w-full rounded-t-[38px] bg-[var(--chat-more-bg)] px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3" style={{ animation: 'chat-rise 280ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
+      <div className="relative w-full rounded-t-surface bg-[var(--chat-more-bg)] px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3" style={{ animation: 'chat-rise 300ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
         <div className="flex h-[44px] items-center gap-4">
           <Avatar c={c} className="size-[44px]" />
           <span className="min-w-0 flex-1 truncate text-[17px] font-semibold text-[var(--chat-ink)]">{c.name}</span>
-          <button type="button" onClick={onClose} className="flex size-[44px] items-center justify-center rounded-full border-[0.33px] border-black/10 bg-[var(--chat-more-card)] text-[var(--chat-ink)] shadow-[0_1px_2px_rgb(0_0_0/0.06)]" aria-label="Close">
+          <button type="button" onClick={onClose} className="flex size-[44px] items-center justify-center rounded-full border-[0.33px] border-black/10 bg-[var(--chat-more-card)] text-[var(--chat-ink)] elevation-flat" aria-label="Close">
             <X className="size-[20px]" strokeWidth={1.6} />
           </button>
         </div>

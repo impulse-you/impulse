@@ -89,7 +89,8 @@ export function scanWeb(text: string): Partial<Record<Kind, number>> {
   // Spacing: bracketed padding, margin and gaps off the steps of 4.
   for (const m of src.matchAll(/(?<![\w])-?(?:p[xytrblse]?|m[xytrblse]?|gap(?:-[xy])?|space-[xy])-\[([^\]\s]+)\](?![\w-])/g)) {
     const inner = m[1]!.replace(/_/g, ' ')
-    if (!inset(inner) && !fromScale(inner) && !SPACES.has(px(inner))) add('space', m[0], px(inner), inner)
+    // Over 64 a length makes room for something beside it (a side panel, an avatar's column): layout, not a gap.
+    if (!inset(inner) && !fromScale(inner) && !SPACES.has(px(inner)) && !(px(inner) > 64)) add('space', m[0], px(inner), inner)
   }
   // Timing: durations off the three, and bracketed curves.
   for (const m of src.matchAll(/(?<![\w-])duration-(\d+|\[[^\]\s]+\])(?![\w-])/g)) {

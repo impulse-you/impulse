@@ -157,13 +157,13 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
     return (
       <div className="fixed inset-0 z-50 select-none [-webkit-touch-callout:none]" role="dialog" aria-modal="true" aria-label="Message actions" onClick={() => (performance.now() - opened.current > 450 ? onClose() : undefined)} onContextMenu={(e) => e.preventDefault()}>
         {/* WhatsApp dims the chat and leaves it sharp. */}
-        <div className="absolute inset-0 bg-[var(--chat-menu-dim)]" style={{ animation: 'chat-fade 180ms ease-out both' }} />
+        <div className="absolute inset-0 bg-[var(--chat-menu-dim)]" style={{ animation: 'chat-fade 200ms ease-out both' }} />
         {place ? (
           <>
             <div
               ref={bar}
               className={cn('absolute z-10 max-h-[60vh] max-w-[calc(100vw-16px)] rounded-full bg-[var(--chat-menu-bar)] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', more ? 'flex flex-wrap overflow-y-auto rounded-surface p-1.5' : 'h-[54.67px] overflow-hidden', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
-              style={{ width: IOS.bar, ...barAt(IOS.barGap), animation: 'chat-grow 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both', ...edge }}
+              style={{ width: IOS.bar, ...barAt(IOS.barGap), animation: 'chat-grow 200ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both', ...edge }}
               onClick={(e) => e.stopPropagation()}
             >
               <div className={cn('flex items-center', more ? 'flex-wrap' : 'h-full pl-1')}>
@@ -174,7 +174,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
                     type="button"
                     onClick={() => onReact(current === e ? '' : e)}
                     className="flex h-[42.8px] shrink-0 items-center justify-center text-title leading-none transition-transform active:scale-125"
-                    style={{ width: IOS_CELL, animation: `chat-pop 260ms ${40 + Math.min(n, 6) * 22}ms cubic-bezier(0.2, 0.9, 0.3, 1.4) both` }}
+                    style={{ width: IOS_CELL, animation: `chat-pop 300ms ${40 + Math.min(n, 6) * 22}ms cubic-bezier(0.2, 0.9, 0.3, 1.4) both` }}
                     aria-label={current === e ? `Remove ${e}` : `React ${e}`}
                   >
                     {/* The one chosen sits on a circle that stays inside its own cell, clear of the "+". */}
@@ -251,13 +251,13 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
   return (
     <div className="fixed inset-0 z-50 select-none [-webkit-touch-callout:none]" role="dialog" aria-modal="true" aria-label="Message actions" onClick={() => (performance.now() - opened.current > 450 ? onClose() : undefined)} onContextMenu={(e) => e.preventDefault()}>
       {/* Each part comes in with an animation of its own that starts the moment it exists: nothing waits on a callback. */}
-      <div className="absolute inset-0 bg-[var(--chat-menu-dim)]" style={{ animation: 'chat-fade 180ms ease-out both' }} />
+      <div className="absolute inset-0 bg-[var(--chat-menu-dim)]" style={{ animation: 'chat-fade 200ms ease-out both' }} />
       {place ? (
         <>
           <div
             ref={bar}
-            className={cn('absolute z-10 flex max-h-[60vh] max-w-[calc(100vw-16px)] flex-wrap items-center rounded-[30.65px] bg-[var(--chat-rx-bar)] shadow-[0_2px_8px_rgb(0_0_0/0.16),0_0_1px_rgb(0_0_0/0.12)]', more ? 'overflow-y-auto p-1.5' : 'pl-2', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
-            style={{ width: andBar, minHeight: AND.barH, ...barAt(8), animation: 'chat-grow 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both', ...side }}
+            className={cn('absolute z-10 flex max-h-[60vh] max-w-[calc(100vw-16px)] flex-wrap items-center rounded-round bg-[var(--chat-rx-bar)] elevation-floating', more ? 'overflow-y-auto p-1.5' : 'pl-2', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
+            style={{ width: andBar, minHeight: AND.barH, ...barAt(8), animation: 'chat-grow 200ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both', ...side }}
             onClick={(e) => e.stopPropagation()}
           >
             {(more ? [...QUICK_PHONE, ...MORE.filter((m) => !QUICK_PHONE.includes(m))] : QUICK_PHONE).map((e, n) => (
@@ -267,7 +267,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
                 type="button"
                 onClick={() => onReact(current === e ? '' : e)}
                 className="flex h-[48px] shrink-0 items-center justify-center text-title leading-none transition-transform active:scale-125"
-                style={{ width: andCell, animation: `chat-pop 260ms ${40 + Math.min(n, 6) * 22}ms cubic-bezier(0.2, 0.9, 0.3, 1.4) both` }}
+                style={{ width: andCell, animation: `chat-pop 300ms ${40 + Math.min(n, 6) * 22}ms cubic-bezier(0.2, 0.9, 0.3, 1.4) both` }}
                 aria-label={current === e ? `Remove ${e}` : `React ${e}`}
               >
                 <span className={cn('flex size-10 items-center justify-center rounded-full', current === e ? 'bg-[var(--chat-press-strong)]' : '')}>{e}</span>
@@ -396,10 +396,10 @@ function DeskCard(p: {
           // circle 33 across and never grown (the owner, 2026-12-05, from his recording), the one chosen on the same
           // circle, and a plain "+".
           target.mode === 'react' && !p.more
-            ? 'flex h-[41px] items-center rounded-full bg-[var(--chat-react-bar)] pl-1 pr-1 shadow-[0_2px_5px_rgb(10_10_10/0.2),0_1px_1px_rgb(10_10_10/0.06)] ring-1 ring-[var(--chat-react-ring)]'
+            ? 'flex h-[41px] items-center rounded-full bg-[var(--chat-react-bar)] pl-1 pr-1 elevation-floating ring-1 ring-[var(--chat-react-ring)]'
             : 'rounded-card bg-[var(--chat-surface)] p-1.5 shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]',
         )}
-        style={{ top: at?.top ?? -9999, left: at?.left ?? -9999, animation: at ? 'chat-grow 160ms ease-out both' : undefined }}
+        style={{ top: at?.top ?? -9999, left: at?.left ?? -9999, animation: at ? 'chat-grow 150ms ease-out both' : undefined }}
         onMouseDown={(e) => e.stopPropagation()}
       >
         {target.mode === 'react' ? (

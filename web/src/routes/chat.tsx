@@ -726,7 +726,7 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
       ) : (
       // On a computer WhatsApp Web's: 64 tall, on the conversation's own background with no line under it (the
       // owner's WhatsApp Web, measured 2026-12-04).
-      <header className={cn('z-20 flex items-center gap-1 px-1 pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-[var(--chat-head-ink)] sm:px-3', desk ? 'bg-[var(--chat-head)] shadow-[0_1px_4px_rgb(10_10_10/0.12)] sm:h-16 sm:py-0' : 'border-b border-[var(--chat-line)] bg-[var(--chat-head)]')}>
+      <header className={cn('z-20 flex items-center gap-1 px-1 pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-[var(--chat-head-ink)] sm:px-3', desk ? 'bg-[var(--chat-head)] elevation-floating sm:h-16 sm:py-0' : 'border-b border-[var(--chat-line)] bg-[var(--chat-head)]')}>
         {find !== undefined && !desk ? (
           <>
             <button type="button" onClick={() => (setFind(undefined), setFindAt(0))} className="flex size-10 items-center justify-center rounded-full hover:bg-[var(--chat-press)]" aria-label="Close search">
@@ -906,7 +906,7 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
           // WhatsApp's (the owner's screenshots, 2026-12-04): a small bubble 39 by 31 where Impulse's next message will
           // start, with its tail, and three grey dots 5.3 across that brighten in turn. Eases in, rising a little; a
           // message arriving takes its place at once. On a computer as far in as the messages, 60 on a wide screen.
-          <div className={cn('mt-2 flex', ios ? (isGroup ? 'pl-12' : 'pl-4') : isGroup ? cn('pl-12 sm:pl-14', habits() === 'web' && 'lg:pl-[96px]') : cn('pl-3 sm:pl-4', habits() === 'web' && 'lg:pl-16'))} role="status" aria-label="Impulse is typing" style={typingRises.current ? { animation: 'chat-typing-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both' } : undefined}>
+          <div className={cn('mt-2 flex', ios ? (isGroup ? 'pl-12' : 'pl-4') : isGroup ? cn('pl-12 sm:pl-14', habits() === 'web' && 'lg:pl-[96px]') : cn('pl-3 sm:pl-4', habits() === 'web' && 'lg:pl-16'))} role="status" aria-label="Impulse is typing" style={typingRises.current ? { animation: 'chat-typing-in 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both' } : undefined}>
             <div className={cn('relative isolate flex h-[31px] w-[39px] items-center justify-center gap-1 rounded-[var(--br)] bg-[var(--chat-in)] text-[length:var(--chat-text)] shadow-[var(--chat-bshadow)]', ios ? '' : 'rounded-tl-none')}>
               {[0, 1, 2].map((n) => <span key={n} className="chat-typing-dot size-[5.3px] rounded-full bg-[var(--chat-meta)]" style={{ animationDelay: `${n * 0.2}s` }} aria-hidden />)}
             </div>
@@ -1061,7 +1061,7 @@ function Welcome({ isGroup, onPick }: { isGroup: boolean; onPick: (t: string) =>
       <p className="mt-1 text-small text-[var(--chat-ink-soft)]">Tell me what you need done. I can book, buy, remind, call and chase for you.</p>
       <div className="mt-4 flex w-full flex-col gap-2">
         {ideas.map((t) => (
-          <button key={t} type="button" onClick={() => onPick(t)} className="rounded-full bg-[var(--chat-surface)] px-4 py-2.5 text-small shadow-sm hover:bg-[var(--chat-surface)]/80">
+          <button key={t} type="button" onClick={() => onPick(t)} className="rounded-full bg-[var(--chat-surface)] px-4 py-2.5 text-small elevation-flat hover:bg-[var(--chat-surface)]/80">
             {t}
           </button>
         ))}

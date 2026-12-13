@@ -137,51 +137,16 @@
     "text": 8
   },
   "web/src/components/chat/bubble.tsx": {
-    "drawn": 12,
-    "shadow": 3,
-    "text": 1
-  },
-  "web/src/components/chat/composer.tsx": {
-    "motion": 2,
-    "shadow": 4
-  },
-  "web/src/components/chat/conversation-parts.tsx": {
-    "shadow": 3
-  },
-  "web/src/components/chat/location.tsx": {
-    "motion": 1,
-    "shadow": 3
+    "drawn": 12
   },
   "web/src/components/chat/map.tsx": {
     "drawn": 2
   },
-  "web/src/components/chat/menu.tsx": {
-    "motion": 6,
-    "radius": 1,
-    "shadow": 2
-  },
-  "web/src/components/chat/mini-player.tsx": {
-    "motion": 1
-  },
-  "web/src/components/chat/row-menus.tsx": {
-    "motion": 1,
-    "radius": 1,
-    "shadow": 1
-  },
-  "web/src/components/chat/send-media.tsx": {
-    "motion": 1
-  },
-  "web/src/components/chat/sheet.tsx": {
-    "shadow": 1
-  },
   "web/src/components/chat/sheets.tsx": {
-    "drawn": 3,
-    "shadow": 1
+    "drawn": 3
   },
   "web/src/components/chat/voice.tsx": {
-    "drawn": 19,
-    "shadow": 5,
-    "space": 1
+    "drawn": 19
   },
   "web/src/components/chat/wa-icons.tsx": {
     "drawn": 1
@@ -242,14 +207,6 @@
     "drawn": 2,
     "radius": 6,
     "text": 45
-  },
-  "web/src/routes/chat.tsx": {
-    "motion": 1,
-    "shadow": 2,
-    "space": 2
-  },
-  "web/src/routes/chats.tsx": {
-    "shadow": 1
   },
   "web/src/routes/connect-whatsapp.tsx": {
     "radius": 2,

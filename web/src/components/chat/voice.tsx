@@ -619,9 +619,9 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
         // top corners rises over the bar, the whole width. Above, the time and the sound coming in at the right (paused:
         // play, what was recorded with a green dot, its length); below, the bin in a pink circle, a wide Pause (paused: a
         // green Resume) and Send, each 52.
-        <div className="relative -ml-2 -mr-2.5 w-[calc(100%+18px)] rounded-t-surface bg-[var(--rec-panel)] pb-3 shadow-[0_90px_0_var(--rec-panel)]">
+        <div className="relative -ml-2 -mr-2.5 w-[calc(100%+18px)] rounded-t-surface bg-[var(--rec-panel)] pb-3 after:absolute after:inset-x-0 after:top-full after:h-[90px] after:bg-[var(--rec-panel)]">
           {lockFlash ? (
-            <span className="pointer-events-none absolute bottom-full right-[7.4px] mb-14 flex size-[53.3px] items-center justify-center rounded-full bg-[var(--rec-panel)] text-[var(--chat-mic)] shadow-[0_1px_3px_rgb(0_0_0/0.18)]" style={{ animation: 'chat-lock-flash 600ms ease-out both' }} aria-hidden>
+            <span className="pointer-events-none absolute bottom-full right-[7.4px] mb-14 flex size-[53.3px] items-center justify-center rounded-full bg-[var(--rec-panel)] text-[var(--chat-mic)] elevation-flat" style={{ animation: 'chat-lock-flash 600ms ease-out both' }} aria-hidden>
               <SymbolLock className="size-[22px]" />
             </span>
           ) : null}
@@ -804,7 +804,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
           // A click records until Send or Delete, as on WhatsApp Web; a phone holds to record.
           title={error ?? (habits() === 'web' ? 'Click to record a voice note' : 'Hold to record, release to send')}
           aria-label={phase === 'holding' ? 'Recording. Release to send' : 'Record voice note'}
-          className={cn('relative flex shrink-0 touch-none select-none items-center justify-center rounded-full transition-transform disabled:opacity-50', small ? (habits() === 'web' ? 'chat-bar-btn size-9 text-[var(--chat-icon)]' : cn(habits() === 'ios' ? 'size-8' : 'size-9', 'bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]')) : 'size-12 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] shadow-[0_1px_3px_rgb(0_0_0/0.3)]', phase === 'holding' ? (habits() === 'android' ? 'bg-transparent shadow-none' : 'scale-125') : '')}
+          className={cn('relative flex shrink-0 touch-none select-none items-center justify-center rounded-full transition-transform disabled:opacity-50', small ? (habits() === 'web' ? 'chat-bar-btn size-9 text-[var(--chat-icon)]' : cn(habits() === 'ios' ? 'size-8' : 'size-9', 'bg-[var(--chat-mic)] text-[var(--chat-mic-ink)]')) : 'size-12 bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] elevation-flat', phase === 'holding' ? (habits() === 'android' ? 'bg-transparent shadow-none' : 'scale-125') : '')}
           onContextMenu={(e) => e.preventDefault()}
           onPointerDown={micDown}
           onPointerMove={micMove}
@@ -817,7 +817,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
             <>
               {/* WhatsApp's lock capsule (the owner's recording): 53 wide, white, from 151 over the mic's centre down
                   behind it, its lock 21 from the top (opening near the lock point) and an arrow up at 87. */}
-              <span className="pointer-events-none absolute left-1/2 top-[-127px] h-[151px] w-[53.3px] -translate-x-1/2 rounded-full bg-[var(--rec-panel)] text-[var(--rec-lock-ink)] shadow-[0_1px_3px_rgb(0_0_0/0.18)]" aria-hidden>
+              <span className="pointer-events-none absolute left-1/2 top-[-127px] h-[151px] w-[53.3px] -translate-x-1/2 rounded-full bg-[var(--rec-panel)] text-[var(--rec-lock-ink)] elevation-flat" aria-hidden>
                 {dy < -LOCK_AT * 0.6 ? <SymbolLockOpen className="absolute left-1/2 top-[10px] size-[22px] -translate-x-1/2" /> : <SymbolLock className="absolute left-1/2 top-[10px] size-[22px] -translate-x-1/2" />}
                 <ChevronUp className={cn('absolute left-1/2 top-[80px] size-3 -translate-x-1/2 transition-opacity', dy < -20 ? 'opacity-0' : '')} strokeWidth={2.5} />
               </span>
@@ -859,7 +859,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
       {habits() === 'ios' && small && phase === 'holding' ? (
         // WhatsApp's capsule round the held mic on an iPhone (the owner's recording, measured at 3x): 40 wide, white, from
         // 84 over the mic's centre to 20 under it, an open lock 8 from its top and an arrow up 39 over the mic.
-        <span aria-hidden className="pointer-events-none absolute right-[-4px] w-10 rounded-full bg-[var(--rec-capsule-ios)] shadow-[0_0_0_0.5px_rgb(0_0_0/0.08),0_1px_4px_rgb(0_0_0/0.08)]" style={{ top: `calc(50% - 84.3px)`, height: 104.3 }}>
+        <span aria-hidden className="pointer-events-none absolute right-[-4px] w-10 rounded-full bg-[var(--rec-capsule-ios)] elevation-flat" style={{ top: `calc(50% - 84.3px)`, height: 104.3 }}>
           <svg viewBox="0 0 15 20" className="absolute left-1/2 top-2 h-5 w-[15px] -translate-x-1/2 text-[var(--rec-lock-ios)]" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden>
             <rect x="0.75" y="9" width="13.5" height="10.25" rx="2.25" />
             <path d="M3.6 9V5.4a3.9 3.9 0 0 1 7.6-1.3" strokeLinecap="round" />

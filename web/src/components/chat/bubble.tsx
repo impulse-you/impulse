@@ -284,7 +284,7 @@ function Gallery({ files, onOpen, meta, sending, top, bottom, flush }: { files: 
               {f.poster ? <img src={f.poster} alt="" {...drawn(f.poster)} draggable={false} className="relative size-full object-cover" /> : <video src={`${f.url}#t=0.1`} preload="metadata" muted playsInline className="relative size-full object-cover" />}
               {/* WhatsApp's (the owner's screenshot, 2026-12-04): a large light circle with a dark triangle, and at the
                   foot a camera and the length in white over a soft shade. */}
-              <span className="absolute inset-0 m-auto flex size-14 items-center justify-center rounded-full bg-white/90 text-[#3b3b3b] shadow-[0_1px_6px_rgb(0_0_0/0.25)]">
+              <span className="absolute inset-0 m-auto flex size-14 items-center justify-center rounded-full bg-white/90 text-[#3b3b3b] elevation-floating">
                 <Play className="size-7 translate-x-0.5 fill-current" strokeWidth={0} aria-hidden />
               </span>
               {f.seconds ? (
@@ -586,7 +586,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       <div className="my-2 flex justify-center px-3">
         {/* WhatsApp's (the owner's group screenshots, 2026-12-04): on a phone a white rounded box with dark words; on a
             computer WhatsApp Web's, read from its page: small muted words on its date chip's colour, its message shadow. */}
-        <span className={cn('text-center', web ? 'rounded-full bg-[var(--chat-note-web)] px-3 pb-2 pt-1 text-fine leading-[16px] text-[var(--chat-note-web-ink)] shadow-[0_1px_0.5px_rgb(11_20_26/0.13)]' : 'rounded-full bg-[var(--chat-in)] px-3 py-1 text-small leading-snug text-[var(--chat-ink)] shadow-[0_1px_1px_rgb(0_0_0/0.06)]')}>{item.text}</span>
+        <span className={cn('text-center', web ? 'rounded-full bg-[var(--chat-note-web)] px-3 pb-2 pt-1 text-fine leading-[16px] text-[var(--chat-note-web-ink)] elevation-flat' : 'rounded-full bg-[var(--chat-in)] px-3 py-1 text-small leading-snug text-[var(--chat-ink)] elevation-flat')}>{item.text}</span>
       </div>
     )
   const mine = item.from === 'me'
@@ -620,7 +620,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
     </>
   ) : null
   // A member's name over their first message: WhatsApp Web sets it a step lighter (500) than the phones.
-  const who = p.group && !mine && first ? <span className={cn('truncate', web ? 'font-medium' : 'font-semibold', ios ? 'text-body' : 'text-[0.8rem]')} style={{ color: `var(--chat-sender-${slotOf(item.from)})` }}>{p.names(item.from)}</span> : null
+  const who = p.group && !mine && first ? <span className={cn('truncate', web ? 'font-medium' : 'font-semibold', ios ? 'text-body' : 'text-fine')} style={{ color: `var(--chat-sender-${slotOf(item.from)})` }}>{p.names(item.from)}</span> : null
   const name = who || item.forwarded ? (
     <span className={cn('mb-0.5 flex min-w-0 items-center gap-1.5', ios ? 'leading-[20px]' : 'leading-[1.5]', desk ? 'pr-6' : '')}>
       {who}

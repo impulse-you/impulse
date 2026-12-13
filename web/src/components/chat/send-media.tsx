@@ -95,7 +95,7 @@ export function SendMedia({ files, document: asDocument, to, onSend, onClose }: 
           if (added.length) setList((l) => take(l, added).list)
         }}
       />
-      <div className="absolute inset-x-0 bottom-0 top-[max(0.75rem,var(--status-clear))] flex flex-col overflow-hidden rounded-t-card bg-black text-white" style={{ animation: 'chat-sheet 320ms cubic-bezier(0.32,0.72,0,1) both' }}>
+      <div className="absolute inset-x-0 bottom-0 top-[max(0.75rem,var(--status-clear))] flex flex-col overflow-hidden rounded-t-card bg-black text-white" style={{ animation: 'chat-sheet 300ms cubic-bezier(0.32,0.72,0,1) both' }}>
         <div className="flex items-center gap-2 px-2 py-2">
           <button type="button" onClick={onClose} className="flex size-10 items-center justify-center rounded-full hover:bg-white/10 active:bg-white/10" aria-label="Cancel">
             <X className="size-[26px]" strokeWidth={1.75} />
@@ -111,7 +111,7 @@ export function SendMedia({ files, document: asDocument, to, onSend, onClose }: 
         </div>
         <div ref={stage} className="min-h-0 flex-1 touch-pan-y overflow-hidden">
           {/* A tap on a thumbnail, or a removal, glides the track there too. */}
-          <div className="flex h-full transition-transform duration-300 ease-[cubic-bezier(0.25,0.8,0.25,1)] will-change-transform" style={{ transform: `translate3d(${-index * 100}%, 0, 0)` }}>
+          <div className="flex h-full transition-transform duration-300 ease-standard will-change-transform" style={{ transform: `translate3d(${-index * 100}%, 0, 0)` }}>
             {list.map((x, n) => (
               <div key={urls[n]} className="flex h-full w-full shrink-0 items-center justify-center" aria-hidden={n !== index}>
                 {item(x, n)}

@@ -17,7 +17,7 @@ export function MiniPlayer({ hideIn, className }: { hideIn?: string; className?:
   const done = len ? Math.min(1, p.at / len) : 0
   const open = () => void navigate(chatRoute(n.thread))
   return (
-    <div role="region" aria-label="Voice note playing" className={cn('chat relative flex h-11 shrink-0 items-center gap-1 border-b border-[var(--chat-line)] bg-[var(--chat-bar)] px-2 text-[var(--chat-ink)]', className)} style={{ animation: 'chat-fade 180ms ease-out both' }}>
+    <div role="region" aria-label="Voice note playing" className={cn('chat relative flex h-11 shrink-0 items-center gap-1 border-b border-[var(--chat-line)] bg-[var(--chat-bar)] px-2 text-[var(--chat-ink)]', className)} style={{ animation: 'chat-fade 200ms ease-out both' }}>
       <button type="button" onClick={() => toggle(n)} className="flex size-9 shrink-0 items-center justify-center rounded-full text-[var(--chat-ink)] active:bg-[var(--chat-press)]" aria-label={p.playing ? 'Pause voice note' : 'Play voice note'}>
         {p.playing ? <Pause className="size-5 fill-current" /> : <Play className="size-5 fill-current" />}
       </button>

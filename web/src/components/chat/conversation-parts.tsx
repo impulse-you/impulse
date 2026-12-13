@@ -59,9 +59,9 @@ export function JumpButton({ onJump, newCount, landing, docked, bottom }: { onJu
         // edge and 19 over the field; WhatsApp Web's 44, white (dark #242626) with its own shadow, 15 from the edge
         // and 17 over the field, unchanged under the mouse.
         habits() === 'android'
-          ? 'right-3 size-8 bg-[var(--chat-jump)] text-[var(--chat-icon)] shadow-[0_1px_2px_rgb(0_0_0/0.14),0_1px_5px_rgb(0_0_0/0.08)]'
+          ? 'right-3 size-8 bg-[var(--chat-jump)] text-[var(--chat-icon)] elevation-floating'
           : habits() === 'web'
-            ? cn('right-[15px] size-11 bg-[var(--chat-jump)] text-[var(--chat-jump-ink)] shadow-[0_1px_1px_rgb(10_10_10/0.06),0_2px_5px_rgb(10_10_10/0.2)]', docked ? 'sm:right-[calc(24rem+15px)]' : '')
+            ? cn('right-[15px] size-11 bg-[var(--chat-jump)] text-[var(--chat-jump-ink)] elevation-floating', docked ? 'sm:right-[calc(24rem+15px)]' : '')
             : cn('chat-hover-ring right-3 size-10 bg-[var(--chat-float)] text-[var(--chat-ink)] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', docked ? 'sm:right-[25.5rem]' : ''),
         newCount ? 'chat-pulse' : '',
         landing ? 'pointer-events-none opacity-0 transition-opacity duration-150' : '',
@@ -112,7 +112,7 @@ export function DeskSearch({ find, matches, at, title, isGroup, names, onFind, o
   return (
     <Panel title="Search messages" onClose={onClose}>
       <div className="p-3">
-        <label className="flex h-10 items-center gap-2 rounded-full bg-[var(--chat-search)] px-3.5 text-[var(--chat-meta)] focus-within:shadow-[0_0_0_3px_var(--chat-ring)]">
+        <label className="flex h-10 items-center gap-2 rounded-full bg-[var(--chat-search)] px-3.5 text-[var(--chat-meta)] focus-within:ring-3 ring-[var(--chat-ring)]">
           <Search className="size-[18px] shrink-0" aria-hidden />
           <input autoFocus value={find} onChange={(e) => onFind(e.target.value)} placeholder="Search" aria-label="Search the conversation" className="h-full min-w-0 flex-1 bg-transparent text-body text-[var(--chat-ink)] outline-none placeholder:text-[var(--chat-meta)]" />
         </label>

@@ -230,11 +230,11 @@ export function LocationPicker({ onSend, onClose }: { onSend: (p: Place) => void
   const nearList = near && point && near.for === `${point.lat.toFixed(3)},${point.lon.toFixed(3)}` ? near.list : []
   const results = words.length >= 3 && found?.for === words ? found.list : undefined
   const row = 'flex w-full items-center gap-3.5 px-4 py-2.5 text-left active:bg-[var(--chat-press)]'
-  const roundBtn = 'flex size-9 items-center justify-center rounded-full bg-[var(--chat-surface)] text-[var(--chat-ink)] shadow-[0_0.5px_1px_rgb(0_0_0/0.12)] active:opacity-60'
+  const roundBtn = 'flex size-9 items-center justify-center rounded-full bg-[var(--chat-surface)] text-[var(--chat-ink)] elevation-flat active:opacity-60'
   return (
     <div role="dialog" aria-modal="true" aria-label="Send location" className="chat fixed inset-0 z-[60]">
       <div className="absolute inset-0 bg-black/40" style={{ animation: 'chat-fade 200ms ease-out both' }} onClick={onClose} />
-      <div className="absolute inset-x-0 bottom-0 top-[max(0.75rem,var(--status-clear))] flex flex-col overflow-hidden rounded-t-card bg-[var(--chat-sheet)] text-[var(--chat-ink)]" style={{ animation: 'chat-sheet 320ms cubic-bezier(0.32,0.72,0,1) both' }}>
+      <div className="absolute inset-x-0 bottom-0 top-[max(0.75rem,var(--status-clear))] flex flex-col overflow-hidden rounded-t-card bg-[var(--chat-sheet)] text-[var(--chat-ink)]" style={{ animation: 'chat-sheet 300ms cubic-bezier(0.32,0.72,0,1) both' }}>
         <div className="flex items-center gap-2 px-3 pb-2 pt-3">
           <button type="button" onClick={onClose} className={roundBtn} aria-label="Cancel">
             <X className="size-5" />
@@ -271,14 +271,14 @@ export function LocationPicker({ onSend, onClose }: { onSend: (p: Place) => void
             {moved ? (
               <div className="pointer-events-none absolute left-1/2 top-1/2 z-[500] flex -translate-x-1/2 -translate-y-full flex-col items-center">
                 {/* The callout over the pin: a tap on it sends this place. */}
-                <button type="button" onClick={sendPin} className={cn('pointer-events-auto mb-1 max-w-[16rem] rounded-card bg-[var(--chat-surface)]/95 px-3 py-1.5 text-left shadow-md transition-opacity', moving ? 'opacity-60' : '')}>
+                <button type="button" onClick={sendPin} className={cn('pointer-events-auto mb-1 max-w-[16rem] rounded-card bg-[var(--chat-surface)]/95 px-3 py-1.5 text-left elevation-floating transition-opacity', moving ? 'opacity-60' : '')}>
                   <span className="block text-body font-medium text-[var(--chat-ink)]">Send this location</span>
                   <span className="block truncate text-fine text-[var(--chat-meta)]">{moving || !pinName ? 'Getting address…' : pinName.label ? [pinName.label, pinName.address].filter(Boolean).join(', ') : `${centre!.lat.toFixed(5)}, ${centre!.lon.toFixed(5)}`}</span>
                 </button>
                 <MapPin className={cn('size-10 fill-[var(--chat-ink)] text-[var(--chat-bg)] drop-shadow-md transition-transform', moving ? '-translate-y-2' : '')} strokeWidth={1.5} aria-hidden />
               </div>
             ) : null}
-            <div className="absolute right-2.5 top-2.5 z-[500] overflow-hidden rounded-card bg-[var(--chat-surface)]/95 shadow-md">
+            <div className="absolute right-2.5 top-2.5 z-[500] overflow-hidden rounded-card bg-[var(--chat-surface)]/95 elevation-floating">
               <button type="button" onClick={recentre} disabled={!here} className="flex size-11 items-center justify-center text-[var(--chat-ink)] disabled:opacity-35" aria-label="Back to where I am">
                 <Navigation className="size-5 fill-current" />
               </button>

@@ -170,7 +170,7 @@ export function MessageInfo({ item, read, readAt, bubble, onClose }: { item: Cha
           ))}
         </div>
       ) : (
-        <div className="mx-3 mt-3 rounded-[4px] bg-[var(--chat-info-card)] px-3 shadow-[0_1px_2px_rgb(0_0_0/0.14)]">
+        <div className="mx-3 mt-3 rounded-[4px] bg-[var(--chat-info-card)] px-3 elevation-flat">
           {rows.map((r, n) => (
             <div key={r.label} className={cn('py-3', n ? 'border-t border-[var(--chat-info-line)]' : '')}>
               <div className="flex items-center gap-2 text-body text-[var(--chat-ink)]">{icon(r.kind, 'size-[18px]', 'scale-[1.3]', 'text-[var(--chat-info-time)]')}<span className="ml-1">{r.label}</span></div>
