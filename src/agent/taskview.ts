@@ -5,7 +5,7 @@ import { pages } from '../pages/pages.ts'
 import { tasks, type Task } from '../db/repo.ts'
 import { pageLink } from '../web/hosts.ts'
 import { appLink } from './outbox.ts'
-import { TASK_LABEL, taskCan, type TaskRow, type TaskStatus, type TaskStep, type TaskView } from '../../shared/task.ts'
+import { TASK_LABEL, TASK_OUTCOME, taskCan, type TaskRow, type TaskStatus, type TaskStep, type TaskView } from '../../shared/task.ts'
 import type { SourceKind } from '../../shared/doc.ts'
 
 /** The address of a task's page. In a chat app it becomes a view link as the message goes (pages/views.ts). */
@@ -53,6 +53,8 @@ export async function taskView(userId: string, id: string): Promise<TaskView | u
     ...(t.offer ? { offer: t.offer } : {}),
     updates: updates.map((u) => ({ text: u.text, ...(u.sourceLabel ? { source: { label: u.sourceLabel, ...(u.sourceKind ? { kind: u.sourceKind as SourceKind } : {}) } } : {}), at: u.at.toISOString() })),
     ...(doc && doc.userId === userId ? { doc: { id: doc.id, title: doc.title, url: pageLink(doc) } } : {}),
+    ...((status === 'done' || status === 'failed') && t.result ? { result: t.result } : {}),
+    ...(status === 'waiting_on_user' && t.waitingFor ? { waitingFor: t.waitingFor } : {}),
     can: taskCan(status),
   }
 }
@@ -75,6 +77,8 @@ export function taskHtml(v: TaskView, timeZone: string, startInChat: string): st
   const parts = [`<p class="eyebrow">${esc(TASK_LABEL[v.status])}</p><h1>${esc(v.title)}</h1>`]
   if (v.why) parts.push(`<p class="lede">${esc(v.why)}</p>`)
   if (v.noticedAt) parts.push(`<p class="src">Noticed ${esc(day(v.noticedAt, timeZone))}</p>`)
+  if (v.result) parts.push(`<h2>${esc(v.status === 'failed' ? TASK_OUTCOME.failed : TASK_OUTCOME.done)}</h2><p>${esc(v.result)}</p>`)
+  if (v.waitingFor) parts.push(`<h2>${esc(TASK_OUTCOME.waiting)}</h2><p>${esc(v.waitingFor)}</p>`)
   if (v.steps.length) parts.push(`<h2>Suggested steps</h2><ul>${v.steps.map((s) => `<li>${esc(s.text)}</li>`).join('')}</ul>`)
   if (v.updates.length) parts.push(`<h2>Decisions and updates</h2><ul>${v.updates.map((u) => `<li><span>${esc(u.text)}</span> <span class="src">(${esc(u.source?.label ?? day(u.at, timeZone))})</span></li>`).join('')}</ul>`)
   if (v.doc) parts.push(`<h2>Resources</h2><ul><li>${esc(v.doc.title)}, a doc Impulse made for this</li></ul>`)

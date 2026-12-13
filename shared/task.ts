@@ -63,9 +63,19 @@ export interface TaskView extends TaskRow {
   offer?: string
   updates: TaskUpdate[]
   doc?: { id: string; title: string; url?: string }
+  /** What a finished or failed task came to, in Impulse's words. */
+  result?: string
+  /** What a task waiting on the person needs from them. */
+  waitingFor?: string
   /** What the person can do on it now. */
   can: { start: boolean; hide: boolean; done: boolean; remind: boolean }
 }
+
+/**
+ * The heading over what a task came to or waits for, the same on every page of it. A task made before task pages
+ * has only its title and this, so without it the page was empty (the owner, 2026-12-14).
+ */
+export const TASK_OUTCOME = { done: 'What Impulse did', failed: 'Why it stopped', waiting: 'What Impulse needs from you' } as const
 
 /** What may be done to a task in a given state. */
 export const taskCan = (s: TaskStatus): TaskView['can'] => ({
