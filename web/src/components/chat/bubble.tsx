@@ -641,7 +641,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
   if (emojiOnly) {
     body = (
       <div className="px-1">
-        <span className="text-5xl leading-tight">{item.text}</span>
+        <span className="text-[48px] leading-tight">{item.text}</span>
         <span className={cn('mt-0.5 flex', mine ? 'justify-end' : '')}><Meta at={item.at} status={mine ? status : undefined} /></span>
       </div>
     )

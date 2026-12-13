@@ -118,7 +118,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
       const top = li.offsetTop
       now.set(id, top)
       const was = tops.current.get(id)
-      if (was !== undefined && was !== top) li.animate([{ transform: `translateY(${was - top}px)` }, { transform: 'none' }], { duration: 220, easing: 'ease-out' })
+      if (was !== undefined && was !== top) li.animate([{ transform: `translateY(${was - top}px)` }, { transform: 'none' }], { duration: 200, easing: 'ease-out' })
     }
     tops.current = now
   }, [shown.map((c) => c.id).join()]) // eslint-disable-line react-hooks/exhaustive-deps

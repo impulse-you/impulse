@@ -14,7 +14,7 @@ export function NotFound() {
       </header>
       <main id="main" className="flex flex-col items-center">
       <p className="text-small tracking-wide text-ink-faint">Error 404</p>
-      <h1 className="mt-3 font-serif text-title leading-tight sm:text-4xl">This page isn't here.</h1>
+      <h1 className="mt-3 font-serif text-title leading-tight">This page isn't here.</h1>
       <p className="mt-3 max-w-sm text-ink-soft">The link may be old, or the address may have a typo.</p>
       <div className="mt-8 flex flex-col items-center gap-3">
         <Link to="/settings" className="inline-flex h-11 items-center rounded-full bg-ink px-6 text-small font-medium text-paper hover:opacity-90">

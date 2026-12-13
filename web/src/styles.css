@@ -33,6 +33,11 @@
   /* Where the list comes to sit beside the conversation: 900 pixels, so a tablet held upright is laid out as a phone
      is. The same number as lib/width.ts (tests/width.test.ts holds them equal). Every `sm:` class follows it. */
   --breakpoint-sm: 56.25rem;
+  /* Tailwind's own corners, text sizes and shadows are switched off, so `rounded-lg`, `text-sm` or `shadow-md` make
+     nothing and every one comes from the scales below (issue #394). */
+  --radius-*: initial;
+  --text-*: initial;
+  --shadow-*: initial;
   /* The design system's scales, the same numbers as shared/tokens.ts (tests/tokens.test.ts holds them equal, and
      docs/design.md says what each is for). None takes a name Tailwind already uses, so no existing class changes. */
   --radius-round: 9999px;

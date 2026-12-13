@@ -101,8 +101,10 @@ export function scanWeb(text: string): Partial<Record<Kind, number>> {
   // Tailwind's bracketed animation (`animate-[rise-in_160ms_ease-out]`): its time is a duration like any other.
   for (const m of src.matchAll(/(?<![\w-])animate-\[([^\]\s]+)\]/g)) for (const t of m[1]!.matchAll(/(?:^|_)(\d+(?:\.\d+)?m?s)(?=_|$)/g)) if (!TIMES.has(ms(t[1]!))) add('motion', m[0], ms(t[1]!))
   for (const m of src.matchAll(/(?<![\w-])ease-\[([^\]\s]+)\]/g)) if (!fromScale(m[1]!)) add('motion', String(m?.[0] ?? ''))
+  // An animation started in code (`el.animate(frames, { duration: 220 })`): its time is a duration too.
+  for (const m of src.matchAll(/\bduration:\s*(\d+)\b/g)) if (Number(m[1]) !== 0 && !TIMES.has(Number(m[1]))) add('motion', m[0], Number(m[1]))
   // Inline styles: numbers for corners and sizes, and times in a transition or an animation.
-  for (const m of src.matchAll(/\bborderRadius:\s*(-?\d+(?:\.\d+)?)\b/g)) if (!RADII.has(Number(m[1]))) add('radius', m[0], Number(m[1]))
+  for (const m of src.matchAll(/\bborderRadius:\s*['"`]?(-?\d+(?:\.\d+)?)(?:px)?\b/g)) if (!RADII.has(Number(m[1])) && Number(m[1]) < RADIUS.round) add('radius', m[0], Number(m[1]))
   for (const m of src.matchAll(/\bfontSize:\s*(-?\d+(?:\.\d+)?)\b/g)) if (!SIZES.has(Number(m[1]))) add('text', m[0], Number(m[1]))
   for (const m of src.matchAll(/\b(?:transition|animation)(?:Duration)?:\s*['`"]([^'`"]+)['`"]/g)) for (const t of m[1]!.matchAll(/(\d+(?:\.\d+)?m?s)\b/g)) if (!TIMES.has(ms(t[1]!)) && ms(t[1]!) !== 0) add('motion', m[0], ms(t[1]!))
   return n
@@ -149,7 +151,7 @@ export function scanApp(text: string): Partial<Record<Kind, number>> {
     n[kind] = (n[kind] ?? 0) + 1
     seen.push({ kind, what })
   }
-  for (const m of src.matchAll(/\b(?:border(?:Top|Bottom)?(?:Left|Right)?Radius):\s*(-?\d+(?:\.\d+)?)\b/g)) if (!RADII.has(Number(m[1])) && Number(m[1]) !== 0) add('radius', m[0], Number(m[1]))
+  for (const m of src.matchAll(/\b(?:border(?:Top|Bottom)?(?:Left|Right)?Radius):\s*(-?\d+(?:\.\d+)?)\b/g)) if (!RADII.has(Number(m[1])) && Number(m[1]) !== 0 && Number(m[1]) < RADIUS.round) add('radius', m[0], Number(m[1]))
   for (const m of src.matchAll(/\bfontSize:\s*(\d+(?:\.\d+)?)\b/g)) if (!SIZES.has(Number(m[1]))) add('text', m[0], Number(m[1]))
   for (const m of src.matchAll(/\b(?:padding|margin)(?:Horizontal|Vertical|Top|Bottom|Left|Right)?:\s*(-?\d+(?:\.\d+)?)\b|\b(?:gap|rowGap|columnGap):\s*(\d+(?:\.\d+)?)\b/g)) {
     const v = Math.abs(Number(m[1] ?? m[2]))

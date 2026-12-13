@@ -34,6 +34,7 @@ test('the count sees what is off the scales and lets through what is on them', (
   assert.deepEqual(scanWeb(`"pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[calc(var(--status-clear)+4.25rem)] mt-[12vh]"`), {})
   assert.deepEqual(scanWeb(`"animate-[rise-in_160ms_ease-out] animate-[fade-in_150ms_ease-out] animate-[blink_0.5s_infinite]"`), { motion: 1, drawn: 1 })
   assert.deepEqual(scanWeb(`style={{ borderRadius: 14, fontSize: 15, transition: 'opacity 260ms' }}`), { text: 1, motion: 1 })
+  assert.deepEqual(scanWeb(`el.animate([{ borderRadius: '10px' }], { duration: 220 })`), { radius: 1, motion: 1 }, 'an animation started in code counts too')
   assert.deepEqual(scanWeb(`// as rounded-lg would\n/* text-sm here */ {/* shadow-md */} 'rounded-card'`), {}, 'a class named in a comment is not counted')
   assert.deepEqual(scanCss(`.a { border-radius: 22px; font-size: 13px; box-shadow: var(--elevation-flat); transition: opacity 0.18s; } /* border-radius: 3px */ .b { --radius-card: 14px; --chat-shadow: 0 1px 2px black; box-shadow: 0 0 0 1px red; } .c { box-shadow: 0 2px 8px black; animation-duration: 0.01ms; font-size: 16px !important; }`), { text: 1, motion: 1, shadow: 2 }, 'a hairline ring is a line, and reduced motion and an important 16 are fine')
   assert.deepEqual(scanApp(`{ borderRadius: 22, fontSize: 30, padding: 16, gap: 10, marginTop: -6, duration: 200 }`), { space: 2 })

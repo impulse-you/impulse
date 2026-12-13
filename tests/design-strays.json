@@ -26,11 +26,11 @@
   "web/src/components/chat/wa-icons.tsx": {
     "drawn": 1
   },
+  "web/src/lib/haptics.ts": {
+    "drawn": 1
+  },
   "web/src/routes/admin.tsx": {
     "drawn": 2
-  },
-  "web/src/routes/not-found.tsx": {
-    "drawn": 1
   },
   "web/src/routes/signin.tsx": {
     "drawn": 1
