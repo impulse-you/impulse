@@ -76,7 +76,7 @@ export function taskHtml(v: TaskView, timeZone: string, startInChat: string): st
   if (v.why) parts.push(`<p class="lede">${esc(v.why)}</p>`)
   if (v.noticedAt) parts.push(`<p class="src">Noticed ${esc(day(v.noticedAt, timeZone))}</p>`)
   if (v.steps.length) parts.push(`<h2>Suggested steps</h2><ul>${v.steps.map((s) => `<li>${esc(s.text)}</li>`).join('')}</ul>`)
-  if (v.updates.length) parts.push(`<h2>Decisions and updates</h2><ul>${v.updates.map((u) => `<li><span>${esc(u.text)}</span> <span class="src">(${esc([u.source?.label, day(u.at, timeZone)].filter(Boolean).join(', '))})</span></li>`).join('')}</ul>`)
+  if (v.updates.length) parts.push(`<h2>Decisions and updates</h2><ul>${v.updates.map((u) => `<li><span>${esc(u.text)}</span> <span class="src">(${esc(u.source?.label ?? day(u.at, timeZone))})</span></li>`).join('')}</ul>`)
   if (v.doc) parts.push(`<h2>Resources</h2><ul><li>${esc(v.doc.title)}, a doc Impulse made for this</li></ul>`)
   if (v.offer && v.can.start) parts.push(`<div class="note"><b>Once it starts</b>${esc(v.offer)} ${esc(startInChat)}</div>`)
   return `<div class="doc">${parts.join('')}</div>`

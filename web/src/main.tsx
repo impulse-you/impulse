@@ -169,10 +169,17 @@ const retiredMemory = createRoute({ getParentRoute: () => workspace, path: '/set
 // Impulse. Its address lands on Settings.
 const retiredReminders = createRoute({ getParentRoute: () => workspace, path: '/settings/reminders', beforeLoad: () => { throw redirect({ to: '/settings', replace: true }) } })
 const vault = createRoute({ getParentRoute: () => workspace, path: '/vault', component: Vault })
+// What Impulse is doing and suggests (R2.22), and each task's own page, which a link in a message opens.
+const tasksList = createRoute({ getParentRoute: () => workspace, path: '/tasks', component: lazyRouteComponent(() => import('./routes/tasks'), 'TasksPage') })
+const TaskPage = lazyRouteComponent(() => import('./routes/tasks'), 'TaskPage')
+const task = createRoute({ getParentRoute: () => workspace, path: '/t/$id', component: function Task() {
+  const { id } = task.useParams()
+  return <TaskPage id={id} />
+} })
 const connections = createRoute({ getParentRoute: () => workspace, path: '/connections', component: Connections })
 const admin = createRoute({ getParentRoute: () => workspace, path: '/admin', component: Admin })
 
-const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, connectWa, linkICloud, shortcut, profile, getStarted, retiredStep, invite, pageShare, index, workspace.addChildren([chat, joinGroup, topicChat, groupChat, chats, settings, ...settingsPages, retiredMemory, retiredReminders, vault, connections, admin])])
+const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, connectWa, linkICloud, shortcut, profile, getStarted, retiredStep, invite, pageShare, index, workspace.addChildren([chat, joinGroup, topicChat, groupChat, chats, settings, ...settingsPages, retiredMemory, retiredReminders, vault, tasksList, task, connections, admin])])
 /** Something in a page broke while drawing. Say so plainly and offer the way out, not a blank screen. */
 function Broken({ reset }: { reset: () => void }) {
   return (
