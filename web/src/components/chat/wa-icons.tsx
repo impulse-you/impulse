@@ -38,7 +38,7 @@ export const SymbolDelete = symbol('M280-120q-33 0-56.5-23.5T200-200v-520h-40v-8
 export const SymbolPlay = symbol('M320-200v-560l440 280-440 280Z', 'play')
 /** The jump-down button's arrows on Android, as WhatsApp's: Material's "keyboard double arrow down" (Apache 2.0). */
 export const SymbolDoubleDown = symbol('M480-200 240-440l56-56 184 183 184-183 56 56-240 240Zm0-240L240-680l56-56 184 183 184-183 56 56-240 240Z', 'double-down')
-/** WhatsApp Web's jump-down arrow, rounded: Material's "keyboard arrow down", rounded (Apache 2.0). */
+/** WhatsApp Web's jump-down arrow, rounded: Material's "keyboard arrow down", rounded-[4px] (Apache 2.0). */
 export const SymbolArrowDownRounded = symbol('M480-361q-8 0-15-2.5t-13-8.5L268-556q-11-11-11-28t11-28q11-11 28-11t28 11l156 156 156-156q11-11 28-11t28 11q11 11 11 28t-11 28L508-372q-6 6-13 8.5t-15 2.5Z', 'arrow-down-rounded')
 /** WhatsApp Web's attach "+": two strokes 2 thick across 16 (the owner's WhatsApp Web, 2026-12-04). */
 export const SymbolAdd = symbol('M440-440H200v-80h240v-240h80v240h240v80H520v240h-80v-240Z', 'add')
@@ -104,7 +104,7 @@ export function GroupFace({ picture, size }: { picture?: string; size: 'sm' | 'm
 
 /**
  * A paper plane fitted to WhatsApp's send glyph on the owner's screenshots, rendered and scored against its pixels
- * until the two differ only on their anti-aliased edges (2026-12-04): a rounded triangle with a wedge cut into its
+ * until the two differ only on their anti-aliased edges (2026-12-04): a rounded-[4px] triangle with a wedge cut into its
  * back, drawn about the button's centre so it sits where WhatsApp's does.
  */
 function plane(p: { box: number; lx: number; tx: number; h: number; cy: number; nx: number; r: number; nw: number }) {

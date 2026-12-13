@@ -265,7 +265,7 @@ export function SignIn({ mode }: { mode: 'signin' | 'start' }) {
           {LEGAL_LINKS.map((l, i) => (
             <Fragment key={l.path}>
               {i === 0 ? '' : i === LEGAL_LINKS.length - 1 ? ' and ' : ', '}
-              <a className="rounded py-1.5 underline" href={`${site}${l.path}`}>{l.label}</a>
+              <a className="rounded-[4px] py-1.5 underline" href={`${site}${l.path}`}>{l.label}</a>
             </Fragment>
           ))}
           {LEGAL_TAIL}

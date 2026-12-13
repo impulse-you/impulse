@@ -166,7 +166,7 @@ function Inline({ text, find }: { text: string; find?: string }) {
     return (
       <span key={key}>
         {s.slice(0, at)}
-        <mark className="rounded bg-[color-mix(in_srgb,currentColor_20%,transparent)] text-inherit">{s.slice(at, at + find.length)}</mark>
+        <mark className="rounded-[4px] bg-[color-mix(in_srgb,currentColor_20%,transparent)] text-inherit">{s.slice(at, at + find.length)}</mark>
         {mark(s.slice(at + find.length), key + 'm')}
       </span>
     )
@@ -182,7 +182,7 @@ function Inline({ text, find }: { text: string; find?: string }) {
           styled(p.text).map((s, j) => {
             const k = `${i}-${j}`
             const body = mark(s.text, k)
-            if (s.code) return <code key={k} className="rounded bg-[var(--chat-press)] px-1 font-mono text-[0.9em]">{body}</code>
+            if (s.code) return <code key={k} className="rounded-[4px] bg-[var(--chat-press)] px-1 font-mono text-[0.9em]">{body}</code>
             if (s.b) return <strong key={k}>{body}</strong>
             if (s.i) return <em key={k}>{body}</em>
             if (s.s) return <s key={k}>{body}</s>
@@ -264,7 +264,7 @@ function Gallery({ files, onOpen, meta, sending, top, bottom, flush }: { files: 
   const { ratio } = pictureSize(files)
   return (
     // A card's inset inside the bubble's edge (--qi): the bubble a thin rim around it. Flush, it runs to the edges
-    // and is rounded only where it meets the bubble's own corners.
+    // and is rounded-[4px] only where it meets the bubble's own corners.
     <div className={cn('relative overflow-hidden', flush ? cn('-mx-[var(--bx)]', top ? '-mt-[var(--by)] rounded-t-[var(--br)]' : '', bottom ? '-mb-[var(--bb)] rounded-b-[var(--br)]' : '') : cn('-mx-[calc(var(--bx)_-_var(--qi))]', cardCorners(top, bottom), top ? '-mt-[calc(var(--by)_-_var(--qi))]' : '', bottom ? '-mb-[calc(var(--bb)_-_var(--qi))]' : ''), one ? '' : 'grid grid-cols-2 gap-0.5')}>
       {shown.map((f, i) => (
         <button
@@ -421,7 +421,7 @@ function LinkCard({ p, mine, bleed }: { p: NonNullable<ChatItem['preview']>; min
   )
 }
 
-// A bubble has no tail (issue #363): it is a rounded shape on the paper, as in the Android app. WhatsApp's tails,
+// A bubble has no tail (issue #363): it is a rounded-[4px] shape on the paper, as in the Android app. WhatsApp's tails,
 // traced here from the owner's screenshots, went with WhatsApp's colours.
 
 /** The share shortcut's arrow on an iPhone: a filled arrow turning up and to the right, as WhatsApp's. */
@@ -584,7 +584,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       // A note of what happened (a group made, someone joined): room above and below, as WhatsApp gives it, so it
       // never sits against the date over it; on an iPhone in the date pill's look.
       <div className="my-2 flex justify-center px-3">
-        {/* WhatsApp's (the owner's group screenshots, 2026-12-04): on a phone a white rounded box with dark words; on a
+        {/* WhatsApp's (the owner's group screenshots, 2026-12-04): on a phone a white rounded-[4px] box with dark words; on a
             computer WhatsApp Web's, read from its page: small muted words on its date chip's colour, its message shadow. */}
         <span className={cn('text-center', web ? 'rounded-full bg-[var(--chat-note-web)] px-3 pb-2 pt-1 text-fine leading-[16px] text-[var(--chat-note-web-ink)] elevation-flat' : 'rounded-full bg-[var(--chat-in)] px-3 py-1 text-small leading-snug text-[var(--chat-ink)] elevation-flat')}>{item.text}</span>
       </div>

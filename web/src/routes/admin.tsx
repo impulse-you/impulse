@@ -191,7 +191,7 @@ function Funnel({ steps }: { steps: Metrics['funnel'] }) {
         return (
           <li key={s.step} className="grid grid-cols-[9.5rem_1fr_5.5rem] items-center gap-3 text-small">
             <span className="text-ink-soft">{s.step}</span>
-            <span className="block h-4 rounded-r" style={{ width: `${Math.max(s.people ? 1.5 : 0, (s.people / first) * 100)}%`, background: BLUE }} title={`${s.people} of ${first}`} />
+            <span className="block h-4 rounded-r-[4px]" style={{ width: `${Math.max(s.people ? 1.5 : 0, (s.people / first) * 100)}%`, background: BLUE }} title={`${s.people} of ${first}`} />
             <span className="text-right tabular-nums"><span className="font-medium">{s.people}</span>{i ? <span className="text-ink-faint"> · {prev ? Math.round((s.people / prev) * 100) : 0}%</span> : null}</span>
           </li>
         )
@@ -223,7 +223,7 @@ function Retention({ cohorts }: { cohorts: Metrics['cohorts'] }) {
                 const v = c.weeks[w]
                 if (v === undefined) return <td key={w} />
                 const step = Math.min(RAMP.length - 1, Math.floor(v / (100 / RAMP.length)))
-                return <td key={w} className={cn('rounded px-2 py-1.5 text-center', step >= 3 ? 'text-white' : 'text-neutral-900')} style={{ background: v === 0 ? 'var(--color-mist)' : RAMP[step] }} title={`${v}% of ${c.size} wrote in week +${w}`}>{v}%</td>
+                return <td key={w} className={cn('rounded-[4px] px-2 py-1.5 text-center', step >= 3 ? 'text-white' : 'text-neutral-900')} style={{ background: v === 0 ? 'var(--color-mist)' : RAMP[step] }} title={`${v}% of ${c.size} wrote in week +${w}`}>{v}%</td>
               })}
             </tr>
           ))}

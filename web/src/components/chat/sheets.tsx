@@ -120,7 +120,7 @@ export function MessageInfo({ item, read, readAt, bubble, onClose }: { item: Cha
     )
   if (habits() === 'ios')
     // An iPhone, as WhatsApp's (the owner's recording, measured at 3x): the day and the message on the wallpaper, then a
-    // rounded card 16 from the sides, its rows 51 tall: the ticks and Read or Delivered, the time at the right (three
+    // rounded-[4px] card 16 from the sides, its rows 51 tall: the ticks and Read or Delivered, the time at the right (three
     // small rings where there is none); and the app it went through.
     return (
       <Panel title="Message info" onClose={onClose} headClass="bg-[var(--chat-info-page-ios)]" className="bg-[var(--chat-info-page-ios)]">
@@ -216,7 +216,7 @@ export function MediaPanel({ items, onClose, onOpen }: { items: ChatItem[]; onCl
           <div className="divide-y divide-[var(--chat-line)] bg-[var(--chat-surface)]">
             {docs.map(({ f, at }) => (
               <a key={f.url} href={f.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 px-4 py-3">
-                <span className="flex h-10 w-8 items-center justify-center rounded border border-[var(--chat-line)] text-[9px] font-bold text-[var(--chat-ink-soft)]">{fileType(f)}</span>
+                <span className="flex h-10 w-8 items-center justify-center rounded-[4px] border border-[var(--chat-line)] text-[9px] font-bold text-[var(--chat-ink-soft)]">{fileType(f)}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-body">{f.name ?? 'Document'}</span>
                   <span className="text-fine text-[var(--chat-meta)]">{dayLabel(at)}</span>
