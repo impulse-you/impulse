@@ -16,6 +16,9 @@ export const RETENTION = {
   jobsDone: 7, seenEvents: 30, initiativeChecks: 90, spendCalls: 30, learning: 90,
   browserSessions: 365, exportRows: 365, closedLoops: 365, confirmCodes: 1, expired: 1, googleMail: 90, googleEventsPast: 14, batchCallsDone: 7,
   phoneContacts: 90,
+  // A doc or page Impulse made unasked (a check-in, the brief) that its owner never opened: removed after 60 days
+  // without a change. One they opened is kept like any page, until the account goes.
+  unopenedDocs: 60,
 }
 const BATCH = () => Number(process.env.IMPULSE_RETENTION_BATCH) || 5_000
 const BATCHES = () => Number(process.env.IMPULSE_RETENTION_BATCHES) || 200
@@ -92,7 +95,33 @@ const RULES = {
   closedLoops: `DELETE FROM open_loops WHERE id IN (SELECT id FROM open_loops WHERE closed_at < now() - interval '${RETENTION.closedLoops} days' LIMIT $1 FOR UPDATE SKIP LOCKED)`,
 } as const
 
-export type PassResult = Record<keyof typeof RULES | 'exportFiles', number>
+export type PassResult = Record<keyof typeof RULES | 'exportFiles' | 'unopenedDocs', number>
+
+/**
+ * Removes the pages Impulse made unasked that nobody opened in RETENTION.unopenedDocs days, up to `batch` of them:
+ * their stored files first (what it wrote and its picture), then the row, so a file that fails to go keeps its row
+ * for the next pass. Served by pages_unasked_unopened. Only the leading copy runs the pass.
+ */
+async function removeUnopenedDocs(batch: number, removeFile: (key: string) => Promise<void>): Promise<number> {
+  const { rows } = await db().query<{ id: string; r2_key: string; image_key: string | null }>(
+    `SELECT id, r2_key, image_key FROM pages WHERE made_unasked AND opened_at IS NULL AND updated_at < now() - interval '${RETENTION.unopenedDocs} days' ORDER BY updated_at LIMIT $1`,
+    [batch],
+  )
+  let removed = 0
+  for (const r of rows) {
+    try {
+      await removeFile(r.r2_key)
+      if (r.image_key) await removeFile(r.image_key)
+    } catch (err) {
+      console.error('[retention] unopened doc', r.id, String(err).slice(0, 200))
+      continue
+    }
+    // Opened in the very moment its file went: the row stays, and the link says the page is no longer here.
+    const d = await db().query(`DELETE FROM pages WHERE id = $1 AND opened_at IS NULL`, [r.id])
+    removed += d.rowCount ?? 0
+  }
+  return removed
+}
 
 /**
  * Removes the zip of each export past its expires_at, then marks its row expired, up to `batch` of them. The file
@@ -121,13 +150,18 @@ export async function retentionPass(o: { batch?: number; maxBatches?: number; re
   const maxBatches = o.maxBatches ?? BATCHES()
   const out: PassResult = {
     jobs: 0, deadJobs: 0, staleTurns: 0, seenEvents: 0, initiativeChecks: 0, learningCases: 0, taskOutcomes: 0, oldLessons: 0, spendRolledUp: 0,
-    browserSessions: 0, exportRows: 0, confirmCodes: 0, googleMail: 0, googleEvents: 0, batchCalls: 0, exportFiles: 0,
+    browserSessions: 0, exportRows: 0, confirmCodes: 0, googleMail: 0, googleEvents: 0, batchCalls: 0, exportFiles: 0, unopenedDocs: 0,
     sessions: 0, secureLinks: 0, passkeyChallenges: 0, limits: 0, connectLinks: 0, closedLoops: 0, phoneContacts: 0,
   }
   // Export files first, so a row whose file has just gone is not left for a pass a year away.
   for (let i = 0; i < maxBatches; i++) {
     const took = await removeExportFiles(batch, o.removeFile ?? deleteObject)
     out.exportFiles += took
+    if (took < batch) break
+  }
+  for (let i = 0; i < maxBatches; i++) {
+    const took = await removeUnopenedDocs(batch, o.removeFile ?? deleteObject)
+    out.unopenedDocs += took
     if (took < batch) break
   }
   for (const [rule, statement] of Object.entries(RULES) as Array<[keyof typeof RULES, string]>) {

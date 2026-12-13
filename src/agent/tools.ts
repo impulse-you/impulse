@@ -22,6 +22,8 @@ import { orm, q } from '../db/pool.ts'
 import { featureAccess } from '../db/schema.ts'
 import { isOwnPhoto, ownPhotoOn, PAGE_GUIDE, pages } from '../pages/pages.ts'
 import { pageDataTool } from '../pages/store.ts'
+import { docTools } from '../pages/doctools.ts'
+import { identifying, notForLockScreen } from '../memory/sensitive.ts'
 import { pagePdf } from '../pages/pdf.ts'
 import { createLink } from './links.ts'
 import { mediaUrl } from '../storage/media.ts'
@@ -510,9 +512,16 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       description: `Make a web page (a plan, an itinerary, a comparison, a guide, a dashboard, a list) and get its link. ${PAGE_GUIDE} image is the id of one picture for the top of the page and the link's card: one you made with make_image (1536x1024) or one they sent. public: true when nothing on the page is personal (a meal plan, a guide, things anyone can look up), so the link opens with one tap and shows its card; leave it private (they sign in to open it) when it holds their bookings, addresses, money or accounts. A page whose picture is one of their own photos is made private and they are asked whether it may be public; it becomes public only with their yes (edit_page with approval_id).`,
       input_schema: { type: 'object', properties: { title: { type: 'string' }, html: { type: 'string' }, summary: { type: 'string' }, image: { type: 'string' }, public: { type: 'boolean' } }, required: ['title', 'html'], additionalProperties: false },
       async run(i) {
+        // What a page shows on its card is kept like any text a model wrote: never a number that identifies or pays.
+        const id = identifying(`${i.title ?? ''} ${i.summary ?? ''}`)
+        if (id) return `Not made: its title or summary holds ${id}. Leave it out.`
+        // A page made when Impulse speaks first is private, and its title may show on a locked screen.
+        const unasked = !!state.speaksFirst
+        const lock = unasked ? notForLockScreen(String(i.title ?? '')) : undefined
+        if (lock) return `Not made: you started this yourself, so its title may show on their locked screen, and it names ${lock.why}${lock.word ? ` ("${lock.word}")` : ''}. Give it a plain title.`
         // A photo of theirs goes on a page anyone can open only with their yes to that page and that photo.
-        const photo = !!i.public && !!str(i.image) && (await isOwnPhoto(str(i.image)!))
-        const p = await pages.create(user.id, String(i.title), String(i.html), { isPublic: !!i.public && !photo, ...(str(i.summary) ? { summary: str(i.summary)! } : {}), ...(str(i.image) ? { image: str(i.image)! } : {}), ...(firstName(user) ? { madeFor: firstName(user)! } : {}) })
+        const photo = !!i.public && !unasked && !!str(i.image) && (await isOwnPhoto(str(i.image)!))
+        const p = await pages.create(user.id, String(i.title), String(i.html), { isPublic: !!i.public && !photo && !unasked, ...(unasked ? { madeUnasked: true } : {}), ...(str(i.summary) ? { summary: str(i.summary)! } : {}), ...(str(i.image) ? { image: str(i.image)! } : {}), ...(firstName(user) ? { madeFor: firstName(user)! } : {}) })
         return photo ? `Page ${p.id}: ${p.url}\n${await askPublic(p.id, String(i.title), p.imageKey!)}` : `Page ${p.id}: ${p.url}`
       },
     },
@@ -574,6 +583,7 @@ export function mainTools(user: User, state: TurnState): Tool[] {
       },
     },
     pageDataTool(user.id),
+    ...docTools(user.id, { unasked: () => !!state.speaksFirst, ...(firstName(user) ? { madeFor: firstName(user)! } : {}) }),
     {
       name: 'send_voice_note',
       description: 'Reply with a voice note, only when the person asks to hear your reply spoken. A voice note from them is answered in text, like any chat. Write the words as you would say them. It can be as long as they ask for (a briefing, a story, a podcast of many minutes): a long one is read in parts and joined. style sets language, accent and tone for this note, e.g. "Hindi", "Indian English accent, warm"; leave it out to use the accent they chose or the one where they live.',

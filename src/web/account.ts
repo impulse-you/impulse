@@ -7,7 +7,7 @@
 // contact's, with the person named only as a deleted account.
 import { jobsQueued } from '../db/wake.ts'
 import { and, eq, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm'
-import { orm, tx } from '../db/pool.ts'
+import { db, orm, tx } from '../db/pool.ts'
 import { changed } from '../db/changes.ts'
 import * as t from '../db/schema.ts'
 import { pages } from '../pages/pages.ts'
@@ -35,6 +35,10 @@ import { BIRTHDAY } from '../schedule/list.ts'
  * (google_mail, google_events) and their push watches (google_watches). They can be connected again at any time.
  */
 export async function deleteImportedData(userId: string) {
+  // Docs Impulse wrote from their mail, calendar or Drive (pages/doc.ts) hold what was read there. Their files go
+  // first, while the rows still name them: the account erase finds a page's files only through its row.
+  const { rows: docs } = await db().query<{ id: string }>(`SELECT id FROM pages WHERE user_id = $1 AND from_account`, [userId])
+  if (config.r2.bucket) for (const { id } of docs) for (const p of [`pages/${id}.`, `pages/${id}-`, `pages/${id}/`]) await deletePrefix(p)
   // Google is told to stop pushing for these accounts first (connect/push.ts), in a few seconds at most.
   await (await import('../connect/push.ts')).stopWatchesFirst(userId)
   await tx(async (c) => {
@@ -52,6 +56,7 @@ export async function deleteImportedData(userId: string) {
     await c.query(`DELETE FROM schedules WHERE user_id = $1 AND (kind = $2 OR payload->>'from' = 'mail')`, [userId, BIRTHDAY])
     // Orders read from their mail are imported too. Those Impulse placed for them are its own record, and stay.
     await c.query(`DELETE FROM orders WHERE user_id = $1 AND source = 'mail'`, [userId])
+    await c.query(`DELETE FROM pages WHERE user_id = $1 AND from_account`, [userId])
     await c.query(`DELETE FROM connectors WHERE user_id = $1`, [userId])
     await c.query(`UPDATE users SET profile_due_at = now() WHERE id = $1`, [userId])
     // A profile or habits rewrite asked before this, whose answer is already back, is refused (memory/forgotten.ts).

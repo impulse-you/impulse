@@ -311,7 +311,7 @@ export async function pageFiles(u: User, c: Clock): Promise<File[]> {
     for (const [name, data] of drawn?.pictures ?? []) files.push({ path: `${folder}/${name}`, content: data })
     if (entered.has(p.id)) files.push({ path: `${folder}/entered.json`, content: JSON.stringify(entered.get(p.id), null, 2) + '\n' })
     rows.push([
-      [p.title, p.summary, p.kind === 'guide' ? 'A hotel guide' : '', p.madeFor ? `Made for ${p.madeFor}` : ''].filter(Boolean).map((s) => s!.replace(/[.\s]+$/, '')).join('. '),
+      [p.title, p.summary, p.kind === 'guide' ? 'A hotel guide' : p.kind === 'doc' ? 'A doc, each line with where it came from' : '', p.madeFor ? `Made for ${p.madeFor}` : ''].filter(Boolean).map((s) => s!.replace(/[.\s]+$/, '')).join('. '),
       html ? `${folder}/index.html` : 'No longer kept',
       [
         p.isPublic ? (p.publicUntil ? `Anyone with the link until ${c.day(p.publicUntil)}, then only you` : 'Anyone with the link') : 'Only you',

@@ -502,8 +502,19 @@ export const pages = pgTable("pages", {
 	imageKey: text("image_key"),
 	// Who it was made for, as the page shows it: a first name, or a group's name.
 	madeFor: text("made_for"),
-	// "page" is HTML the agent wrote; "guide" is a hotel guide, kept as data and drawn by its own renderer.
+	// "page" is HTML the agent wrote; "guide" is a hotel guide, kept as data and drawn by its own renderer; "doc" is a
+	// document of sourced lines (shared/doc.ts), also kept as data, so every line says how it is known.
 	kind: text().default('page').notNull(),
+	// Made in a wake where Impulse spoke first (a check-in, the morning brief): always private, its link carries no
+	// title, and if it is never opened it is removed after RETENTION.unopenedDocs days (db/retention.ts).
+	madeUnasked: boolean("made_unasked").default(false).notNull(),
+	// When its owner first opened it (signed in, or through a view link). A doc made unasked that was opened is kept.
+	openedAt: timestamp("opened_at", { precision: 3, mode: 'date' }),
+	// Read from a connected account (mail, calendar, Drive): "Delete imported data" removes it.
+	fromAccount: boolean("from_account").default(false).notNull(),
+	// The calendar event a doc was made for (its Google event id), so "this event already has a doc" and "this event
+	// moved" are one indexed read, never a guess from titles.
+	sourceRef: text("source_ref"),
 	// A guide is public by link until its check-in day; from then on only its owner may open it.
 	publicUntil: timestamp("public_until", { precision: 3, mode: 'date' }),
 	// Its owner locked what is entered on it: anyone with the link can still read it, only the owner can change it.
@@ -518,6 +529,11 @@ export const pages = pgTable("pages", {
 			name: "pages_user_id_fkey"
 		}).onUpdate("cascade").onDelete("cascade"),
 	index("pages_user_id").on(table.userId),
+	index("pages_user_id_source_ref").on(table.userId, table.sourceRef).where(sql`source_ref IS NOT NULL`).concurrently(),
+	// Counting the docs made unasked today for one person, and finding those never opened for the retention sweep.
+	index("pages_unasked_created").on(table.userId, table.createdAt).where(sql`made_unasked`).concurrently(),
+	// The retention sweep's docs made unasked and never opened, oldest first (db/retention.ts unopenedDocs).
+	index("pages_unasked_unopened").on(table.updatedAt).where(sql`made_unasked AND opened_at IS NULL`).concurrently(),
 ]);
 
 /**

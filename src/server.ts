@@ -405,6 +405,7 @@ route('GET', '/p/:id', async (_req, res, ctx) => {
   }
   const stored = await pages.html(page)
   const owner = ctx.user?.id === page.userId
+  if (owner && !page.openedAt) await pages.opened(page.id).catch((err) => console.warn('[pages] could not note an open', err))
   const entered = stored === undefined ? undefined : await enteredFor(page, owner)
   const html = stored === undefined ? undefined : render(page, stored, { timeZone: (await users.byId(page.userId).catch(() => undefined))?.timeZone, owner, ...(entered ? { entered } : {}), ...(await bookReach(page)) })
   if (!html) return send(res, 404, notFoundHtml('This page isn’t here.', 'The link may be old, or the page may have been removed.'), 'text/html; charset=utf-8')
@@ -439,7 +440,8 @@ const guidePolicy = () => {
   const app = new URL(config.publicUrl).origin
   return `sandbox allow-popups allow-popups-to-escape-sandbox allow-top-navigation-to-custom-protocols; default-src 'none'; img-src ${app} data:; font-src ${app}; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
 }
-const policyFor = (page: PageRow) => (page.kind === 'guide' ? guidePolicy() : pagePolicy())
+// A doc is drawn by Impulse too, with no script and no pictures of its own: the guide's strict policy fits it.
+const policyFor = (page: PageRow) => (page.kind === 'guide' || page.kind === 'doc' ? guidePolicy() : pagePolicy())
 /** For a guide, where its owner talks to Impulse, so its Book links open that chat. */
 const bookReach = async (page: PageRow) => {
   if (page.kind !== 'guide') return {}
