@@ -7,6 +7,7 @@ import { queryWords, topicWords } from '../memory/terms.ts'
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, sql, lte } from 'drizzle-orm'
 import { db, one, orm, q, tx } from './pool.ts'
 import { changed } from './changes.ts'
+import { SUGGESTED_DAYS, SUGGESTED_OPEN, type TaskStatus } from '../../shared/task.ts'
 import { jobsQueued } from './wake.ts'
 import { THREAD_LOCKS } from './locks.ts'
 import { QUIET_FROM, QUIET_UNTIL } from '../agent/policy.ts'
@@ -136,8 +137,8 @@ export const users = {
    * - 'agent': Impulse wrote to them.
    * Use after a quiet week also puts their Google accounts first in line for the background read (connect/observe.ts),
    * in the same statement: someone dormant is not read at all, and someone quiet for a week may have just become
-   * really active again. Someone who had not used it this month is brought back at once in the habits, check-in and
-   * evening passes too, which had moved them a week at a time (recentSql), so nobody waits for Impulse to be itself
+   * really active again. Someone who had not used it this month is brought back at once in the habits, check-in,
+   * evening and morning brief passes too, which had moved them a week at a time (recentSql), so nobody waits for Impulse to be itself
    * again. The check is on the use before this event, so for everyone who used it this week it is a constant false
    * and touches nothing more. One statement per event either way.
    */
@@ -147,7 +148,8 @@ export const users = {
         wrote AS (UPDATE users SET last_used_at = $2,${who === 'user' ? ' last_user_msg_at = $2,' : ''}
             next_habits_at = CASE WHEN ${recentSql('users', '$2')} THEN next_habits_at ELSE least(next_habits_at, $2) END,
             next_initiative_at = CASE WHEN ${recentSql('users', '$2')} THEN next_initiative_at ELSE least(next_initiative_at, $2) END,
-            next_evening_at = CASE WHEN ${recentSql('users', '$2')} THEN next_evening_at ELSE least(next_evening_at, $2) END
+            next_evening_at = CASE WHEN ${recentSql('users', '$2')} THEN next_evening_at ELSE least(next_evening_at, $2) END,
+            next_brief_at = CASE WHEN ${recentSql('users', '$2')} THEN next_brief_at ELSE least(next_brief_at, $2) END
           WHERE id = $1)
       UPDATE connectors SET indexed_at = NULL WHERE user_id = $1 AND provider = 'google'
         AND (SELECT coalesce(at, '-infinity'::timestamp) FROM was) < $2::timestamp - interval '${ACTIVE_WITHIN_DAYS} days'`, [id, new Date()])
@@ -726,7 +728,7 @@ export const jobs = {
 
 // ---- Tasks -----------------------------------------------------------------
 
-export type Task = Omit<typeof t.tasks.$inferSelect, 'status'> & { status: 'running' | 'waiting_on_user' | 'done' | 'failed' | 'cancelled' }
+export type Task = Omit<typeof t.tasks.$inferSelect, 'status'> & { status: TaskStatus }
 export type TaskFields = Partial<Pick<typeof t.tasks.$inferInsert, 'status' | 'notes' | 'result' | 'waitingFor' | 'nudgedAt' | 'title' | 'careful' | 'instructions'>>
 
 /** What a person is told of a task that stopped with nothing running it (see tasks.failStranded and task.ts reportOrphan). */
@@ -740,7 +742,10 @@ export const tasks = {
   byId: async (id: string) => first(await orm().select().from(t.tasks).where(eq(t.tasks.id, id))) as Task | undefined,
   open: async (userId: string) =>
     (await orm().select().from(t.tasks).where(and(eq(t.tasks.userId, userId), inArray(t.tasks.status, ['running', 'waiting_on_user']))).orderBy(asc(t.tasks.createdAt))) as Task[],
-  recent: async (userId: string, limit = 10) => (await orm().select().from(t.tasks).where(eq(t.tasks.userId, userId)).orderBy(desc(t.tasks.updatedAt)).limit(limit)) as Task[],
+  /** Their newest tasks, of any state but the suggestions they hid. */
+  recent: async (userId: string, limit = 10) => (await orm().select().from(t.tasks).where(and(eq(t.tasks.userId, userId), ne(t.tasks.status, 'dismissed'))).orderBy(desc(t.tasks.updatedAt)).limit(limit)) as Task[],
+  /** Their newest finished tasks (done or stopped), whatever else is newer (tasks_user_id_status_idx). */
+  finished: async (userId: string, limit = 6) => (await orm().select().from(t.tasks).where(and(eq(t.tasks.userId, userId), inArray(t.tasks.status, ['done', 'failed']))).orderBy(desc(t.tasks.updatedAt)).limit(limit)) as Task[],
   update: (id: string, f: TaskFields) => orm().update(t.tasks).set({ ...f, updatedAt: new Date() }).where(eq(t.tasks.id, id)),
   /** Appends a line to the task's working notes. `own`: the task wrote it about its own progress (not something the person added, which is passed `false`). */
   note: (id: string, line: string, own = true) => orm().update(t.tasks).set({ notes: sql`coalesce(${t.tasks.notes} || E'\\n', '') || ${line}`, updatedAt: new Date(), ...(own ? { progressAt: new Date() } : {}) }).where(eq(t.tasks.id, id)),
@@ -779,8 +784,57 @@ export const tasks = {
       return rows
     }),
   /** Cancels an open task of this person. */
-  cancel: (userId: string, id: string) =>
-    orm().update(t.tasks).set({ status: 'cancelled', updatedAt: new Date() }).where(and(eq(t.tasks.id, id), eq(t.tasks.userId, userId), inArray(t.tasks.status, ['running', 'waiting_on_user']))),
+  /**
+   * A task Impulse suggests (shared/task.ts): kept as 'suggested', and never run until the person starts it. Its
+   * decisions and updates are written with it, in one transaction.
+   */
+  async suggest(userId: string, f: { title: string; why: string; instructions: string; steps?: Array<{ text: string }>; offer?: string; docPageId?: string; fromAccount?: boolean; channel?: string | null; careful?: boolean; updates?: Array<{ text: string; sourceLabel?: string; sourceKind?: string; at?: Date }> }): Promise<Task | undefined> {
+    const id = await tx(async (c) => {
+      // Suggestions left untouched for SUGGESTED_DAYS are let go, and no more than SUGGESTED_OPEN wait at once: undefined
+      // when full. Both on tasks_user_id_status_idx; the person's row is locked so two at once cannot both squeeze in.
+      await c.query(`SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, [userId])
+      await c.query(`UPDATE tasks SET status = 'dismissed', updated_at = now() WHERE user_id = $1 AND status = 'suggested' AND noticed_at < now() - $2 * interval '1 day'`, [userId, SUGGESTED_DAYS])
+      const { rows: [{ n }] } = await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM tasks WHERE user_id = $1 AND status = 'suggested'`, [userId])
+      if (n >= SUGGESTED_OPEN) return undefined
+      const { rows: [r] } = await c.query<{ id: string }>(
+        `INSERT INTO tasks (id, user_id, title, status, channel, instructions, careful, why, noticed_at, steps, offer, doc_page_id, from_account)
+         VALUES (gen_random_uuid()::text, $1, $2, 'suggested', $3, $4, $5, $6, now(), $7, $8, $9, $10) RETURNING id`,
+        [userId, f.title, f.channel ?? null, f.instructions, f.careful ?? true, f.why, JSON.stringify((f.steps ?? []).map((s) => ({ text: s.text }))), f.offer ?? null, f.docPageId ?? null, !!f.fromAccount],
+      )
+      for (const u of f.updates ?? []) await c.query(`INSERT INTO task_updates (id, task_id, user_id, text, source_label, source_kind, at) VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, coalesce($6, now()))`, [r!.id, userId, u.text, u.sourceLabel ?? null, u.sourceKind ?? null, u.at ?? null])
+      return r!.id
+    })
+    return id ? (await tasks.byId(id))! : undefined
+  },
+  /**
+   * Starts a suggested task, once: moved to running and its run queued together, only while it is still suggested,
+   * so two taps (or a tap and "start" in chat) start one run. True when this call started it.
+   */
+  async startSuggested(userId: string, id: string): Promise<boolean> {
+    return tx(async (c) => {
+      const { rows: [task] } = await c.query(`UPDATE tasks SET status = 'running', updated_at = now() WHERE id = $1 AND user_id = $2 AND status = 'suggested' RETURNING id`, [id, userId])
+      if (!task) return false
+      await c.query(`INSERT INTO jobs (id, kind, user_id, payload, run_at, priority) VALUES (gen_random_uuid()::text, 'task_run', $1, $2, now(), 0)`, [userId, JSON.stringify({ taskId: id })])
+      jobsQueued(undefined, c)
+      return true
+    })
+  },
+  /** The person hid a suggestion, or said a task is done. Only from the states where the page offers it (taskCan). */
+  async settle(userId: string, id: string, to: 'dismissed' | 'done'): Promise<boolean> {
+    const from = to === 'dismissed' ? ['suggested'] : ['suggested', 'waiting_on_user']
+    const r = await orm().update(t.tasks).set({ status: to, updatedAt: new Date(), ...(to === 'done' ? { waitingFor: null } : {}) }).where(and(eq(t.tasks.id, id), eq(t.tasks.userId, userId), inArray(t.tasks.status, from))).returning({ id: t.tasks.id })
+    return r.length === 1
+  },
+  /** One line on a task's page under "Decisions and updates". */
+  addUpdate: (taskId: string, userId: string, text: string, source?: { label?: string; kind?: string }) =>
+    orm().insert(t.taskUpdates).values({ taskId, userId, text, sourceLabel: source?.label ?? null, sourceKind: source?.kind ?? null }),
+  updatesOf: (taskId: string) => orm().select().from(t.taskUpdates).where(eq(t.taskUpdates.taskId, taskId)).orderBy(asc(t.taskUpdates.at)).limit(100),
+  /** Their tasks for the tasks page, newest change first, without those they hid. Served by tasks_user_id_status_idx. */
+  forPage: async (userId: string, limit = 60) => (await orm().select().from(t.tasks).where(and(eq(t.tasks.userId, userId), sql`${t.tasks.status} <> 'dismissed'`)).orderBy(desc(t.tasks.updatedAt)).limit(limit)) as Task[],
+  suggested: async (userId: string) => (await orm().select().from(t.tasks).where(and(eq(t.tasks.userId, userId), eq(t.tasks.status, 'suggested'))).orderBy(desc(t.tasks.createdAt)).limit(10)) as Task[],
+  /** Cancels a task under way: true when this call did. */
+  cancel: async (userId: string, id: string) =>
+    (await orm().update(t.tasks).set({ status: 'cancelled', updatedAt: new Date() }).where(and(eq(t.tasks.id, id), eq(t.tasks.userId, userId), inArray(t.tasks.status, ['running', 'waiting_on_user']))).returning({ id: t.tasks.id })).length === 1,
   /** Tasks blocked on the user for over `ms`, not yet nudged (R9.10). */
   /** Marks a waiting task as nudged, but only if it has not been: true for the one caller that did. */
   async claimNudge(id: string): Promise<boolean> {
@@ -944,10 +998,11 @@ export const questions = {
 
 /** The gateway's PendingQuestions, backed by the questions table. */
 export const pendingQuestions: PendingQuestions = {
+  // A choice is never answered by a yes, a no or a reaction: only by its pick (agent/choice.ts).
   find: async (threadKey, messageId) =>
-    first(await orm().select({ id: t.questions.id }).from(t.questions).where(and(eq(t.questions.threadKey, threadKey), eq(t.questions.messageId, messageId), isNull(t.questions.answer)))),
+    first(await orm().select({ id: t.questions.id }).from(t.questions).where(and(eq(t.questions.threadKey, threadKey), eq(t.questions.messageId, messageId), isNull(t.questions.answer), ne(t.questions.kind, 'choice')))),
   findForUser: async (userId, messageId) =>
-    messageId ? first(await orm().select({ id: t.questions.id }).from(t.questions).where(and(eq(t.questions.userId, userId), eq(t.questions.messageId, messageId), isNull(t.questions.answer)))) : undefined,
+    messageId ? first(await orm().select({ id: t.questions.id }).from(t.questions).where(and(eq(t.questions.userId, userId), eq(t.questions.messageId, messageId), isNull(t.questions.answer), ne(t.questions.kind, 'choice')))) : undefined,
 }
 
 /** The gateway's SeenEvents, backed by seen_events (insert wins once). */
@@ -1218,11 +1273,12 @@ export const events = {
    * Records something the user's agent should react to and wakes it. Only
    * one wake waits per user: events arriving while one waits join it.
    */
-  async add(userId: string, kind: string, payload: Record<string, unknown>, opts: { at?: Date } = {}): Promise<string> {
+  async add(userId: string, kind: string, payload: Record<string, unknown>, opts: { at?: Date; hold?: boolean } = {}): Promise<string> {
     // The event and its wake in one transaction: written apart, a failure between the two left an event that
-    // nothing would run until something else woke the person.
+    // nothing would run until something else woke the person. `hold` keeps the event itself out of every wake until
+    // `at` (pending reads only what has come), so a wake in the night cannot take what is meant for the morning.
     return tx(async (c) => {
-      const { rows: [r] } = await c.query<{ id: string }>(`INSERT INTO events (id, user_id, kind, payload) VALUES (gen_random_uuid()::text, $1, $2, $3) RETURNING id`, [userId, kind, JSON.stringify(payload)])
+      const { rows: [r] } = await c.query<{ id: string }>(`INSERT INTO events (id, user_id, kind, payload, created_at) VALUES (gen_random_uuid()::text, $1, $2, $3, $4) RETURNING id`, [userId, kind, JSON.stringify(payload), opts.hold && opts.at ? opts.at : new Date()])
       await events.wake(userId, opts.at, BACKGROUND.has(kind) ? TIMELY : 0, c)
       return r!.id
     })
@@ -1270,9 +1326,9 @@ export const events = {
    */
   forProvider: async (userId: string, providerId: string) =>
     first(await orm().select({ id: t.events.id, consumedAt: t.events.consumedAt }).from(t.events).where(and(eq(t.events.userId, userId), sql`${t.events.payload}->>'providerId' = ${providerId}`, sql`(${t.events.consumedAt} IS NULL OR ${t.events.consumedAt} > now() - interval '1 day')`)).limit(1)),
-  /** Unconsumed events, oldest first, left unconsumed (a failed turn must not lose them). */
+  /** Unconsumed events whose time has come, oldest first, left unconsumed (a failed turn must not lose them). */
   pending: async (userId: string) =>
-    (await orm().select(EV).from(t.events).where(and(eq(t.events.userId, userId), isNull(t.events.consumedAt))).orderBy(asc(t.events.createdAt))) as AgentEvent[],
+    (await orm().select(EV).from(t.events).where(and(eq(t.events.userId, userId), isNull(t.events.consumedAt), lte(t.events.createdAt, sql`now()`))).orderBy(asc(t.events.createdAt))) as AgentEvent[],
   /** Marks events handled, after the turn that read them succeeded. */
   consume: (ids: string[]) => (ids.length ? orm().update(t.events).set({ consumedAt: new Date() }).where(inArray(t.events.id, ids)) : Promise.resolve()),
   /** Takes every unconsumed event for a user, oldest first, marking them consumed. */
@@ -1440,6 +1496,35 @@ const EVENING = `due AS (
 /** People whose evening it is and who have not had tonight's pass, taken and marked (see EVENING). */
 export async function eveningUsers(now = new Date(), limit = 500) {
   return claimPeople(EVENING, [now, limit])
+}
+
+/**
+ * The morning brief's overnight claim (brief/brief.ts): people whose next 03:00 has come, at most `limit`, in the order
+ * it came, each moved on to their following 03:00 in the same statement, so two copies never take the same person and
+ * a pass never reads everyone. Those for whom it is 02:00 to 05:59 now and who wrote this month are the ones to
+ * prepare a brief for; someone taken later (a backlog) waits for tomorrow, since the brief belongs to the morning.
+ * Served by users_next_brief. Someone who has not written this month is moved a week on with nothing done.
+ */
+const BRIEF = `due AS (
+      SELECT u.id, ${ZONE} AS zone,
+        ${recentSql('u', '$1')} AS recent,
+        extract(hour from ($1::timestamptz at time zone ${ZONE})) BETWEEN 2 AND 5 AND ${recentSql('u', '$1')} AS take
+      FROM users u WHERE u.status = 'active' AND u.next_brief_at <= $1
+      ORDER BY u.next_brief_at LIMIT $2 FOR UPDATE SKIP LOCKED),
+    taken AS (UPDATE users u SET next_brief_at = CASE WHEN d.recent THEN ${nextLocal('$1', 'd.zone', 3)} ELSE ${nextLocal(`($1::timestamp + ${DORMANT_WAIT})`, 'd.zone', 3)} END
+      FROM due d WHERE u.id = d.id RETURNING u.id, u.time_zone, d.take)`
+
+/**
+ * The brief claim: how many were taken (moved on, whether or not their brief is due), and the people whose brief is to
+ * be prepared now (see BRIEF). `taken` lets the pass tell a full batch from the last one.
+ */
+export async function briefClaim(now: Date, limit: number): Promise<{ taken: number; people: Array<{ id: string; timeZone: string }> }> {
+  const rows = await q<{ id: string; timeZone: string; take: boolean }>(`WITH ${BRIEF} SELECT id, time_zone AS "timeZone", take FROM taken`, [now, limit])
+  return { taken: rows.length, people: rows.filter((r) => r.take).map(({ id, timeZone }) => ({ id, timeZone })) }
+}
+/** People whose morning brief is to be prepared now, taken and moved on (see BRIEF). */
+export async function briefPeople(now = new Date(), limit = 500) {
+  return (await briefClaim(now, limit)).people
 }
 
 /** The evening claim, queueing an `evening` job for each person to look at. */

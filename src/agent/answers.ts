@@ -30,11 +30,12 @@ function resumeLine(kind: string, id: string, text: string, yes: boolean): strin
  * once, or a job run again after it stopped) resumes the task once. `by`: the provider id of the message that
  * answered it, kept on the question, so a second try of that message knows it was the answer (gateway/inbound.ts).
  */
+// A choice is not a yes or a no: it is answered only with its pick, by answerChoice (agent/choice.ts), never here.
 export async function applyAnswer(questionId: string, yes: boolean, by?: string): Promise<{ resumed: boolean; kind?: string }> {
   return tx(async (c) => {
     const { rows: [qn] } = await c.query<{ id: string; task_id: string | null; kind: string; text: string }>(
       `UPDATE questions SET answer = $2, answered_at = now(), meta = CASE WHEN $3::text IS NULL THEN meta ELSE coalesce(meta, '{}'::jsonb) || jsonb_build_object('answeredBy', $3::text) END
-       WHERE id = $1 AND answer IS NULL RETURNING id, task_id, kind, text`, [questionId, yes, by ?? null])
+       WHERE id = $1 AND answer IS NULL AND kind <> 'choice' RETURNING id, task_id, kind, text`, [questionId, yes, by ?? null])
     if (!qn) return { resumed: false }
     if (!qn.task_id) return { resumed: false, kind: qn.kind }
     const resumed = await tasks.resume(qn.task_id, { resume: resumeLine(qn.kind, qn.id, qn.text, yes) }, c)

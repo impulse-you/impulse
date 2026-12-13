@@ -13,6 +13,8 @@ export function cardOf(meta: Record<string, unknown> | null | undefined): ChatCa
   if (!c || typeof c !== 'object') return undefined
   if (c.kind === 'contacts' || c.kind === 'notifications') return { kind: c.kind }
   if (c.kind === 'connect' && typeof c.provider === 'string' && typeof c.name === 'string') return { kind: 'connect', provider: c.provider, name: c.name }
+  if (c.kind === 'choice' && typeof c.question === 'string') return { kind: 'choice', question: c.question }
+  if (c.kind === 'task' && typeof c.task === 'string') return { kind: 'task', task: c.task }
   if (c.kind === 'file' && typeof c.page === 'string' && typeof c.title === 'string' && typeof c.link === 'string' && ownLink(c.link)) return { kind: 'file', page: c.page, title: c.title, link: c.link }
   return undefined
 }

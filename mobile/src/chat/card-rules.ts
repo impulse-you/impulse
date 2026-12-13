@@ -21,7 +21,7 @@ export interface CardFace {
   action?: 'people' | 'notify-on' | 'phone-settings' | 'connect' | 'open'
 }
 
-export function faceOf(card: ChatCard, f: CardFacts): CardFace {
+export function faceOf(card: Exclude<ChatCard, { kind: 'choice' | 'task' }>, f: CardFacts): CardFace {
   if (card.kind === 'contacts') return { title: 'Contacts', line: 'On this phone', button: f.contacts ? 'See who is on Impulse' : 'Connect', action: 'people' }
   if (card.kind === 'notifications') {
     const base = { title: 'Notifications', line: 'On this phone' }

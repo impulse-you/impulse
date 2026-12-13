@@ -16,7 +16,8 @@ import { T } from '../ui/kit'
 import { faceOf } from './card-rules'
 import { RADIUS } from '@shared/tokens'
 
-export function CardView({ card }: { card: ChatCard }) {
+/** The cards drawn here: a choice and a task have their own (ChoiceCard, TaskCard). */
+export function CardView({ card }: { card: Exclude<ChatCard, { kind: 'choice' | 'task' }> }) {
   const { c, dark } = useTheme()
   const contacts = useQuery({ queryKey: ['contacts'], queryFn: () => api<{ connected: boolean }>('/contacts'), enabled: card.kind === 'contacts' })
   const connectors = useQuery({ queryKey: ['connectors'], queryFn: () => api<{ connectors: Array<{ id: string; accounts: string[]; connected: boolean }> }>('/connectors'), enabled: card.kind === 'connect' })

@@ -31,11 +31,14 @@ export function slug(title: string): string {
   return title.normalize('NFKD').replace(/[^\x20-\x7e]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '')
 }
 
-/** The link to a page: on the files host, with its title in it, when that host is set up; else on the app. */
-export function pageLink(page: { id: string; title: string }): string {
+/**
+ * The link to a page: on the files host, with its title in it, when that host is set up; else on the app. A page
+ * Impulse made unasked carries no title in its link, since the message carrying it may light up a locked screen.
+ */
+export function pageLink(page: { id: string; title: string; madeUnasked?: boolean }): string {
   const b = filesBase()
   if (!b) return appLink(`/p/${page.id}`)
-  const tail = slug(page.title)
+  const tail = page.madeUnasked ? '' : slug(page.title)
   return `${b}/${page.id}${tail ? `-${tail}` : ''}`
 }
 

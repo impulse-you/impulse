@@ -34,8 +34,9 @@ export function filePlace(url: string, files: string | undefined | null): string
 
 /** Where one of Impulse's own paths opens inside the app: a screen of the app, or the signed-in web view. */
 /** The web's pages that have a screen of their own in the app, and that screen. */
-const SCREENS: Record<string, '/settings' | '/privacy' | '/export' | '/account' | '/people' | '/vault' | '/connectors'> = {
+const SCREENS: Record<string, '/settings' | '/privacy' | '/export' | '/account' | '/people' | '/vault' | '/connectors' | '/tasks'> = {
   '/settings': '/settings',
+  '/tasks': '/tasks',
   '/settings/privacy': '/privacy',
   '/settings/export': '/export',
   '/settings/account-management': '/account',
@@ -47,6 +48,7 @@ export type Route =
   | { screen: 'chat' }
   | { screen: 'group'; id: string }
   | { screen: 'topic'; id: string }
+  | { screen: 'task'; id: string }
   | { screen: 'app'; to: (typeof SCREENS)[string] }
   | { screen: 'connect'; to: string }
   | { screen: 'web'; to: string }
@@ -59,6 +61,9 @@ export function routeFor(path: string): Route {
   if (t) return { screen: 'topic', id: decodeURIComponent(t[1]!) }
   const g = /^\/chat\/([^/]+)$/.exec(p)
   if (g && g[1] !== 'join') return { screen: 'group', id: decodeURIComponent(g[1]!) }
+  // A task Impulse named in the chat: its own screen (app/task/[id].tsx).
+  const task = /^\/t\/([\w-]{8,64})$/.exec(p)
+  if (task) return { screen: 'task', id: task[1]! }
   // Connecting an account ends at the service's own sign-in, which refuses to run inside an app: it goes to the
   // phone's browser, through a link that works once (lib/connect.ts).
   if (p.startsWith('/api/connect/')) return { screen: 'connect', to: path }
@@ -70,7 +75,7 @@ export function routeFor(path: string): Route {
 
 /**
  * Where an Impulse link that Android handed to the app opens: a group's chat, the screen that joins a group, a
- * connection request (which is a page of the web, opened signed in), or the chat for anything else. An invite's
+ * connection request or a page Impulse made (pages of the web, opened signed in), or the chat for anything else. An invite's
  * code is given back too, to be sent when the person signs up. Only links to Impulse's own app host are read:
  * anything else opens the chat and nothing more.
  */
@@ -87,6 +92,12 @@ export function appPath(url: string): { to: string; invite?: string } {
   if (group) return { to: `/group/${group[1]}` }
   const connect = /^\/c\/([^/]+)$/.exec(p)
   if (connect) return { to: `/web?to=${encodeURIComponent(`/c/${connect[1]}`)}` }
+  const task = /^\/t\/([\w-]{8,64})$/.exec(p)
+  if (task) return { to: `/task/${task[1]}` }
+  if (p === '/tasks') return { to: '/tasks' }
+  // A page Impulse made, or a read-only link to one sent in another chat app: the page, in the signed-in web view.
+  const page = /^\/(p|v)\/([A-Za-z0-9_-]{4,64})$/.exec(p)
+  if (page) return { to: `/web?to=${encodeURIComponent(`/${page[1]}/${page[2]}`)}` }
   const invite = /^\/invite\/([A-Za-z0-9_-]{4,64})$/.exec(p)
   if (invite) return { to: '/', invite: invite[1]! }
   return { to: '/' }

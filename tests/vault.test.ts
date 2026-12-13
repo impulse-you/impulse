@@ -70,7 +70,9 @@ test('a saved security code is typed at checkout without being held for it, and 
   assert.equal(await vault.hasSavedCvv(u.id, card.id), true)
   assert.equal(card.hint, '•••• 1111')
   const listed = await describeVault(u.id)
-  assert.doesNotMatch(listed, /737/)
+  // The listing names each item by its id, and an id holds the digits 737 by chance about one time in a hundred: the
+  // check is on what the listing says beside the ids.
+  assert.doesNotMatch(listed.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, ''), /737/)
   assert.match(listed, /cvv \(saved\)/)
   // A code given at a purchase is the one typed for that checkout.
   holdCvv(u.id, card.id, '123')
