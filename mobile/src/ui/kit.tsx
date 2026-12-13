@@ -4,16 +4,14 @@ import { forwardRef, type ReactNode } from 'react'
 import { ActivityIndicator, Pressable, Text, TextInput, View, type PressableProps, type TextInputInstance, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { F, ring, useTheme } from '../theme'
+import { TYPE, type TypeName } from '@shared/tokens'
 
-type Variant = 'title' | 'heading' | 'body' | 'medium' | 'small' | 'fine'
-const SIZES: Record<Variant, TextStyle> = {
-  title: { fontFamily: F.serif, fontSize: 30, lineHeight: 36 },
-  heading: { fontFamily: F.serif, fontSize: 22, lineHeight: 28 },
-  body: { fontFamily: F.sans, fontSize: 16, lineHeight: 23 },
-  medium: { fontFamily: F.medium, fontSize: 16, lineHeight: 23 },
-  small: { fontFamily: F.sans, fontSize: 14, lineHeight: 20 },
-  fine: { fontFamily: F.sans, fontSize: 12, lineHeight: 18 },
-}
+type Variant = TypeName
+/** The design system's type scale (shared/tokens.ts TYPE), in the app's own font files. */
+const face = (t: (typeof TYPE)[Variant]) => (t.family === 'serif' ? F.serif : t.weight === 500 ? F.medium : F.sans)
+const SIZES = Object.fromEntries(
+  (Object.keys(TYPE) as Variant[]).map((v) => [v, { fontFamily: face(TYPE[v]), fontSize: TYPE[v].size, lineHeight: TYPE[v].line }]),
+) as Record<Variant, TextStyle>
 
 /** Text in one of Impulse's sizes. `tone` picks how strongly it reads. */
 export function T({ v = 'body', tone, style, ...rest }: TextProps & { v?: Variant; tone?: 'ink' | 'soft' | 'faint' | 'bad' | 'paper' }) {

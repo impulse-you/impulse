@@ -221,3 +221,9 @@ test('the design scales are written once: the web stylesheet and the app hold th
   // None of these takes a name Tailwind already uses, so adding them changed no existing class.
   for (const used of ['--radius-sm', '--radius-md', '--radius-lg', '--radius-xl', '--text-sm', '--text-base', '--text-xs', '--text-lg']) assert.equal(v(used), undefined, used)
 })
+
+test("the app's text sizes are the shared type scale, not a copy", () => {
+  const kit = readFileSync(new URL('../mobile/src/ui/kit.tsx', import.meta.url), 'utf8')
+  assert.match(kit, /import \{ TYPE, type TypeName \} from '@shared\/tokens'/)
+  assert.doesNotMatch(kit, /title: \{ fontFamily/, 'no second copy of the sizes')
+})
