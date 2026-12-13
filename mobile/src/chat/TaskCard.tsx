@@ -9,6 +9,7 @@ import { TASK_LABEL, type TaskView } from '@shared/task'
 import { api } from '../lib/api'
 import { F, ring, useTheme } from '../theme'
 import { T } from '../ui/kit'
+import { RADIUS } from '@shared/tokens'
 
 export function TaskCard({ id }: { id: string }) {
   const { c, dark } = useTheme()
@@ -35,14 +36,14 @@ export function TaskCard({ id }: { id: string }) {
   )
   return (
     <View style={{ marginTop: 8, paddingHorizontal: 12, alignItems: 'flex-start' }}>
-      <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/task/[id]', params: { id } })} style={[{ width: '88%', minWidth: 260, borderRadius: 22, backgroundColor: c.surface, padding: 16, gap: 10 }, ring(c, dark)]}>
-        <View style={[{ width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: c.surface }, ring(c, dark)]}>
+      <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/task/[id]', params: { id } })} style={[{ width: '88%', minWidth: 260, borderRadius: 22, backgroundColor: c.surface, padding: 16, gap: 12 }, ring(c, dark)]}>
+        <View style={[{ width: 36, height: 36, borderRadius: RADIUS.small, alignItems: 'center', justifyContent: 'center', backgroundColor: c.surface }, ring(c, dark)]}>
           <Lightbulb size={18} color={c.ink} />
         </View>
         <T style={{ fontFamily: F.semi }}>{t.title}</T>
         {t.why ? <T v="small" tone="soft" numberOfLines={4}>{t.why}</T> : null}
         {t.can.start ? (
-          <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
+          <View style={{ flexDirection: 'row', gap: 12, marginTop: 4 }}>
             {button('Hide', false, () => void act('hide'))}
             {button(busy === 'start' ? 'Starting' : 'Start', true, () => void act('start'))}
           </View>

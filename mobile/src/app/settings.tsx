@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { AppState, Linking, Modal, Pressable, ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { Bell, Blocks, Check, ChevronDown, CircleHelp, FileText, KeyRound, ListChecks, LogOut, Mail, MessageCircle, MessageSquare, Phone, Send, ShieldCheck, Smartphone, UserRound } from 'lucide-react-native'
+import { Bell, Blocks, Check, ChevronDown, CircleHelp, FileText, KeyRound, ListChecks, LogOut, Mail, MessageCircle, MessageSquare, Palette, Phone, Send, ShieldCheck, Smartphone, UserRound } from 'lucide-react-native'
 import { taskGroup, type TaskRow } from '@shared/task'
 import { formatPhone } from '@shared/phone'
 import { api } from '@/lib/api'
@@ -17,6 +17,7 @@ import { useSession } from '@/lib/session'
 import { Button, Screen, T } from '@/ui/kit'
 import { Card, Heading, Row, SheetTop, Toggle } from '@/ui/rows'
 import { F, ring, useTheme, type ThemeChoice } from '@/theme'
+import { RADIUS, TYPE } from '@shared/tokens'
 
 interface FileItem { id: string; title: string; at: string; kind: string; public: boolean; link: string }
 const LOOKS: Array<{ value: ThemeChoice; label: string }> = [{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]
@@ -76,15 +77,15 @@ export default function Settings() {
         </Screen>
       </View>
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, gap: 16 }}>
-        <View style={{ alignItems: 'center', gap: 12, paddingTop: 14, paddingBottom: 8 }}>
+        <View style={{ alignItems: 'center', gap: 12, paddingTop: 16, paddingBottom: 8 }}>
           {/* A tap on the mark writes "im" once, as the pen does while Impulse replies (the owner, 2026-12-12). */}
-          <Pressable accessibilityRole="button" accessibilityLabel="Impulse" onPress={() => setWrote((n) => n + 1)} style={[{ width: 84, height: 84, borderRadius: 42, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center' }, ring(c, dark)]}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Impulse" onPress={() => setWrote((n) => n + 1)} style={[{ width: 84, height: 84, borderRadius: RADIUS.round, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center' }, ring(c, dark)]}>
             {/* The drawing takes no touch of its own, so a tap anywhere in the circle, the empty part too, reaches the button. */}
             <View pointerEvents="none">
               <Mark size={84} wrote={wrote} />
             </View>
           </Pressable>
-          <T accessibilityRole="header" style={{ fontFamily: F.semi, fontSize: 24, lineHeight: 30 }}>Impulse</T>
+          <T accessibilityRole="header" style={{ fontFamily: F.semi, fontSize: TYPE.heading.size, lineHeight: 30 }}>Impulse</T>
         </View>
 
         {lines.length ? (
@@ -115,6 +116,8 @@ export default function Settings() {
             right={<Toggle label="Notifications" on={notify === 'on'} disabled={turning || notify === undefined || notify === 'unavailable'} onChange={(on) => void flip(on)} />}
           />
           <Row icon={<Smartphone size={20} color={c.ink} />} label="Appearance" onPress={() => setLooks(true)} right={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}><T tone="soft">{LOOKS.find((l) => l.value === choice)?.label}</T><ChevronDown size={16} color={c.inkFaint} /></View>} />
+          {/* The design system's catalog, only while Impulse is being built (Expo Go or a dev client). */}
+          {__DEV__ ? <Row icon={<Palette size={20} color={c.ink} />} label="Design" onPress={() => router.push('/design')} /> : null}
         </Card>
 
         {allFiles.length ? (
@@ -140,7 +143,7 @@ export default function Settings() {
 
       <Modal visible={looks} transparent animationType="fade" onRequestClose={() => setLooks(false)} statusBarTranslucent navigationBarTranslucent>
         <Pressable accessibilityLabel="Close" onPress={() => setLooks(false)} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.28)', justifyContent: 'center', padding: 32 }}>
-          <View accessibilityRole="radiogroup" style={[{ borderRadius: 24, backgroundColor: c.surface, overflow: 'hidden' }, ring(c, dark)]}>
+          <View accessibilityRole="radiogroup" style={[{ borderRadius: RADIUS.surface, backgroundColor: c.surface, overflow: 'hidden' }, ring(c, dark)]}>
             {LOOKS.map((l) => (
               <Pressable key={l.value} accessibilityRole="radio" accessibilityState={{ selected: choice === l.value }} onPress={() => (setChoice(l.value), setLooks(false))} style={({ pressed }) => ({ minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, opacity: pressed ? 0.6 : 1 })}>
                 <T>{l.label}</T>

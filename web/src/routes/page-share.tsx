@@ -67,12 +67,12 @@ export function PageShare() {
     <AuthShell title="Share" subtitle={d.title}>
       <div className="space-y-5">
         <div>
-          <p id="who" className="mb-2 text-sm text-ink-soft">Who can open it</p>
+          <p id="who" className="mb-2 text-small text-ink-soft">Who can open it</p>
           <div role="group" aria-labelledby="who" className="flex gap-2">
             {choice(false, 'Only me')}
             {choice(true, 'Anyone with the link')}
           </div>
-          <p className="mt-2 text-sm text-ink-soft">
+          <p className="mt-2 text-small text-ink-soft">
             {d.closed
               ? 'Its check-in day has come, so only you can open it now, signed in. Anyone else is asked to sign in and is turned away.'
               : d.public
@@ -89,19 +89,19 @@ export function PageShare() {
         </div>
         {d.interactive && (
           <div>
-            <p id="edit" className="mb-2 text-sm text-ink-soft">Who can change what is filled in</p>
+            <p id="edit" className="mb-2 text-small text-ink-soft">Who can change what is filled in</p>
             <div role="group" aria-labelledby="edit" className="flex gap-2">
               {lockChoice(true, 'Only me')}
               {lockChoice(false, 'Anyone who opens it')}
             </div>
-            <p className="mt-2 text-sm text-ink-soft">
+            <p className="mt-2 text-small text-ink-soft">
               {d.locked ? 'It is locked. Everyone who opens it sees what was filled in, and only you can change it.' : 'Anyone who opens it can tick and fill it in, and everyone sees the same.'}
             </p>
           </div>
         )}
         <ErrorText>{failed ? (failed instanceof ApiError ? failed.message : 'Something went wrong.') : undefined}</ErrorText>
         <div className="flex items-center gap-2 border-y border-line py-2">
-          <span className="min-w-0 flex-1 truncate text-sm">{d.link.replace(/^https?:\/\//, '')}</span>
+          <span className="min-w-0 flex-1 truncate text-small">{d.link.replace(/^https?:\/\//, '')}</span>
           <CopyButton value={d.link} what="link" />
         </div>
         <Button asChild variant="ghost" className="w-full">

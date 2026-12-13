@@ -39,13 +39,13 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
   return (
     <div className="flex min-h-dvh flex-col items-center px-5 pb-[calc(2.5rem+env(safe-area-inset-bottom))] pt-[max(12vh,env(safe-area-inset-top))]">
       <header className="mb-10">
-        <a href="https://impulse.you" aria-label="Impulse home" className="block rounded-lg">
+        <a href="https://impulse.you" aria-label="Impulse home" className="block rounded-small">
           <Logo className="h-10" />
         </a>
       </header>
       <main id="main" className="w-full max-w-sm">
         {/* Centred under the centred logo and above full-width buttons; form labels below stay left-aligned. */}
-        <h1 className="text-balance text-center font-serif text-3xl leading-tight">{title}</h1>
+        <h1 className="text-balance text-center font-serif text-title leading-tight">{title}</h1>
         {subtitle ? <p className="mt-2 text-pretty text-center leading-relaxed text-ink-soft">{subtitle}</p> : null}
         <div className="mt-7">{children}</div>
       </main>
@@ -136,7 +136,7 @@ function useLiveChats(on: boolean) {
 
 function TabBar({ unread }: { unread: number }) {
   // The same bar under every page, the Chats list included: Chat is part of Impulse (issue #242).
-  const tab = 'relative flex h-full flex-1 flex-col items-center justify-center gap-1 text-[11px] text-ink-soft'
+  const tab = 'relative flex h-full flex-1 flex-col items-center justify-center gap-1 text-fine/[inherit] text-ink-soft'
   return (
     <nav data-bottom-nav data-edge-bar className={cn('fixed inset-x-0 bottom-0 z-30 flex h-[calc(var(--tab-h)+var(--tab-under))] border-t pb-[calc(var(--tab-under)-var(--tab-lift))] backdrop-blur sm:hidden', 'border-line bg-paper/95')} aria-label="Sections">
       {nav(true).map((n) => (
@@ -144,7 +144,7 @@ function TabBar({ unread }: { unread: number }) {
           <n.icon className="size-5" aria-hidden />
           {n.label}
           {n.label === 'Chats' && unread ? (
-            <span className="absolute left-1/2 top-1.5 ml-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-ink px-1 text-[11px] font-semibold text-paper" aria-label={`${unread} unread`}>
+            <span className="absolute left-1/2 top-1.5 ml-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-ink px-1 text-fine/[inherit] font-semibold text-paper" aria-label={`${unread} unread`}>
               {unread > 99 ? '99+' : unread}
             </span>
           ) : null}
@@ -190,7 +190,7 @@ export function RowsSkeleton({ rows = 3, bare }: { rows?: number; bare?: boolean
   ))
   // `bare` is for inside a card that is already drawn.
   if (bare) return <div role="status" aria-busy="true" className="divide-y divide-line"><span className="sr-only">Loading</span>{lines}</div>
-  return <div className="divide-y divide-line/70 rounded-2xl bg-surface card-ring" aria-hidden>{lines}</div>
+  return <div className="divide-y divide-line/70 rounded-card bg-surface card-ring" aria-hidden>{lines}</div>
 }
 
 /** The signed-in workspace: Vault, Connections, Settings and the Invites popup, plus the account menu. */
@@ -243,10 +243,10 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           bounces it at the top (the installed app does not), so in the browser it slid down with the content. */}
       <header ref={setHeader} data-edge-bar className={cn('fixed inset-x-0 top-0 z-30 border-b border-line bg-paper/85 pt-[env(safe-area-inset-top)] backdrop-blur', chatty ? 'hidden sm:block' : '')}>
         <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-6 px-5 sm:h-16 sm:justify-start">
-          <Link to="/settings" aria-label="Impulse, your workspace" className="rounded-lg">
+          <Link to="/settings" aria-label="Impulse, your workspace" className="rounded-small">
             <Logo />
           </Link>
-          <nav className="hidden flex-1 items-center gap-1 text-sm sm:flex" aria-label="Sections">
+          <nav className="hidden flex-1 items-center gap-1 text-small sm:flex" aria-label="Sections">
             {nav(false).map((n) => (
               <Link key={n.to} to={n.to} className="rounded-full px-3 py-2 text-ink-soft hover:bg-mist hover:text-ink" activeProps={{ className: 'bg-mist !text-ink font-medium' }}>
                 {n.label}
@@ -260,11 +260,11 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             </Dialog>
           </nav>
           <MenuRoot>
-            <MenuTrigger className="flex size-10 items-center justify-center rounded-full bg-ink text-sm font-medium text-paper transition-colors hover:bg-ink/90" aria-label="Account menu">
+            <MenuTrigger className="flex size-10 items-center justify-center rounded-full bg-ink text-small font-medium text-paper transition-colors hover:bg-ink/90" aria-label="Account menu">
               <span aria-hidden>{(u?.name ?? '·').slice(0, 1).toUpperCase()}</span>
             </MenuTrigger>
             <MenuContent within={header}>
-              <div className="px-3 py-2 text-sm">
+              <div className="px-3 py-2 text-small">
                 <div className="font-medium">{u?.name}</div>
                 <div className="text-ink-soft">{u?.phone}</div>
               </div>
@@ -295,7 +295,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       <InstallDialogs installed={u ? !!u.appInstalled : undefined} />
       {u ? <PasskeyOffer /> : null}
       {u?.status === 'waitlist' ? (
-        <div role="status" className="border-b border-line bg-mist px-5 py-2.5 text-center text-sm text-ink-soft">
+        <div role="status" className="border-b border-line bg-mist px-5 py-2.5 text-center text-small text-ink-soft">
           You're on the waitlist. We'll text you the moment your spot opens.
         </div>
       ) : null}
@@ -305,12 +305,12 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         {u ? (
           <>
             {/* A voice note still playing after its chat was left (Chat's own screens show it themselves). */}
-            {chatty ? null : <MiniPlayer className="-mx-5 mb-4 rounded-none sm:mx-0 sm:rounded-xl" />}
+            {chatty ? null : <MiniPlayer className="-mx-5 mb-4 rounded-none sm:mx-0 sm:rounded-card" />}
             {children}
           </>
         ) : me.isError ? (
           <div role="alert" className="mx-auto max-w-sm py-16 text-center">
-            <h1 className="font-serif text-2xl">Can't reach Impulse</h1>
+            <h1 className="font-serif text-heading">Can't reach Impulse</h1>
             <p className="mt-2 text-ink-soft">Check your connection and try again.</p>
             <Button className="mt-6" onClick={() => void me.refetch()} aria-busy={me.isFetching}>
               {me.isFetching ? 'Trying…' : 'Try again'}

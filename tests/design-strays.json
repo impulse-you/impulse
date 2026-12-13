@@ -1,0 +1,44 @@
+{
+  "mobile/src/chat/Bubble.tsx": {
+    "drawn": 1
+  },
+  "mobile/src/chat/Composer.tsx": {
+    "drawn": 2
+  },
+  "mobile/src/chat/VoiceRow.tsx": {
+    "drawn": 1
+  },
+  "mobile/src/chat/Working.tsx": {
+    "drawn": 1
+  },
+  "web/src/components/chat/bubble.tsx": {
+    "drawn": 12
+  },
+  "web/src/components/chat/map.tsx": {
+    "drawn": 2
+  },
+  "web/src/components/chat/sheets.tsx": {
+    "drawn": 3
+  },
+  "web/src/components/chat/voice.tsx": {
+    "drawn": 21
+  },
+  "web/src/components/chat/wa-icons.tsx": {
+    "drawn": 1
+  },
+  "web/src/lib/haptics.ts": {
+    "drawn": 1
+  },
+  "web/src/routes/admin.tsx": {
+    "drawn": 2
+  },
+  "web/src/routes/signin.tsx": {
+    "drawn": 1
+  },
+  "web/src/routes/tasks.tsx": {
+    "drawn": 1
+  },
+  "web/src/styles.css": {
+    "drawn": 7
+  }
+}

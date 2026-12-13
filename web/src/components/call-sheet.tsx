@@ -310,7 +310,7 @@ export function CallSheet({ onClose, to }: { onClose: () => void; to?: Callee })
 
   if (small && (phase === 'calling' || phase === 'connected'))
     return (
-      <button type="button" onClick={() => setSmall(false)} className="fixed inset-x-0 top-0 z-[70] flex items-center justify-center gap-2 bg-[var(--chat-mic)] transition-[filter] hover:brightness-[1.05] pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-sm font-medium text-[var(--chat-mic-ink)]">
+      <button type="button" onClick={() => setSmall(false)} className="fixed inset-x-0 top-0 z-[70] flex items-center justify-center gap-2 bg-[var(--chat-mic)] transition-[filter] hover:brightness-[1.05] pb-1.5 pt-[max(0.375rem,var(--status-clear))] text-small font-medium text-[var(--chat-mic-ink)]">
         Tap to return to call · {status}
       </button>
     )
@@ -323,7 +323,7 @@ export function CallSheet({ onClose, to }: { onClose: () => void; to?: Callee })
         <button type="button" onClick={() => setSmall(true)} className="flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Minimise call">
           <ChevronDown className="size-6" />
         </button>
-        <span className="flex items-center gap-1.5 text-xs text-white/60">
+        <span className="flex items-center gap-1.5 text-fine text-white/60">
           <svg viewBox="0 0 24 24" className="size-3.5" aria-hidden><path fill="currentColor" d="M12 1a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-1V6a5 5 0 0 0-5-5zm-3 8V6a3 3 0 1 1 6 0v3z" /></svg>
           {who} voice call
         </span>
@@ -334,13 +334,13 @@ export function CallSheet({ onClose, to }: { onClose: () => void; to?: Callee })
         <span className={cn('relative size-32 overflow-hidden rounded-full', phase === 'calling' ? 'animate-pulse' : '')}>
           <ImpulseAvatar tone="dark" className="size-full" />
         </span>
-        <h2 className="mt-5 text-center text-3xl font-medium">{who}</h2>
-        <p className="mt-2 text-base tabular-nums text-white/70" aria-live="polite">{status}</p>
-        <p className={cn('mt-1 h-5 text-sm text-white/60 transition-opacity duration-200', route ? 'opacity-100' : 'opacity-0')} aria-live="polite">{route}</p>
-        {why ? <p role="alert" className="mt-4 max-w-xs text-center text-sm text-red-300">{why}</p> : null}
-        {ios() && (phase === 'calling' || phase === 'connected') ? <p className="mt-6 max-w-xs text-center text-xs text-white/50">Keep Impulse open during the call. On an iPhone the call pauses if the screen locks or you switch apps.</p> : null}
+        <h2 className="mt-5 text-center text-title font-medium">{who}</h2>
+        <p className="mt-2 text-body tabular-nums text-white/70" aria-live="polite">{status}</p>
+        <p className={cn('mt-1 h-5 text-small text-white/60 transition-opacity duration-200', route ? 'opacity-100' : 'opacity-0')} aria-live="polite">{route}</p>
+        {why ? <p role="alert" className="mt-4 max-w-xs text-center text-small text-red-300">{why}</p> : null}
+        {ios() && (phase === 'calling' || phase === 'connected') ? <p className="mt-6 max-w-xs text-center text-fine text-white/50">Keep Impulse open during the call. On an iPhone the call pauses if the screen locks or you switch apps.</p> : null}
       </div>
-      <div className="mt-auto flex items-center gap-6 rounded-[2rem] bg-white/10 px-6 py-4">
+      <div className="mt-auto flex items-center gap-6 rounded-surface bg-white/10 px-6 py-4">
         {outputs ? (
           <button type="button" ref={hapticTap} onClick={() => void toggleLoud()} aria-pressed={loud} aria-busy={switching} aria-label="Speaker" title={loud ? 'On the loudspeaker. Tap for the earpiece' : 'On the earpiece. Tap for the loudspeaker'} className={cn(press, 'relative', loud ? 'bg-white text-neutral-950 hover:bg-white/90' : 'bg-white/10 hover:bg-white/15')}>
             {loud ? <Volume2 className="size-6" /> : <Ear className="size-6" />}
@@ -433,7 +433,7 @@ function Asleep({ onWake, log }: { onWake: () => void; log: (body: object) => vo
     >
       {/* Big enough to read at a glance on lowering the phone (the owner, 2026-12-05), and dim, so the screen stays dark. */}
       <Hand className="size-10" strokeWidth={1.5} aria-hidden />
-      <p className="text-[24px] font-medium leading-snug">Long press anywhere to bring the screen back</p>
+      <p className="text-heading font-medium leading-snug">Long press anywhere to bring the screen back</p>
     </div>
   )
 }

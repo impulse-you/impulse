@@ -62,7 +62,7 @@ export default function VaultItemScreen() {
     const has = !!(typed[f.key] ?? '')
     return (
       <View key={f.key} style={{ gap: 8 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <T v="small" style={{ fontFamily: F.medium }}>{f.label}</T>
           {secret ? <Lock size={12} color={c.inkFaint} /> : null}
         </View>
@@ -98,7 +98,7 @@ export default function VaultItemScreen() {
       <SheetTop title={p.id ? (opened.data?.label ?? '') : kind ? ADD_TITLE[kind] : ''} onClose={() => router.back()} back={<ChevronLeft size={22} color={c.ink} />} />
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40, gap: 16 }}>
-          {p.id && opened.isLoading ? <ActivityIndicator color={c.inkFaint} style={{ marginTop: 30 }} /> : null}
+          {p.id && opened.isLoading ? <ActivityIndicator color={c.inkFaint} style={{ marginTop: 32 }} /> : null}
           {p.id && opened.isError ? <T tone="soft" style={{ textAlign: 'center', padding: 24 }}>This item could not be opened. Check your connection.</T> : null}
           {form && kind ? (
             <>
@@ -107,13 +107,13 @@ export default function VaultItemScreen() {
                 open.has(e.id) ? (
                   <View key={e.id} style={{ gap: 12 }}>
                     {e.fields.map(field)}
-                    <Pressable accessibilityRole="button" hitSlop={8} onPress={() => (setOpen((s) => { const n = new Set(s); n.delete(e.id); return n }), setTyped((t) => Object.fromEntries(Object.entries(t).filter(([k]) => !e.fields.some((f) => f.key === k)))))} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Pressable accessibilityRole="button" hitSlop={8} onPress={() => (setOpen((s) => { const n = new Set(s); n.delete(e.id); return n }), setTyped((t) => Object.fromEntries(Object.entries(t).filter(([k]) => !e.fields.some((f) => f.key === k)))))} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                       <X size={14} color={c.inkSoft} />
                       <T v="small" tone="soft">{`Remove ${e.label.toLowerCase()}`}</T>
                     </Pressable>
                   </View>
                 ) : (
-                  <Pressable key={e.id} accessibilityRole="button" onPress={() => setOpen((s) => new Set(s).add(e.id))} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, opacity: pressed ? 0.6 : 1 })}>
+                  <Pressable key={e.id} accessibilityRole="button" onPress={() => setOpen((s) => new Set(s).add(e.id))} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, opacity: pressed ? 0.6 : 1 })}>
                     <Plus size={16} color={c.ink} />
                     <T>{`Add ${e.label.toLowerCase()}`}</T>
                   </Pressable>

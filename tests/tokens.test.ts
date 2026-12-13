@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { BUBBLE, DARK, LIGHT, type Palette } from '../shared/tokens.ts'
+import { BUBBLE, DARK, ELEVATION, LIGHT, MOTION, RADIUS, TYPE, type Palette } from '../shared/tokens.ts'
 
 const css = readFileSync(new URL('../web/src/styles.css', import.meta.url), 'utf8')
 const kebab = (k: string) => k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
@@ -198,4 +198,32 @@ test("in the dark theme Impulse's replies are a neutral grey, so one's own warm 
   assert.match(sheet, /--chat-in: var\(--color-theirs\);/, 'the web draws replies from it')
   const app = readFileSync(new URL('../mobile/src/chat/Bubble.tsx', import.meta.url), 'utf8')
   assert.match(app, /: c\.theirs\b/, 'and so does the app')
+})
+
+test('the design scales are written once: the web stylesheet and the app hold the same numbers as shared/tokens.ts', () => {
+  const sheet = readFileSync(new URL('../web/src/styles.css', import.meta.url), 'utf8')
+  const v = (name: string) => sheet.match(new RegExp(`${name}:\\s*([^;]+);`))?.[1]?.trim()
+  for (const [k, r] of Object.entries(RADIUS)) assert.equal(v(`--radius-${k}`), `${r}px`, `radius ${k}`)
+  for (const [k, t] of Object.entries(TYPE)) {
+    assert.equal(v(`--text-${k}`), `${t.size}px`, `type ${k}`)
+    assert.equal(v(`--text-${k}--line-height`), `${t.line}px`, `type ${k} line`)
+  }
+  assert.equal(v('--text-medium--font-weight'), String(TYPE.medium.weight))
+  for (const k of ['quick', 'base', 'slow'] as const) assert.equal(v(`--motion-${k}`), `${MOTION[k]}ms`, `motion ${k}`)
+  for (const k of ['standard', 'enter', 'exit'] as const) assert.equal(v(`--ease-${k}`), MOTION[k], `ease ${k}`)
+  const dark = sheet.slice(sheet.indexOf("html[data-theme='dark'] {"))
+  for (const [k, e] of Object.entries(ELEVATION)) {
+    assert.equal(v(`--elevation-${k}`), e.light, `elevation ${k} light`)
+    assert.equal(dark.match(new RegExp(`--elevation-${k}:\\s*([^;]+);`))?.[1], e.dark, `elevation ${k} dark`)
+  }
+  // The message's shape is made of the same corners.
+  assert.deepEqual([BUBBLE.radius, BUBBLE.card], [RADIUS.surface, RADIUS.card])
+  // None of these takes a name Tailwind already uses, so adding them changed no existing class.
+  for (const used of ['--radius-sm', '--radius-md', '--radius-lg', '--radius-xl', '--text-sm', '--text-base', '--text-xs', '--text-lg']) assert.equal(v(used), undefined, used)
+})
+
+test("the app's text sizes are the shared type scale, not a copy", () => {
+  const kit = readFileSync(new URL('../mobile/src/ui/kit.tsx', import.meta.url), 'utf8')
+  assert.match(kit, /import \{[^}]*\bTYPE\b[^}]*\} from '@shared\/tokens'/)
+  assert.doesNotMatch(kit, /title: \{ fontFamily/, 'no second copy of the sizes')
 })

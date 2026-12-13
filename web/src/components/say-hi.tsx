@@ -43,16 +43,16 @@ export function SayHi() {
     }
   }
   return (
-    <section aria-labelledby="say-hi" className="space-y-4 rounded-2xl border border-line bg-surface p-5">
+    <section aria-labelledby="say-hi" className="space-y-4 rounded-card border border-line bg-surface p-5">
       <div>
-        <h2 id="say-hi" className="font-serif text-xl">Say hi to Impulse</h2>
-        <p className="mt-1 text-sm leading-relaxed text-ink-soft">Send your first message on the app you'll use most. "Hey Impulse!" is already typed, so just send it. You can use the others too.</p>
+        <h2 id="say-hi" className="font-serif text-heading">Say hi to Impulse</h2>
+        <p className="mt-1 text-small leading-relaxed text-ink-soft">Send your first message on the app you'll use most. "Hey Impulse!" is already typed, so just send it. You can use the others too.</p>
       </div>
       {qr ? (
         <div className="flex flex-col items-center gap-3">
-          <img src={qr.image} alt={`QR code to start chatting with Impulse on ${qr.label}`} className="size-52 rounded-2xl border border-line bg-white p-3" />
-          <p className="text-sm text-ink-soft">Point your phone's camera here.</p>
-          <a className="text-sm text-ink-soft underline underline-offset-4" href={qr.link}>Or open {qr.label} on this computer</a>
+          <img src={qr.image} alt={`QR code to start chatting with Impulse on ${qr.label}`} className="size-52 rounded-card border border-line bg-white p-3" />
+          <p className="text-small text-ink-soft">Point your phone's camera here.</p>
+          <a className="text-small text-ink-soft underline underline-offset-4" href={qr.link}>Or open {qr.label} on this computer</a>
           <Button variant="ghost" size="sm" onClick={() => setQr(undefined)}>Choose another app</Button>
         </div>
       ) : (
@@ -65,7 +65,7 @@ export function SayHi() {
         </div>
       )}
       <ErrorText>{error}</ErrorText>
-      {google ? null : <p className="text-sm text-ink-soft">Then connect Google under <a href="#connectors" className="inline-flex min-h-6 items-center underline underline-offset-4">Connectors</a>, so Impulse can look after your mail and calendar.</p>}
+      {google ? null : <p className="text-small text-ink-soft">Then connect Google under <a href="#connectors" className="inline-flex min-h-6 items-center underline underline-offset-4">Connectors</a>, so Impulse can look after your mail and calendar.</p>}
     </section>
   )
 }

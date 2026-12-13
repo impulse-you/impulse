@@ -33,10 +33,10 @@ function TaskLine({ t }: { t: TaskRow }) {
     <Link to="/t/$id" params={{ id: t.id }} state={{ fromTasks: true } as never} className="flex min-h-14 items-start gap-3 px-4 py-3 transition-colors hover:bg-mist active:bg-mist">
       <span className="mt-0.5"><Mark status={t.status} /></span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[15px] font-medium">{t.title}</span>
-        <span className="block truncate text-sm text-ink-soft">{[TASK_LABEL[t.status], t.line].filter(Boolean).join(' · ')}</span>
+        <span className="block truncate text-body/[inherit] font-medium">{t.title}</span>
+        <span className="block truncate text-small text-ink-soft">{[TASK_LABEL[t.status], t.line].filter(Boolean).join(' · ')}</span>
         {t.doc ? (
-          <span className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-mist px-2.5 py-1.5 text-xs text-ink-soft"><FileText className="size-3.5" aria-hidden />{t.doc.title}</span>
+          <span className="mt-2 inline-flex items-center gap-1.5 rounded-card bg-mist px-2.5 py-1.5 text-fine text-ink-soft"><FileText className="size-3.5" aria-hidden />{t.doc.title}</span>
         ) : null}
       </span>
       <ChevronRight className="mt-0.5 size-4 shrink-0 text-ink-faint" aria-hidden />
@@ -55,7 +55,7 @@ export function TasksPage() {
   ] as const
   return (
     <div className="space-y-10">
-      <h1 className="font-serif text-3xl max-sm:sr-only">Tasks</h1>
+      <h1 className="font-serif text-title max-sm:sr-only">Tasks</h1>
       {list.isError && !list.data ? <LoadError what="your tasks" retry={() => void list.refetch()} busy={list.isFetching} /> : null}
       {list.isPending ? <RowsSkeleton /> : groups.map((g) => {
         const rows = items.filter((t) => taskGroup(t.status) === g.id)
@@ -95,7 +95,7 @@ function BackToTasks() {
 function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="space-y-2">
-      <h2 className="text-sm font-medium text-ink-soft">{title}</h2>
+      <h2 className="text-small font-medium text-ink-soft">{title}</h2>
       {children}
     </section>
   )
@@ -116,16 +116,16 @@ export function TaskPage({ id }: { id: string }) {
     <div className="space-y-6">
       <div className="-ml-2.5 flex items-center gap-1">
         <BackToTasks />
-        <span className="text-sm text-ink-soft">{t ? TASK_LABEL[t.status] : ''}</span>
+        <span className="text-small text-ink-soft">{t ? TASK_LABEL[t.status] : ''}</span>
       </div>
       {task.isError && !t ? <LoadError what="this task" retry={() => void task.refetch()} busy={task.isFetching} /> : null}
       {task.isPending ? <RowsSkeleton /> : null}
       {t ? (
         <article className="space-y-7">
           <header className="space-y-2">
-            <h1 className="font-serif text-2xl sm:text-3xl">{t.title}</h1>
+            <h1 className="font-serif text-heading sm:text-title">{t.title}</h1>
             {t.why ? <p className="leading-relaxed text-ink-soft">{t.why}</p> : null}
-            {t.noticedAt ? <p className="text-xs text-ink-faint">Noticed {when(t.noticedAt)}</p> : null}
+            {t.noticedAt ? <p className="text-fine text-ink-faint">Noticed {when(t.noticedAt)}</p> : null}
           </header>
           {t.steps.length ? (
             <Part title="Suggested steps">
@@ -139,7 +139,7 @@ export function TaskPage({ id }: { id: string }) {
                   <li key={k}>
                     <div>{u.text}</div>
                     {/* A source says its own day ("Gmail, Dec 9"); a line of Impulse's own says when it was written. */}
-                    <div className="text-xs text-ink-faint">{u.source?.label ?? when(u.at)}</div>
+                    <div className="text-fine text-ink-faint">{u.source?.label ?? when(u.at)}</div>
                   </li>
                 ))}
               </ul>
@@ -147,21 +147,21 @@ export function TaskPage({ id }: { id: string }) {
           ) : null}
           {t.doc ? (
             <Part title="Resources">
-              <a href={t.doc.url ?? `/p/${t.doc.id}`} className="flex items-center gap-3 rounded-2xl bg-surface px-4 py-3 ring-1 ring-line transition-colors hover:bg-mist">
+              <a href={t.doc.url ?? `/p/${t.doc.id}`} className="flex items-center gap-3 rounded-card bg-surface px-4 py-3 ring-1 ring-line transition-colors hover:bg-mist">
                 <FileText className="size-5 shrink-0 text-ink-soft" aria-hidden />
                 <span className="min-w-0 flex-1 truncate">{t.doc.title}</span>
-                <span className="text-xs text-ink-faint">Document</span>
+                <span className="text-fine text-ink-faint">Document</span>
               </a>
             </Part>
           ) : null}
-          {t.offer && t.can.start ? <p className="rounded-2xl bg-mist px-4 py-3 text-sm leading-relaxed text-ink-soft">{t.offer}</p> : null}
+          {t.offer && t.can.start ? <p className="rounded-card bg-mist px-4 py-3 text-small leading-relaxed text-ink-soft">{t.offer}</p> : null}
           <div className="flex flex-wrap gap-2">
             {t.can.start ? <Button onClick={() => void act('start', 'Started. Impulse will report back in your chat.')}>Start task</Button> : null}
             {t.can.remind ? <Button variant="outline" onClick={() => void act('remind', 'Impulse will remind you in the morning.')}><Bell aria-hidden />Remind me</Button> : null}
             {t.can.done ? <Button variant="outline" onClick={() => void act('done', 'Marked as done.')}><Check aria-hidden />Done</Button> : null}
             {t.can.hide ? <Button variant="ghost" onClick={() => void act('hide', 'Put away.')}><X aria-hidden />Hide</Button> : null}
           </div>
-          <p className="text-sm text-ink-faint">To add to it or change it, write to Impulse in your app.</p>
+          <p className="text-small text-ink-faint">To add to it or change it, write to Impulse in your app.</p>
         </article>
       ) : null}
     </div>

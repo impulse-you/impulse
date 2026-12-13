@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../lib/api'
 import { F, ring, useTheme } from '../theme'
 import { T } from '../ui/kit'
+import { RADIUS } from '@shared/tokens'
 
 interface Choice { id: string; text: string; options: Array<{ label: string; reason?: string }>; answered: boolean; chose?: number | null }
 
@@ -37,21 +38,21 @@ export function ChoiceCard({ id }: { id: string }) {
   return (
     <View style={{ marginTop: 8, paddingHorizontal: 12, alignItems: 'flex-start' }}>
       <View accessibilityRole="radiogroup" style={[{ width: '88%', minWidth: 260, borderRadius: 22, backgroundColor: c.surface, padding: 16, gap: 4 }, ring(c, dark)]}>
-        <T style={{ fontFamily: F.semi, marginBottom: 6 }}>{v.text}</T>
+        <T style={{ fontFamily: F.semi, marginBottom: 8 }}>{v.text}</T>
         {rows.map((r) => {
           const on = chosen === r.n
           return (
-            <Pressable key={r.n} accessibilityRole="radio" accessibilityState={{ selected: on, disabled: v.answered }} disabled={v.answered} onPress={() => setPicked(r.n)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, opacity: pressed ? 0.6 : v.answered && !on ? 0.5 : 1 })}>
+            <Pressable key={r.n} accessibilityRole="radio" accessibilityState={{ selected: on, disabled: v.answered }} disabled={v.answered} onPress={() => setPicked(r.n)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, opacity: pressed ? 0.6 : v.answered && !on ? 0.5 : 1 })}>
               <View style={{ flex: 1 }}>
                 <T>{r.label}</T>
                 {r.reason ? <T v="small" tone="soft">{r.reason}</T> : null}
               </View>
-              <View style={{ width: 22, height: 22, borderRadius: 11, borderWidth: on ? 7 : 1.5, borderColor: on ? c.ink : c.inkFaint }} />
+              <View style={{ width: 22, height: 22, borderRadius: RADIUS.round, borderWidth: on ? 7 : 1.5, borderColor: on ? c.ink : c.inkFaint }} />
             </Pressable>
           )
         })}
         {v.answered ? (
-          <T v="small" tone="soft" style={{ textAlign: 'center', marginTop: 6 }}>{v.chose === null || v.chose === undefined ? 'You said not yet.' : 'Your answer is the go-ahead for that one.'}</T>
+          <T v="small" tone="soft" style={{ textAlign: 'center', marginTop: 8 }}>{v.chose === null || v.chose === undefined ? 'You said not yet.' : 'Your answer is the go-ahead for that one.'}</T>
         ) : (
           <Pressable accessibilityRole="button" accessibilityState={{ disabled: picked === undefined || busy }} disabled={picked === undefined || busy} onPress={() => void confirm()} style={({ pressed }) => ({ marginTop: 8, height: 44, borderRadius: 22, backgroundColor: picked === undefined ? c.mist : c.ink, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.8 : 1 })}>
             <T v="small" style={{ fontFamily: F.semi, color: picked === undefined ? c.inkFaint : c.paper }}>{busy ? 'Sending' : 'Confirm'}</T>

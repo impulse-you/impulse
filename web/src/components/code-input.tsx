@@ -10,7 +10,7 @@ export function CodeInput({ value, onChange, onComplete, disabled, errorId, labe
       autoComplete="one-time-code"
       maxLength={6}
       placeholder="123456"
-      className="h-14 text-center text-2xl tracking-[0.5em]"
+      className="h-14 text-center text-heading tracking-[0.5em]"
       value={value}
       autoFocus
       disabled={disabled}

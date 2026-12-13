@@ -641,6 +641,7 @@ const PAGE_CODE: Array<[RegExp, string]> = [
   [/^\/(tasks|t\/[\w-]+)\/?$/, 'src/routes/tasks.tsx'],
   [/^\/connections\/?$/, 'src/routes/connections.tsx'],
   [/^\/admin\/?$/, 'src/routes/admin.tsx'],
+  [/^\/design\/?$/, 'src/routes/design.tsx'],
   [/^\/profile\/?$/, 'src/routes/profile.tsx'],
   [/^\/shortcut\/?$/, 'src/routes/shortcut.tsx'],
   [/^\/connect\/whatsapp\/?$/, 'src/routes/connect-whatsapp.tsx'],

@@ -14,6 +14,7 @@ import { onLive, startLive } from '@/lib/live'
 import { Button, ErrorLine, Field, Screen, T } from '@/ui/kit'
 import { Card, SheetTop } from '@/ui/rows'
 import { F, useTheme } from '@/theme'
+import { TYPE } from '@shared/tokens'
 
 export default function Export() {
   const { c } = useTheme()
@@ -65,10 +66,10 @@ export default function Export() {
   return (
     <Screen edges={['top']}>
       <SheetTop title="Download my data" onClose={() => router.back()} back={<ChevronLeft size={22} color={c.ink} />} />
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, gap: 14 }}>
-        <T v="small" tone="soft" style={{ paddingHorizontal: 6 }}>Everything Impulse keeps for you, in one file you can open on any computer. Once it is ready, you can download it for 7 days.</T>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, gap: 16 }}>
+        <T v="small" tone="soft" style={{ paddingHorizontal: 8 }}>Everything Impulse keeps for you, in one file you can open on any computer. Once it is ready, you can download it for 7 days.</T>
         <Card>
-          <View style={{ padding: 18, gap: 12 }}>
+          <View style={{ padding: 20, gap: 12 }}>
             {list.isLoading ? <ActivityIndicator color={c.inkFaint} /> : null}
             {list.isError ? <T tone="soft">Your exports could not be loaded. Check your connection and try again.</T> : null}
             {list.data && state === 'none' ? (
@@ -115,7 +116,7 @@ export default function Export() {
                       autoFocus
                       editable={!busy}
                       accessibilityLabel="Six digit code"
-                      style={{ letterSpacing: 4, fontSize: 20 }}
+                      style={{ letterSpacing: 4, fontSize: TYPE.heading.size }}
                     />
                   </>
                 ) : (

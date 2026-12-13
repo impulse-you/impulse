@@ -56,12 +56,12 @@ function SecretInput(props: React.ComponentProps<typeof Input>) {
 function Field({ label, hint, secret, children }: { label: string; hint?: string; secret?: boolean; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1.5 flex items-center gap-1.5 text-sm text-ink-soft">
+      <span className="mb-1.5 flex items-center gap-1.5 text-small text-ink-soft">
         {secret ? <Lock className="size-3.5" aria-hidden /> : null}
         {label}
       </span>
       {children}
-      {hint ? <span className="mt-1.5 block text-xs leading-relaxed text-ink-faint">{hint}</span> : null}
+      {hint ? <span className="mt-1.5 block text-fine leading-relaxed text-ink-faint">{hint}</span> : null}
     </label>
   )
 }
@@ -71,8 +71,8 @@ function Extra({ label, open, onOpen, onRemove, children }: { label: string; ope
   return (
     <div className="space-y-3">
       <div className="flex min-h-10 items-center justify-between gap-3">
-        <span className="text-sm text-ink-soft">{label}</span>
-        <button type="button" className="-mr-2 min-h-10 rounded-lg px-2 text-sm underline underline-offset-4 hover:text-ink" aria-label={`${open ? 'Remove' : 'Add'} ${label.toLowerCase()}`} onClick={open ? onRemove : onOpen}>
+        <span className="text-small text-ink-soft">{label}</span>
+        <button type="button" className="-mr-2 min-h-10 rounded-small px-2 text-small underline underline-offset-4 hover:text-ink" aria-label={`${open ? 'Remove' : 'Add'} ${label.toLowerCase()}`} onClick={open ? onRemove : onOpen}>
           {open ? 'Remove' : 'Add'}
         </button>
       </div>
@@ -163,7 +163,7 @@ export function VaultForm({ kind, site, who, editing, onSave, onCancel, onDelete
           </Extra>
           <Extra label="Website" {...extra('sites', ['sites'])}>
             <Input {...bind('sites')} placeholder="Add a website, e.g. amazon.com" aria-label="Website" />
-            <p className="text-xs leading-relaxed text-ink-faint">Subdomains included. Without one, Impulse can use this login on any website.</p>
+            <p className="text-fine leading-relaxed text-ink-faint">Subdomains included. Without one, Impulse can use this login on any website.</p>
           </Extra>
         </>
       ) : kind === 'card' ? (

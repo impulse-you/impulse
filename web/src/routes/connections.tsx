@@ -53,7 +53,7 @@ export function Connections() {
   const by = (s: Contact['status']) => (d?.contacts ?? []).filter((c) => c.status === s)
   const heading = (
     <div>
-      <h1 className="font-serif text-3xl max-sm:sr-only">Connections</h1>
+      <h1 className="font-serif text-title max-sm:sr-only">Connections</h1>
       <p className="mt-1 leading-relaxed text-ink-soft">People whose Impulse can coordinate with yours. Each sees only what you allow.</p>
     </div>
   )
@@ -87,7 +87,7 @@ export function Connections() {
 
       <Section title="Your link" description="Anyone with it can ask to connect. You decide each one.">
         <div className="flex flex-wrap items-center gap-2 p-3">
-          <span className="min-w-0 flex-1 basis-48 truncate px-1 text-sm">{d.link}</span>
+          <span className="min-w-0 flex-1 basis-48 truncate px-1 text-small">{d.link}</span>
           <Button
             size="sm"
             onClick={() =>
@@ -131,8 +131,8 @@ export function Connections() {
               <button type="button" onClick={() => setPicked(c)} className="flex min-h-14 min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-2 text-left" aria-label={`${c.name}, ${formatPhone(c.phone)}`}>
                 <Initials name={c.name} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[15px] font-medium">{c.name}</span>
-                  <span className="block truncate text-sm text-ink-soft">{formatPhone(c.phone)}</span>
+                  <span className="block truncate text-body/[inherit] font-medium">{c.name}</span>
+                  <span className="block truncate text-small text-ink-soft">{formatPhone(c.phone)}</span>
                 </span>
               </button>
               {d.connectionsOn ? (
@@ -226,5 +226,5 @@ export function Connections() {
 /** A person's initials in a soft square, where a photo would be. */
 function Initials({ name }: { name: string }) {
   const letters = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?'
-  return <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-mist text-sm text-ink-soft" aria-hidden>{letters}</span>
+  return <span className="grid size-10 shrink-0 place-items-center rounded-card bg-mist text-small text-ink-soft" aria-hidden>{letters}</span>
 }

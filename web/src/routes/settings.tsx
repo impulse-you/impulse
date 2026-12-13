@@ -174,8 +174,8 @@ export function Settings() {
   return (
     <div className="space-y-10 max-sm:[&>h1+*]:!mt-0">
       {/* On a phone the tab bar already names the page: the title is there for screen readers. */}
-      <h1 className="font-serif text-3xl max-sm:sr-only">Settings</h1>
-      {connectNotice ? <p role="alert" className="rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-ink-soft">{connectNotice}</p> : null}
+      <h1 className="font-serif text-title max-sm:sr-only">Settings</h1>
+      {connectNotice ? <p role="alert" className="rounded-card border border-line bg-surface px-4 py-3 text-small text-ink-soft">{connectNotice}</p> : null}
       {user.chatted ? null : <SayHi />}
 
       <Section title="Contact">
@@ -252,11 +252,11 @@ export function Settings() {
                       return (
                       <li key={a || n} className="flex min-h-11 items-center justify-between gap-3 border-t border-line/70 first:border-t-0">
                         <div className="min-w-0 flex-1 py-2">
-                          <span className="break-words text-sm">{a ? <Address value={a} /> : broken ? null : <span className="font-medium text-good">Connected</span>}{n === 0 && (c.accounts?.length ?? 0) > 1 ? <Tag>Main</Tag> : null}</span>
+                          <span className="break-words text-small">{a ? <Address value={a} /> : broken ? null : <span className="font-medium text-good">Connected</span>}{n === 0 && (c.accounts?.length ?? 0) > 1 ? <Tag>Main</Tag> : null}</span>
                           {broken ? (
                             // Under the address, so a phone keeps the whole address on one line beside the menu.
                             <>
-                              <p className="text-sm text-bad">Impulse can no longer reach this account. Connect it again to keep using it.</p>
+                              <p className="text-small text-bad">Impulse can no longer reach this account. Connect it again to keep using it.</p>
                               <Button size="sm" variant="outline" className="mt-2" asChild>
                                 <a href={`/api/connect/${c.id}`} aria-label={`Reconnect ${a || c.name}`}>Reconnect</a>
                               </Button>
@@ -281,15 +281,15 @@ export function Settings() {
             ))}
             {connectors.data.connectors.some((c) => !ready(c)) ? (
               <details className="group">
-                <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 py-3 text-sm text-ink-soft [&::-webkit-details-marker]:hidden">
+                <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 py-3 text-small text-ink-soft [&::-webkit-details-marker]:hidden">
                   {SOON_HEADING}
                   <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden />
                 </summary>
                 <ul className="divide-y divide-line/70 border-t border-line/70">
                   {connectors.data.connectors.filter((c) => !ready(c)).map((c) => (
                     <li key={c.id} className="px-4 py-3">
-                      <div className="text-[15px] font-medium">{c.name}<Tag>{soonLabel(c)}</Tag></div>
-                      <div className="text-sm leading-relaxed text-ink-soft">{c.description}</div>
+                      <div className="text-body/[inherit] font-medium">{c.name}<Tag>{soonLabel(c)}</Tag></div>
+                      <div className="text-small leading-relaxed text-ink-soft">{c.description}</div>
                     </li>
                   ))}
                 </ul>

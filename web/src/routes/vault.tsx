@@ -79,7 +79,7 @@ export function Vault() {
   return (
     <div className="space-y-10">
       {/* On a phone the tab bar already names the page. */}
-      <h1 className="font-serif text-3xl max-sm:sr-only">Vault</h1>
+      <h1 className="font-serif text-title max-sm:sr-only">Vault</h1>
       {items.isError && !items.data ? <LoadError what="your vault" retry={() => void items.refetch()} busy={items.isFetching} /> : null}
       {SECTIONS.map((s) => {
         const list = (items.data?.items ?? []).filter((i) => (s.holds as readonly Stored[]).includes(i.section))
@@ -113,7 +113,7 @@ export function Vault() {
                       {PERSONAL.map((p) => {
                         const Icon = ICON[p.kind]
                         return (
-                          <button key={p.kind} type="button" className="flex min-h-12 w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-mist" onClick={() => setKind(p.kind)}>
+                          <button key={p.kind} type="button" className="flex min-h-12 w-full items-center gap-3 rounded-card px-2 py-2 text-left hover:bg-mist" onClick={() => setKind(p.kind)}>
                             <Icon className="size-5 shrink-0 text-ink-soft" aria-hidden />
                             <span className="min-w-0 flex-1">{p.title}</span>
                             <ChevronRight className="size-4 shrink-0 text-ink-faint" aria-hidden />

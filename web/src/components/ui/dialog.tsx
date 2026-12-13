@@ -28,13 +28,13 @@ export function DialogContent({ className, title, description, children, top, fo
         onFocus={top ? (e) => setTyping(/^(INPUT|TEXTAREA)$/.test((e.target as HTMLElement).tagName)) : undefined}
         onBlur={top ? () => setTyping(false) : undefined}
         className={cn(
-          'fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto overflow-x-hidden overscroll-contain rounded-2xl border border-line bg-paper p-6 shadow-xl animate-[pop-in_180ms_ease-out]',
+          'fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto overflow-x-hidden overscroll-contain rounded-card border border-line bg-paper p-6 elevation-overlay animate-[pop-in_200ms_ease-out]',
           top && 'transition-[top,translate] duration-200 max-sm:data-[typing]:top-[max(1rem,env(safe-area-inset-top))] max-sm:data-[typing]:translate-y-0',
           className,
         )}
       >
-        <D.Title className="pr-10 font-serif text-2xl">{title}</D.Title>
-        {description ? <D.Description className="mt-1 text-sm leading-relaxed text-ink-soft">{description}</D.Description> : <D.Description className="sr-only">{title}</D.Description>}
+        <D.Title className="pr-10 font-serif text-heading">{title}</D.Title>
+        {description ? <D.Description className="mt-1 text-small leading-relaxed text-ink-soft">{description}</D.Description> : <D.Description className="sr-only">{title}</D.Description>}
         <div className="mt-5">{children}</div>
         <D.Close className="absolute right-3 top-3 flex size-10 items-center justify-center rounded-full text-ink-soft hover:bg-mist" aria-label="Close">
           <X className="size-4" aria-hidden />

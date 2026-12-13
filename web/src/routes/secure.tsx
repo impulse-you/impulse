@@ -62,13 +62,13 @@ export function Secure() {
     return (
       <AuthShell title="Confirm your purchase" subtitle="Impulse will place this order with your saved card once you confirm.">
         <div className="space-y-5">
-          <dl className="rounded-2xl border border-line bg-surface p-4">
+          <dl className="rounded-card border border-line bg-surface p-4">
             <dt className="sr-only">Item</dt>
-            <dd className="text-lg font-medium">{info.meta.item}</dd>
+            <dd className="text-body font-medium">{info.meta.item}</dd>
             <dt className="sr-only">Seller</dt>
             <dd className="text-ink-soft">{info.meta.seller}</dd>
             <dt className="sr-only">Total</dt>
-            <dd className="mt-3 text-2xl">{info.meta.total}</dd>
+            <dd className="mt-3 text-heading">{info.meta.total}</dd>
           </dl>
           <form
             className="space-y-4"
@@ -89,7 +89,7 @@ export function Secure() {
             <Field label="Card security code (CVV)" hint="Your bank may also text you a code. Send it to Impulse in chat.">
               <Input type="password" inputMode="numeric" maxLength={4} autoComplete="cc-csc" value={cvv} onChange={(e) => setCvv(e.target.value.replace(/\D/g, ''))} required />
             </Field>
-            <label className="flex min-h-10 items-center gap-3 text-sm">
+            <label className="flex min-h-10 items-center gap-3 text-small">
               <input type="checkbox" className="size-4 shrink-0 accent-ink" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
               Save it in my vault, so next time I only say yes in chat
             </label>
@@ -97,7 +97,7 @@ export function Secure() {
             <Button type="submit" size="lg" className="w-full" disabled={cvv.length < 3} aria-busy={busy}>
               {busy ? <Spinner /> : <ShieldCheck aria-hidden />} Approve and pay {info.meta.total}
             </Button>
-            <p className="text-center text-xs text-ink-faint">You're responsible for purchases you approve. Nothing is charged until you approve.</p>
+            <p className="text-center text-fine text-ink-faint">You're responsible for purchases you approve. Nothing is charged until you approve.</p>
           </form>
         </div>
       </AuthShell>

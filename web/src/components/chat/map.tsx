@@ -12,7 +12,7 @@ export function MapThumb({ lat, lon, width, height, className, zoom = 15 }: { la
       ))}
       {/* The pin's tip is on the place. */}
       <MapPin className="absolute left-1/2 top-1/2 size-9 -translate-x-1/2 -translate-y-full fill-red-600 text-red-800 drop-shadow" aria-hidden />
-      <span aria-hidden className="absolute bottom-0 right-0 rounded-tl bg-white/75 px-1 text-[9px] leading-tight text-neutral-800">© OpenStreetMap contributors</span>
+      <span aria-hidden className="absolute bottom-0 right-0 rounded-tl-[4px] bg-white/75 px-1 text-[9px] leading-tight text-neutral-800">© OpenStreetMap contributors</span>
     </div>
   )
 }

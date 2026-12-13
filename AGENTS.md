@@ -115,6 +115,9 @@ Impulse is built for millions of people. Every change holds these:
   headings, white cards with a hairline ring, pill controls. Neutral throughout: no accent colour, and green and red
   only where they say something (saved, failed, delete).
   Another product's screen is a reference for how much to show, not for how it looks.
+- **Every corner, size, spacing, shadow and duration comes from the design system's scales** (`shared/tokens.ts`,
+  `docs/design.md`): their classes on the web, `@shared/tokens` and the kit in the app. A value that is missing is added
+  to a scale, never typed in place. `tests/design.test.ts` counts what is off the scales, and no count may rise.
 - **Each platform keeps its own habits** (`web/src/lib/habits.ts`): iPhone, Android and a computer place
   controls and gestures as people there expect.
 - **Back and swipe previews always work.** Back, the iPhone edge swipe and Android's back gesture close the newest

@@ -39,10 +39,10 @@ const shortDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateStrin
 
 function Tile({ label, value, note }: { label: string; value: ReactNode; note?: ReactNode }) {
   return (
-    <div className="rounded-2xl border border-line bg-surface p-4">
-      <div className="text-xs text-ink-soft">{label}</div>
-      <div className="mt-1 font-serif text-3xl leading-none">{value}</div>
-      {note ? <div className="mt-2 text-xs text-ink-faint">{note}</div> : null}
+    <div className="rounded-card border border-line bg-surface p-4">
+      <div className="text-fine text-ink-soft">{label}</div>
+      <div className="mt-1 font-serif text-title leading-none">{value}</div>
+      {note ? <div className="mt-2 text-fine text-ink-faint">{note}</div> : null}
     </div>
   )
 }
@@ -64,13 +64,13 @@ function Capacity({ rows }: { rows: Metrics['capacity'] }) {
           const share = r.used !== null && r.limit ? Math.min(1, r.used / r.limit) : null
           const lvl = LEVEL[r.level] ?? LEVEL.unknown
           return (
-            <li key={r.name} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5 text-sm">
-              <span className={`w-24 shrink-0 rounded-full px-2 py-0.5 text-center text-xs font-medium ${lvl.className}`}>{lvl.label}</span>
+            <li key={r.name} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5 text-small">
+              <span className={`w-24 shrink-0 rounded-full px-2 py-0.5 text-center text-fine font-medium ${lvl.className}`}>{lvl.label}</span>
               <span className="min-w-0 flex-1 font-medium">{r.name}</span>
               <span className="tabular-nums text-ink-soft">
                 {share === null ? (r.note ?? '—') : `${Math.round(share * 100)}% · ${r.used} of ${r.limit} ${r.unit ?? ''}`}
               </span>
-              {share !== null && r.note ? <span className="w-full pl-28 text-xs text-ink-faint">{r.note}</span> : null}
+              {share !== null && r.note ? <span className="w-full pl-28 text-fine text-ink-faint">{r.note}</span> : null}
             </li>
           )
         })}
@@ -114,8 +114,8 @@ function HealthPanel() {
         <Tile label="Live chat streams" value={d.liveStreams ?? '—'} note={db ? `The queue that carries them is ${db.notifyPct}% full` : undefined} />
       </div>
       {d.channels.length ? (
-        <table className="mt-4 w-full text-sm tabular-nums">
-          <thead><tr className="text-left text-xs text-ink-faint"><th className="pb-1 font-normal">Channel</th><th className="pb-1 text-right font-normal">Sent</th><th className="pb-1 text-right font-normal">Refused</th><th className="pb-1 text-right font-normal">Refused share</th></tr></thead>
+        <table className="mt-4 w-full text-small tabular-nums">
+          <thead><tr className="text-left text-fine text-ink-faint"><th className="pb-1 font-normal">Channel</th><th className="pb-1 text-right font-normal">Sent</th><th className="pb-1 text-right font-normal">Refused</th><th className="pb-1 text-right font-normal">Refused share</th></tr></thead>
           <tbody>{d.channels.map((c) => <tr key={c.channel} className="border-t border-line"><td className="py-1.5">{CHANNEL[c.channel] ?? c.channel}</td><td className="text-right">{c.sent}</td><td className="text-right">{c.refused}</td><td className="text-right">{rate(c.refused, c.sent + c.refused)}</td></tr>)}</tbody>
         </table>
       ) : null}
@@ -125,9 +125,9 @@ function HealthPanel() {
 
 function Panel({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
-    <section className="rounded-2xl border border-line bg-surface p-5">
-      <h2 className="font-serif text-xl">{title}</h2>
-      {note ? <p className="mt-1 text-sm text-ink-soft">{note}</p> : null}
+    <section className="rounded-card border border-line bg-surface p-5">
+      <h2 className="font-serif text-heading">{title}</h2>
+      {note ? <p className="mt-1 text-small text-ink-soft">{note}</p> : null}
       <div className="mt-4">{children}</div>
     </section>
   )
@@ -176,7 +176,7 @@ function Daily({ data, kind, unit = '', label }: { data: Array<{ day: string; v:
         {/* Hit areas wider than the marks. */}
         {data.map((d, i) => <rect key={d.day} x={L + slot * i} y={T} width={slot} height={H - T - B} fill="transparent" onMouseEnter={() => setHover(i)} />)}
       </svg>
-      <div className="mt-1 h-5 text-xs text-ink-soft">{h ? <><span className="font-medium text-ink">{fmt(h.v)}</span> on {shortDay(h.day)}</> : <>Latest: <span className="font-medium text-ink">{fmt(data.at(-1)?.v ?? 0)}</span></>}</div>
+      <div className="mt-1 h-5 text-fine text-ink-soft">{h ? <><span className="font-medium text-ink">{fmt(h.v)}</span> on {shortDay(h.day)}</> : <>Latest: <span className="font-medium text-ink">{fmt(data.at(-1)?.v ?? 0)}</span></>}</div>
     </div>
   )
 }
@@ -189,9 +189,9 @@ function Funnel({ steps }: { steps: Metrics['funnel'] }) {
       {steps.map((s, i) => {
         const prev = i ? steps[i - 1]!.people : s.people
         return (
-          <li key={s.step} className="grid grid-cols-[9.5rem_1fr_5.5rem] items-center gap-3 text-sm">
+          <li key={s.step} className="grid grid-cols-[9.5rem_1fr_5.5rem] items-center gap-3 text-small">
             <span className="text-ink-soft">{s.step}</span>
-            <span className="block h-4 rounded-r" style={{ width: `${Math.max(s.people ? 1.5 : 0, (s.people / first) * 100)}%`, background: BLUE }} title={`${s.people} of ${first}`} />
+            <span className="block h-4 rounded-r-[4px]" style={{ width: `${Math.max(s.people ? 1.5 : 0, (s.people / first) * 100)}%`, background: BLUE }} title={`${s.people} of ${first}`} />
             <span className="text-right tabular-nums"><span className="font-medium">{s.people}</span>{i ? <span className="text-ink-faint"> · {prev ? Math.round((s.people / prev) * 100) : 0}%</span> : null}</span>
           </li>
         )
@@ -203,10 +203,10 @@ function Funnel({ steps }: { steps: Metrics['funnel'] }) {
 /** Sign-up week down the side, weeks since across: the share of each week's sign-ups who wrote that week. */
 function Retention({ cohorts }: { cohorts: Metrics['cohorts'] }) {
   const span = Math.max(1, ...cohorts.map((c) => c.weeks.length))
-  if (!cohorts.length) return <p className="text-sm text-ink-soft">No sign-ups in the last eight weeks yet.</p>
+  if (!cohorts.length) return <p className="text-small text-ink-soft">No sign-ups in the last eight weeks yet.</p>
   return (
     <div className="overflow-x-auto">
-      <table className="w-full border-separate border-spacing-0.5 text-xs tabular-nums">
+      <table className="w-full border-separate border-spacing-0.5 text-fine tabular-nums">
         <thead>
           <tr className="text-ink-faint">
             <th className="pb-1 text-left font-normal">Joined week of</th>
@@ -223,7 +223,7 @@ function Retention({ cohorts }: { cohorts: Metrics['cohorts'] }) {
                 const v = c.weeks[w]
                 if (v === undefined) return <td key={w} />
                 const step = Math.min(RAMP.length - 1, Math.floor(v / (100 / RAMP.length)))
-                return <td key={w} className={cn('rounded px-2 py-1.5 text-center', step >= 3 ? 'text-white' : 'text-neutral-900')} style={{ background: v === 0 ? 'var(--color-mist)' : RAMP[step] }} title={`${v}% of ${c.size} wrote in week +${w}`}>{v}%</td>
+                return <td key={w} className={cn('rounded-[4px] px-2 py-1.5 text-center', step >= 3 ? 'text-white' : 'text-neutral-900')} style={{ background: v === 0 ? 'var(--color-mist)' : RAMP[step] }} title={`${v}% of ${c.size} wrote in week +${w}`}>{v}%</td>
               })}
             </tr>
           ))}
@@ -249,20 +249,20 @@ const STATUS: Record<string, string> = { active: 'Has access', waitlist: 'On the
 function Person({ id, onClose }: { id: string; onClose: () => void }) {
   const p = useQuery({ queryKey: ['admin-person', id], queryFn: () => api<PersonDetail>(`/admin/people/${id}`), retry: false })
   const d = p.data
-  if (!d) return <div className="rounded-2xl border border-line bg-surface p-5 text-sm text-ink-soft">{p.isError ? 'Could not load this person.' : 'Loading…'}</div>
+  if (!d) return <div className="rounded-card border border-line bg-surface p-5 text-small text-ink-soft">{p.isError ? 'Could not load this person.' : 'Loading…'}</div>
   const t = d.totals
   return (
-    <div className="rounded-2xl border border-ink/15 bg-surface p-5">
+    <div className="rounded-card border border-ink/15 bg-surface p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h3 className="font-serif text-xl">{d.name ?? 'No name yet'}</h3>
-          <p className="mt-0.5 text-sm text-ink-soft">{d.phone} · {STATUS[d.status] ?? d.status}{d.country ? ` · ${d.country}` : ''}{d.timeZone ? ` · ${d.timeZone}` : ''}{d.cameByInvite ? ' · came by invite' : ''}{d.installedApp ? ` · installed the app ${when(d.installedApp)}` : ''}</p>
+          <h3 className="font-serif text-heading">{d.name ?? 'No name yet'}</h3>
+          <p className="mt-0.5 text-small text-ink-soft">{d.phone} · {STATUS[d.status] ?? d.status}{d.country ? ` · ${d.country}` : ''}{d.timeZone ? ` · ${d.timeZone}` : ''}{d.cameByInvite ? ' · came by invite' : ''}{d.installedApp ? ` · installed the app ${when(d.installedApp)}` : ''}</p>
         </div>
-        <button onClick={onClose} className="min-h-9 rounded-full border border-field px-3 py-1 text-sm text-ink-soft hover:text-ink">Close</button>
+        <button onClick={onClose} className="min-h-9 rounded-full border border-field px-3 py-1 text-small text-ink-soft hover:text-ink">Close</button>
       </div>
       <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Tile label="Joined" value={<span className="text-xl">{when(d.joined)}</span>} note={`First message ${when(d.firstMessage)}`} />
-        <Tile label="Last wrote" value={<span className="text-xl">{when(d.lastActive)}</span>} note={`${t.activeDays} active days in all`} />
+        <Tile label="Joined" value={<span className="text-heading">{when(d.joined)}</span>} note={`First message ${when(d.firstMessage)}`} />
+        <Tile label="Last wrote" value={<span className="text-heading">{when(d.lastActive)}</span>} note={`${t.activeDays} active days in all`} />
         <Tile label="Messages" value={t.sent} note={`${t.received} from Impulse`} />
         <Tile label="Tasks" value={t.tasks} note={`${t.tasksDone} finished · ${t.tasksFailed} failed`} />
         <Tile label="Model spend, all time" value={`$${t.usd}`} />
@@ -271,10 +271,10 @@ function Person({ id, onClose }: { id: string; onClose: () => void }) {
         <Tile label="Connected accounts" value={d.connectors.length} note={d.connectors.map((c) => PROVIDER[c.provider] ?? c.provider).join(', ') || 'None'} />
       </div>
       <div className="mt-5 grid gap-4 md:grid-cols-2">
-        <div><h4 className="text-sm font-medium">Messages they sent per day</h4><Daily data={d.daily.map((r) => ({ day: r.day, v: r.sent }))} kind="columns" label="Messages sent per day" /></div>
-        <div><h4 className="text-sm font-medium">Model spend per day</h4><Daily data={d.daily.map((r) => ({ day: r.day, v: r.usd }))} kind="columns" unit="$" label="Model spend per day" /></div>
+        <div><h4 className="text-small font-medium">Messages they sent per day</h4><Daily data={d.daily.map((r) => ({ day: r.day, v: r.sent }))} kind="columns" label="Messages sent per day" /></div>
+        <div><h4 className="text-small font-medium">Model spend per day</h4><Daily data={d.daily.map((r) => ({ day: r.day, v: r.usd }))} kind="columns" unit="$" label="Model spend per day" /></div>
       </div>
-      <p className="mt-3 text-sm text-ink-soft">Channels: {d.channels.length ? d.channels.map((c) => `${CHANNEL[c.channel] ?? c.channel} (${c.messages})`).join(', ') : 'no messages yet'}. Linked: {d.linked.map((c) => CHANNEL[c] ?? c).join(', ') || 'none'}.</p>
+      <p className="mt-3 text-small text-ink-soft">Channels: {d.channels.length ? d.channels.map((c) => `${CHANNEL[c.channel] ?? c.channel} (${c.messages})`).join(', ') : 'no messages yet'}. Linked: {d.linked.map((c) => CHANNEL[c] ?? c).join(', ') || 'none'}.</p>
     </div>
   )
 }
@@ -287,11 +287,11 @@ function People() {
   const rows = list.data?.people ?? []
   return (
     <Panel title="People" note="Pick someone to see how they use Impulse. Figures only. No message text, and phone numbers are masked.">
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or number" aria-label="Search people" className="mb-3 h-10 w-full max-w-xs rounded-xl border border-field bg-surface px-3 text-sm outline-none focus:border-ink/40" />
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or number" aria-label="Search people" className="mb-3 h-10 w-full max-w-xs rounded-card border border-field bg-surface px-3 text-small outline-none focus:border-ink/40" />
       {open ? <div className="mb-4"><Person id={open} onClose={() => setOpen(undefined)} /></div> : null}
       <div className="overflow-x-auto">
-        <table className="w-full text-sm tabular-nums">
-          <thead><tr className="text-left text-xs text-ink-faint"><th className="whitespace-nowrap pb-1 pr-3 font-normal">Person</th><th className="whitespace-nowrap pb-1 pr-3 font-normal">Status</th><th className="whitespace-nowrap pb-1 pr-3 font-normal">Joined</th><th className="whitespace-nowrap pb-1 pr-3 font-normal">Last wrote</th><th className="whitespace-nowrap pb-1 pl-4 text-right font-normal">Messages, 30 d</th><th className="whitespace-nowrap pb-1 pl-4 text-right font-normal">Active days, 30 d</th><th className="whitespace-nowrap pb-1 pl-4 text-right font-normal">Tasks</th><th className="whitespace-nowrap pb-1 pl-4 text-right font-normal">Accounts</th><th className="whitespace-nowrap pb-1 pl-4 text-right font-normal">Spend, 30 d</th></tr></thead>
+        <table className="w-full text-small tabular-nums">
+          <thead><tr className="text-left text-fine text-ink-faint"><th className="whitespace-nowrap pb-1 pr-3 font-normal">Person</th><th className="whitespace-nowrap pb-1 pr-3 font-normal">Status</th><th className="whitespace-nowrap pb-1 pr-3 font-normal">Joined</th><th className="whitespace-nowrap pb-1 pr-3 font-normal">Last wrote</th><th className="whitespace-nowrap pb-1 pl-4 text-right font-normal">Messages, 30 d</th><th className="whitespace-nowrap pb-1 pl-4 text-right font-normal">Active days, 30 d</th><th className="whitespace-nowrap pb-1 pl-4 text-right font-normal">Tasks</th><th className="whitespace-nowrap pb-1 pl-4 text-right font-normal">Accounts</th><th className="whitespace-nowrap pb-1 pl-4 text-right font-normal">Spend, 30 d</th></tr></thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.id} onClick={() => setOpen(r.id)} className={cn('cursor-pointer border-t border-line hover:bg-mist/60', open === r.id && 'bg-mist')}>
@@ -303,7 +303,7 @@ function People() {
           </tbody>
         </table>
       </div>
-      {!rows.length ? <p className="mt-2 text-sm text-ink-soft">{list.isLoading ? 'Loading…' : 'Nobody matches.'}</p> : null}
+      {!rows.length ? <p className="mt-2 text-small text-ink-soft">{list.isLoading ? 'Loading…' : 'Nobody matches.'}</p> : null}
     </Panel>
   )
 }
@@ -339,13 +339,13 @@ function Lessons() {
           {rows.map((l) => {
             const st = LESSON_STATUS[l.status] ?? LESSON_STATUS.retired
             return (
-              <li key={l.id} className="flex flex-wrap items-start gap-x-4 gap-y-2 py-3 text-sm">
-                <span className={`w-20 shrink-0 rounded-full px-2 py-0.5 text-center text-xs font-medium ${st.className}`}>{st.label}</span>
+              <li key={l.id} className="flex flex-wrap items-start gap-x-4 gap-y-2 py-3 text-small">
+                <span className={`w-20 shrink-0 rounded-full px-2 py-0.5 text-center text-fine font-medium ${st.className}`}>{st.label}</span>
                 <div className="min-w-0 flex-1 basis-64">
-                  <div className="text-xs text-ink-faint">{l.site ?? 'Every task'}{l.taskKind ? ` · ${l.taskKind}` : ''} · {when(l.createdAt)}</div>
+                  <div className="text-fine text-ink-faint">{l.site ?? 'Every task'}{l.taskKind ? ` · ${l.taskKind}` : ''} · {when(l.createdAt)}</div>
                   <p className="mt-0.5">{l.text}</p>
-                  <p className="mt-1 text-xs text-ink-soft tabular-nums">Backed by {l.support} people. Before it, {failedOf(l.beforeFailed, l.beforeTasks)}. Since, {failedOf(l.seenFailed, l.seenTasks)}.</p>
-                  {l.status !== 'active' && l.reason ? <p className="mt-1 text-xs text-ink-faint">{l.reason}</p> : null}
+                  <p className="mt-1 text-fine text-ink-soft tabular-nums">Backed by {l.support} people. Before it, {failedOf(l.beforeFailed, l.beforeTasks)}. Since, {failedOf(l.seenFailed, l.seenTasks)}.</p>
+                  {l.status !== 'active' && l.reason ? <p className="mt-1 text-fine text-ink-faint">{l.reason}</p> : null}
                 </div>
                 {l.status === 'active' ? (
                   <button disabled={busy === l.id} onClick={() => void set(l.id, 'retired').catch(() => undefined)} className="min-h-8 rounded-full border border-line px-3 py-1 text-ink-soft hover:text-ink disabled:opacity-50">Retire</button>
@@ -356,7 +356,7 @@ function Lessons() {
             )
           })}
         </ul>
-      ) : <p className="text-sm text-ink-soft">{list.isLoading ? 'Loading…' : list.isError ? 'Lessons could not be read.' : 'Nothing learned yet.'}</p>}
+      ) : <p className="text-small text-ink-soft">{list.isLoading ? 'Loading…' : list.isError ? 'Lessons could not be read.' : 'Nothing learned yet.'}</p>}
     </Panel>
   )
 }
@@ -365,7 +365,7 @@ export function Admin() {
   useTitle('Dashboard')
   const [days, setDays] = useState(30)
   const m = useQuery({ queryKey: ['admin', days], queryFn: () => api<Metrics>(`/admin/metrics?days=${days}`), retry: false, refetchInterval: 60_000 })
-  if (m.isError) return <div><h1 className="font-serif text-3xl">Dashboard</h1><p className="py-6 text-ink-soft">This page isn't available.</p></div>
+  if (m.isError) return <div><h1 className="font-serif text-title">Dashboard</h1><p className="py-6 text-ink-soft">This page isn't available.</p></div>
   const d = m.data
   if (!d) return <PageSkeleton />
   const series = (k: 'active' | 'signups' | 'messages' | 'usd') => d.daily.map((r) => ({ day: r.day, v: r[k] }))
@@ -373,10 +373,10 @@ export function Admin() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-serif text-3xl">Dashboard</h1>
-          <p className="mt-1 max-w-2xl text-sm text-ink-soft">Someone is counted as active on a day they wrote to their Impulse, not when they signed in. Sign-up is open, so everyone who signs up is given access at once. People only wait if Impulse is at capacity or the waitlist is switched on. Updated {new Date(d.asOf).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.</p>
+          <h1 className="font-serif text-title">Dashboard</h1>
+          <p className="mt-1 max-w-2xl text-small text-ink-soft">Someone is counted as active on a day they wrote to their Impulse, not when they signed in. Sign-up is open, so everyone who signs up is given access at once. People only wait if Impulse is at capacity or the waitlist is switched on. Updated {new Date(d.asOf).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.</p>
         </div>
-        <div className="flex rounded-full border border-line bg-surface p-0.5 text-sm" role="group" aria-label="Period">
+        <div className="flex rounded-full border border-line bg-surface p-0.5 text-small" role="group" aria-label="Period">
           {[30, 90, 180].map((n) => (
             <button key={n} onClick={() => setDays(n)} className={cn('min-h-8 rounded-full px-3 py-1', days === n ? 'bg-ink text-paper' : 'text-ink-soft hover:text-ink')} aria-pressed={days === n}>{n} days</button>
           ))}
@@ -410,30 +410,30 @@ export function Admin() {
 
       <Panel title="Channels" note={`Messages received in the last ${d.days} days.`}>
         {d.channels.length ? (
-          <table className="w-full text-sm tabular-nums">
-            <thead><tr className="text-left text-xs text-ink-faint"><th className="pb-1 font-normal">Channel</th><th className="pb-1 text-right font-normal">People</th><th className="pb-1 text-right font-normal">Messages</th></tr></thead>
+          <table className="w-full text-small tabular-nums">
+            <thead><tr className="text-left text-fine text-ink-faint"><th className="pb-1 font-normal">Channel</th><th className="pb-1 text-right font-normal">People</th><th className="pb-1 text-right font-normal">Messages</th></tr></thead>
             <tbody>{d.channels.map((c) => <tr key={c.channel} className="border-t border-line"><td className="py-1.5">{CHANNEL[c.channel] ?? c.channel}</td><td className="text-right">{c.people}</td><td className="text-right">{c.messages}</td></tr>)}</tbody>
           </table>
-        ) : <p className="text-sm text-ink-soft">No messages yet.</p>}
+        ) : <p className="text-small text-ink-soft">No messages yet.</p>}
       </Panel>
 
       <Panel title="Connected accounts" note="People with access who have connected each service. Someone can connect several.">
         {d.connectors.length ? (
-          <table className="w-full text-sm tabular-nums">
-            <thead><tr className="text-left text-xs text-ink-faint"><th className="pb-1 font-normal">Service</th><th className="pb-1 text-right font-normal">People</th><th className="pb-1 text-right font-normal">Of people with access</th></tr></thead>
+          <table className="w-full text-small tabular-nums">
+            <thead><tr className="text-left text-fine text-ink-faint"><th className="pb-1 font-normal">Service</th><th className="pb-1 text-right font-normal">People</th><th className="pb-1 text-right font-normal">Of people with access</th></tr></thead>
             <tbody>{d.connectors.map((c) => <tr key={c.provider} className="border-t border-line"><td className="py-1.5">{PROVIDER[c.provider] ?? c.provider}</td><td className="text-right">{c.people}</td><td className="text-right">{show(c.share)}</td></tr>)}</tbody>
           </table>
-        ) : <p className="text-sm text-ink-soft">Nobody has connected an account yet.</p>}
+        ) : <p className="text-small text-ink-soft">Nobody has connected an account yet.</p>}
       </Panel>
 
       <People />
 
       <Lessons />
 
-      <details className="rounded-2xl border border-line bg-surface p-5 text-sm">
+      <details className="rounded-card border border-line bg-surface p-5 text-small">
         <summary className="cursor-pointer font-medium">Daily figures as a table</summary>
         <table className="mt-3 w-full tabular-nums">
-          <thead><tr className="text-left text-xs text-ink-faint"><th className="pb-1 font-normal">Day</th><th className="pb-1 text-right font-normal">Active</th><th className="pb-1 text-right font-normal">Sign-ups</th><th className="pb-1 text-right font-normal">Messages</th><th className="pb-1 text-right font-normal">Tasks</th><th className="pb-1 text-right font-normal">Spend</th></tr></thead>
+          <thead><tr className="text-left text-fine text-ink-faint"><th className="pb-1 font-normal">Day</th><th className="pb-1 text-right font-normal">Active</th><th className="pb-1 text-right font-normal">Sign-ups</th><th className="pb-1 text-right font-normal">Messages</th><th className="pb-1 text-right font-normal">Tasks</th><th className="pb-1 text-right font-normal">Spend</th></tr></thead>
           <tbody>{[...d.daily].reverse().map((r) => <tr key={r.day} className="border-t border-line"><td className="py-1">{shortDay(r.day)}</td><td className="text-right">{r.active}</td><td className="text-right">{r.signups}</td><td className="text-right">{r.messages}</td><td className="text-right">{r.tasks}</td><td className="text-right">${r.usd}</td></tr>)}</tbody>
         </table>
       </details>

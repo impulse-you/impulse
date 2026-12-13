@@ -12,6 +12,7 @@ import { openLink } from '@/lib/open'
 import { Button, Screen, T } from '@/ui/kit'
 import { Card, Row, SheetTop } from '@/ui/rows'
 import { F, useTheme } from '@/theme'
+import { RADIUS, TYPE } from '@shared/tokens'
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
@@ -47,21 +48,21 @@ export default function Task() {
   return (
     <Screen edges={['top']}>
       <SheetTop title={t ? TASK_LABEL[t.status] : undefined} onClose={() => router.back()} back={<ChevronLeft size={22} color={c.ink} />} />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40, gap: 22 }}>
-        {task.isLoading ? <ActivityIndicator color={c.inkFaint} style={{ marginTop: 30 }} /> : null}
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40, gap: 24 }}>
+        {task.isLoading ? <ActivityIndicator color={c.inkFaint} style={{ marginTop: 32 }} /> : null}
         {task.isError ? <T tone="soft" style={{ textAlign: 'center', padding: 24 }}>This task could not be loaded. Check your connection.</T> : null}
         {t ? (
           <>
             <View style={{ gap: 8 }}>
-              <T accessibilityRole="header" style={{ fontFamily: F.semi, fontSize: 24, lineHeight: 30 }}>{t.title}</T>
+              <T accessibilityRole="header" style={{ fontFamily: F.semi, fontSize: TYPE.heading.size, lineHeight: 30 }}>{t.title}</T>
               {t.why ? <T tone="soft">{t.why}</T> : null}
               {t.noticedAt ? <T v="small" tone="faint">Noticed {when(t.noticedAt)}</T> : null}
             </View>
             {t.steps.length ? (
               <Part title="Suggested steps">
                 {t.steps.map((s, k) => (
-                  <View key={k} style={{ flexDirection: 'row', gap: 10 }}>
-                    <Circle size={16} color={c.inkFaint} style={{ marginTop: 3 }} />
+                  <View key={k} style={{ flexDirection: 'row', gap: 12 }}>
+                    <Circle size={16} color={c.inkFaint} style={{ marginTop: 4 }} />
                     <T style={{ flex: 1 }}>{s.text}</T>
                   </View>
                 ))}
@@ -84,8 +85,8 @@ export default function Task() {
                 </Card>
               </Part>
             ) : null}
-            {t.offer && t.can.start ? <T tone="soft" style={{ backgroundColor: c.mist, borderRadius: 16, padding: 14 }}>{t.offer}</T> : null}
-            <View style={{ gap: 10 }}>
+            {t.offer && t.can.start ? <T tone="soft" style={{ backgroundColor: c.mist, borderRadius: RADIUS.card, padding: 16 }}>{t.offer}</T> : null}
+            <View style={{ gap: 12 }}>
               {t.can.start ? <Button label="Start task" busy={busy === 'start'} onPress={() => void act('start', 'Started. Impulse will report back in the chat.')} /> : null}
               {t.can.remind ? <Button label="Remind me" kind="outline" size="md" icon={<Bell size={18} color={c.ink} />} busy={busy === 'remind'} onPress={() => void act('remind', 'Impulse will remind you in the morning.')} /> : null}
               {t.can.done ? <Button label="Done" kind="outline" size="md" icon={<Check size={18} color={c.ink} />} busy={busy === 'done'} onPress={() => void act('done', 'Marked as done.')} /> : null}

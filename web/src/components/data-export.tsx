@@ -71,8 +71,8 @@ export function DataExport() {
           <div role="status" className="flex items-start gap-3 p-4">
             <Spinner />
             <div>
-              <div className="text-[15px] font-medium">Preparing your export.</div>
-              <div className="text-sm text-ink-soft">We'll message you when it's ready. You can leave this page.</div>
+              <div className="text-body/[inherit] font-medium">Preparing your export.</div>
+              <div className="text-small text-ink-soft">We'll message you when it's ready. You can leave this page.</div>
             </div>
           </div>
         ) : state === 'ready' && current ? (
@@ -176,7 +176,7 @@ function DownloadButton({ exp }: { exp: ExportView }) {
         {link ? (
           outside ? (
             <div className="space-y-4">
-              <p className="text-sm leading-relaxed text-ink-soft">The download opens in your browser. The link works once, for ten minutes.</p>
+              <p className="text-small leading-relaxed text-ink-soft">The download opens in your browser. The link works once, for ten minutes.</p>
               <Button asChild className="w-full">
                 <a href={link} target="_blank" rel="noopener">
                   <Download aria-hidden /> Open the download
@@ -184,15 +184,15 @@ function DownloadButton({ exp }: { exp: ExportView }) {
               </Button>
             </div>
           ) : (
-            <p role="status" className="text-sm leading-relaxed text-ink-soft">The file is saved where your browser keeps downloads. If it didn't start, close this and choose Download again for a new code.</p>
+            <p role="status" className="text-small leading-relaxed text-ink-soft">The file is saved where your browser keeps downloads. If it didn't start, close this and choose Download again for a new code.</p>
           )
         ) : (
           <div className="space-y-4">
             <CodeInput value={code} onChange={setCode} onComplete={(v) => void check(v)} disabled={busy || !via} errorId={error ? 'export-code-error' : undefined} />
-            {busy ? <p role="status" className="flex items-center justify-center gap-2 text-sm text-ink-soft"><Spinner /> Checking…</p> : null}
+            {busy ? <p role="status" className="flex items-center justify-center gap-2 text-small text-ink-soft"><Spinner /> Checking…</p> : null}
             <ErrorText id="export-code-error">{error}</ErrorText>
-            <div className="flex justify-end text-sm">
-              <button type="button" className="-mx-2 min-h-10 rounded-lg px-2 text-ink-soft underline-offset-4 hover:underline disabled:no-underline disabled:opacity-60" disabled={wait > 0 || sending || busy} onClick={() => void send(true)}>
+            <div className="flex justify-end text-small">
+              <button type="button" className="-mx-2 min-h-10 rounded-small px-2 text-ink-soft underline-offset-4 hover:underline disabled:no-underline disabled:opacity-60" disabled={wait > 0 || sending || busy} onClick={() => void send(true)}>
                 {wait > 0 ? `Didn't get a code? Send another in ${wait}s` : "Didn't get a code? Send another"}
               </button>
             </div>

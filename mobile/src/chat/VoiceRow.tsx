@@ -9,6 +9,7 @@ import { Pause, Play } from 'lucide-react-native'
 import { clock, type ChatFile } from '@shared/chat'
 import { T } from '../ui/kit'
 import { bars, goingUp } from './bars'
+import { RADIUS } from '@shared/tokens'
 
 export function VoiceRow({ audio, text, fg, soft, back, sending }: { audio: ChatFile | undefined; text: string; fg: string; soft: string; /** The pill's own colour, for the mark on the play button. */ back: string; sending?: boolean }) {
   const [armed, setArmed] = useState(false)
@@ -55,8 +56,8 @@ function Row({ playing, done, audio, fg, soft, back, shown, note, onPress }: { p
   const shape = bars(audio?.waveform)
   const Icon = playing ? Pause : Play
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={playing ? 'Pause voice message' : 'Play voice message'} disabled={!audio} onPress={onPress} hitSlop={8} style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: fg, alignItems: 'center', justifyContent: 'center' }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={playing ? 'Pause voice message' : 'Play voice message'} disabled={!audio} onPress={onPress} hitSlop={8} style={{ width: 36, height: 36, borderRadius: RADIUS.round, backgroundColor: fg, alignItems: 'center', justifyContent: 'center' }}>
         <Icon size={16} color={back} fill={back} />
       </Pressable>
       <View style={{ flex: 1, height: 26, flexDirection: 'row', alignItems: 'center', gap: 2 }}>

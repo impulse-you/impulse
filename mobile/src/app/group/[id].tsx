@@ -29,7 +29,7 @@ export default function Group() {
               </Round>
             }
             middle={
-              <View style={[{ height: 44, maxWidth: 200, paddingHorizontal: 18, borderRadius: 22, backgroundColor: c.surface, justifyContent: 'center' }, ring(c, dark)]}>
+              <View style={[{ height: 44, maxWidth: 200, paddingHorizontal: 20, borderRadius: 22, backgroundColor: c.surface, justifyContent: 'center' }, ring(c, dark)]}>
                 <T numberOfLines={1} style={{ fontFamily: F.medium }}>{title ?? 'Group'}</T>
               </View>
             }

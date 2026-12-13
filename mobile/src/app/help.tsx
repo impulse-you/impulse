@@ -21,7 +21,7 @@ export default function Help() {
     <Screen edges={['top']}>
       <SheetTop title="Help" onClose={() => router.back()} back={<ChevronLeft size={22} color={c.ink} />} />
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, gap: 16 }}>
-        <View style={{ paddingHorizontal: 6, gap: 6 }}>
+        <View style={{ paddingHorizontal: 8, gap: 8 }}>
           <T v="heading">Ask Impulse</T>
           <T tone="soft">The quickest help is in your chat. Ask Impulse what it can do, how something works, or what it knows about you, and it will tell you.</T>
         </View>

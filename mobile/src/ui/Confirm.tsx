@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Modal, Pressable, View } from 'react-native'
 import { ring, useTheme } from '../theme'
 import { Button, ErrorLine, Field, T } from './kit'
+import { RADIUS } from '@shared/tokens'
 
 export interface ConfirmProps {
   open: boolean
@@ -44,12 +45,12 @@ export function Confirm({ open, title, text, action, typed, danger, onClose, onC
   return (
     <Modal visible={open} transparent animationType="fade" onRequestClose={close} statusBarTranslucent navigationBarTranslucent>
       <Pressable accessibilityLabel="Close" onPress={busy ? undefined : close} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.32)', justifyContent: 'center', padding: 24 }}>
-        <Pressable onPress={() => undefined} style={[{ borderRadius: 24, backgroundColor: c.surface, padding: 22, gap: 12 }, ring(c, dark)]}>
+        <Pressable onPress={() => undefined} style={[{ borderRadius: RADIUS.surface, backgroundColor: c.surface, padding: 24, gap: 12 }, ring(c, dark)]}>
           <T v="heading" accessibilityRole="header">{title}</T>
           <T tone="soft">{text}</T>
           {typed ? <Field value={word} onChangeText={setWord} placeholder={`Type ${typed} to confirm`} autoCapitalize="characters" autoCorrect={false} accessibilityLabel={`Type ${typed} to confirm`} /> : null}
           <ErrorLine>{error}</ErrorLine>
-          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 6 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 12, marginTop: 8 }}>
             <Button label="Cancel" kind="outline" size="md" disabled={busy} onPress={close} />
             <Button label={action} kind={danger ? 'danger' : 'ink'} size="md" busy={busy} disabled={!!typed && word.trim() !== typed} onPress={() => void go()} />
           </View>
