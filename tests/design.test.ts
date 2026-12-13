@@ -100,3 +100,12 @@ test("text inside a row with its own line height keeps that line height", async 
   const { cn } = await import('../web/src/lib/utils.ts')
   assert.equal(cn('text-fine/[inherit]', 'text-[var(--chat-meta)]'), 'text-fine/[inherit] text-[var(--chat-meta)]')
 })
+
+test("the iPhone's jump to the newest messages finishes before its class is taken away", () => {
+  // The review of #401: the landing animation went from 85 to 150 ms while the class was still removed after 120, so
+  // the slide stopped at four fifths and the messages snapped the rest.
+  const sheet = readFileSync(new URL('../web/src/styles.css', import.meta.url), 'utf8')
+  const chat = readFileSync(new URL('../web/src/routes/chat.tsx', import.meta.url), 'utf8')
+  assert.match(sheet, /\.chat-landed > \* \{ animation: chat-land var\(--motion-quick\)/)
+  assert.match(chat, /s\.classList\.remove\('chat-landed'\), MOTION\.quick \+ \d+\)/)
+})

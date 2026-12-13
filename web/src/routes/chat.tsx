@@ -48,6 +48,7 @@ import { FIND_EVENT, FIND_KEY, OPEN_INFO_KEY, draftKey, readKey, replyKey } from
 import { labelOf } from '@/lib/label'
 import type { Recording } from '@/components/chat/voice'
 import { upload } from '@/lib/upload'
+import { MOTION } from '../../../shared/tokens.ts'
 
 /**
  * A conversation: the person's chat with Impulse, a group's, or one thread of their own chat (`topic`, issue #374).
@@ -505,7 +506,8 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
         s.style.setProperty('--land', `${s.clientHeight}px`)
         s.classList.replace('chat-landing', 'chat-landed')
         setLanding(false)
-        window.setTimeout(() => s.classList.remove('chat-landed'), 120)
+        // Taken away only once the slide has run its whole length (the quick step of the motion scale), and a frame more.
+        window.setTimeout(() => s.classList.remove('chat-landed'), MOTION.quick + 20)
       }, 170)
     } else s.scrollTo({ top: s.scrollHeight, behavior })
     setNewCount(0)
