@@ -276,7 +276,10 @@ export function Composer(p: {
     placeholder={habits() === 'android' ? 'Message' : habits() === 'web' ? 'Type a message' : ''}
     aria-label="Message"
     data-own-size
-    className={cn('max-h-36 min-w-0 flex-1 resize-none bg-transparent leading-[22px] caret-[var(--chat-caret,var(--chat-mic))] outline-none placeholder:text-[var(--chat-meta)] [@media(pointer:fine)]:text-body', habits() === 'ios' ? 'py-1 pl-2 pr-0.5 text-body leading-[23px]' : habits() === 'android' ? 'py-3 pl-2 pr-1 text-body leading-[24px] placeholder:text-[var(--chat-icon)]' : habits() === 'web' ? 'py-4 pl-1 pr-3 text-body/[inherit]' : 'px-3 py-2 text-body/[inherit]')}
+    // The field sizes itself from its content, so its padding and line height together make the bar's height: 52 on a
+    // computer, 30 on an iPhone, as its buttons (computer-bar.mjs). The padding is on the spacing scale, the line height
+    // makes up the rest.
+    className={cn('max-h-36 min-w-0 flex-1 resize-none bg-transparent leading-[22px] caret-[var(--chat-caret,var(--chat-mic))] outline-none placeholder:text-[var(--chat-meta)] [@media(pointer:fine)]:text-body', habits() === 'ios' ? 'py-1 pl-2 pr-0.5 text-body leading-[22px]' : habits() === 'android' ? 'py-3 pl-2 pr-1 text-body leading-[24px] placeholder:text-[var(--chat-icon)]' : habits() === 'web' ? 'py-4 pl-1 pr-3 text-body leading-[20px]' : 'px-3 py-2 text-body leading-[20px]')}
   />
   )
   return (
