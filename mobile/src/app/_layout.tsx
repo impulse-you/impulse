@@ -41,6 +41,8 @@ function Screens({ fonts }: { fonts: boolean }) {
       <StatusBar style={dark ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.paper }, animation: 'slide_from_right' }}>
         <Stack.Screen name="index" options={{ animation: 'fade' }} />
+        {/* The design system's catalog, in a development build only, signed in or not (docs/design.md). */}
+        <Stack.Screen name="design" />
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="signin" />
         </Stack.Protected>

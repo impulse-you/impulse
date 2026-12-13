@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { AppState, Linking, Modal, Pressable, ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { Bell, Blocks, Check, ChevronDown, CircleHelp, FileText, KeyRound, LogOut, Mail, MessageCircle, MessageSquare, Phone, Send, ShieldCheck, Smartphone, UserRound } from 'lucide-react-native'
+import { Bell, Blocks, Check, ChevronDown, CircleHelp, FileText, KeyRound, LogOut, Mail, MessageCircle, MessageSquare, Palette, Phone, Send, ShieldCheck, Smartphone, UserRound } from 'lucide-react-native'
 import { formatPhone } from '@shared/phone'
 import { api } from '@/lib/api'
 import { fileDate, linesOf } from '@/lib/lines'
@@ -108,6 +108,8 @@ export default function Settings() {
             right={<Toggle label="Notifications" on={notify === 'on'} disabled={turning || notify === undefined || notify === 'unavailable'} onChange={(on) => void flip(on)} />}
           />
           <Row icon={<Smartphone size={20} color={c.ink} />} label="Appearance" onPress={() => setLooks(true)} right={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}><T tone="soft">{LOOKS.find((l) => l.value === choice)?.label}</T><ChevronDown size={16} color={c.inkFaint} /></View>} />
+          {/* The design system's catalog, only while Impulse is being built (Expo Go or a dev client). */}
+          {__DEV__ ? <Row icon={<Palette size={20} color={c.ink} />} label="Design" onPress={() => router.push('/design')} /> : null}
         </Card>
 
         {allFiles.length ? (
