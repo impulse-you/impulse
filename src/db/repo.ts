@@ -1269,11 +1269,12 @@ export const events = {
    * Records something the user's agent should react to and wakes it. Only
    * one wake waits per user: events arriving while one waits join it.
    */
-  async add(userId: string, kind: string, payload: Record<string, unknown>, opts: { at?: Date } = {}): Promise<string> {
+  async add(userId: string, kind: string, payload: Record<string, unknown>, opts: { at?: Date; hold?: boolean } = {}): Promise<string> {
     // The event and its wake in one transaction: written apart, a failure between the two left an event that
-    // nothing would run until something else woke the person.
+    // nothing would run until something else woke the person. `hold` keeps the event itself out of every wake until
+    // `at` (pending reads only what has come), so a wake in the night cannot take what is meant for the morning.
     return tx(async (c) => {
-      const { rows: [r] } = await c.query<{ id: string }>(`INSERT INTO events (id, user_id, kind, payload) VALUES (gen_random_uuid()::text, $1, $2, $3) RETURNING id`, [userId, kind, JSON.stringify(payload)])
+      const { rows: [r] } = await c.query<{ id: string }>(`INSERT INTO events (id, user_id, kind, payload, created_at) VALUES (gen_random_uuid()::text, $1, $2, $3, $4) RETURNING id`, [userId, kind, JSON.stringify(payload), opts.hold && opts.at ? opts.at : new Date()])
       await events.wake(userId, opts.at, BACKGROUND.has(kind) ? TIMELY : 0, c)
       return r!.id
     })
@@ -1321,9 +1322,9 @@ export const events = {
    */
   forProvider: async (userId: string, providerId: string) =>
     first(await orm().select({ id: t.events.id, consumedAt: t.events.consumedAt }).from(t.events).where(and(eq(t.events.userId, userId), sql`${t.events.payload}->>'providerId' = ${providerId}`, sql`(${t.events.consumedAt} IS NULL OR ${t.events.consumedAt} > now() - interval '1 day')`)).limit(1)),
-  /** Unconsumed events, oldest first, left unconsumed (a failed turn must not lose them). */
+  /** Unconsumed events whose time has come, oldest first, left unconsumed (a failed turn must not lose them). */
   pending: async (userId: string) =>
-    (await orm().select(EV).from(t.events).where(and(eq(t.events.userId, userId), isNull(t.events.consumedAt))).orderBy(asc(t.events.createdAt))) as AgentEvent[],
+    (await orm().select(EV).from(t.events).where(and(eq(t.events.userId, userId), isNull(t.events.consumedAt), lte(t.events.createdAt, sql`now()`))).orderBy(asc(t.events.createdAt))) as AgentEvent[],
   /** Marks events handled, after the turn that read them succeeded. */
   consume: (ids: string[]) => (ids.length ? orm().update(t.events).set({ consumedAt: new Date() }).where(inArray(t.events.id, ids)) : Promise.resolve()),
   /** Takes every unconsumed event for a user, oldest first, marking them consumed. */

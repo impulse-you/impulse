@@ -6,7 +6,7 @@ import { hasDb, wipe } from './helpers/testdb.ts'
 import { after, afterEach, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
-import { users, type AgentEvent, type User } from '../src/db/repo.ts'
+import { events, users, type AgentEvent, type User } from '../src/db/repo.ts'
 import { ScriptedModel, uninstall } from './helpers/model.ts'
 import { considerInitiative, initiativeCheck } from '../src/worker.ts'
 import { mayRaise } from '../src/agent/pace.ts'
@@ -121,4 +121,15 @@ test('a moved event the doc was made for has the wake bring the doc up to date a
   assert.match(ctx, /edit_doc/)
   const gone = await buildContext(u, [{ ...e, payload: { ...e.payload, now: undefined, cancelled: true } } as AgentEvent], NOON)
   assert.match(gone, /was cancelled/)
+})
+
+test('news held for the morning is not taken by a wake in the night', opts, async () => {
+  const u = await person()
+  const morning = new Date(Date.now() + 5 * 3600_000)
+  await events.add(u.id, 'initiative', { kind: 'changed', eventId: 'ev-prateek' }, { at: morning, hold: true })
+  assert.deepEqual(await events.pending(u.id), [], 'a wake now does not see it')
+  const [job] = await q<{ run_at: Date }>(`SELECT run_at FROM jobs WHERE user_id = $1 AND kind = 'agent_turn'`, [u.id])
+  assert.equal(job!.run_at.getTime(), morning.getTime(), 'its own wake waits for the morning')
+  await q(`UPDATE events SET created_at = now() - interval '1 second' WHERE user_id = $1`, [u.id])
+  assert.equal((await events.pending(u.id)).length, 1, 'and the morning wake sees it')
 })

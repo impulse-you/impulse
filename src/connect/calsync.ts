@@ -161,7 +161,7 @@ async function raiseChanges(c: Connector, items: Json[], before: Map<string, { s
     const r = rowOf(c, e)
     if (r && r.starts && r.starts.getTime() === was.starts.getTime()) continue
     const at = quietAt(now, u.timeZone) ? nextRun('0 8 * * *', u.timeZone, now) : undefined
-    await events.add(u.id, 'initiative', { kind: 'changed', eventId: String(e.id), title: r?.title || was.title, was: was.starts.toISOString(), ...(r?.starts ? { now: r.starts.toISOString() } : { cancelled: true }), docId: was.docId, docTitle: was.docTitle }, at ? { at } : {})
+    await events.add(u.id, 'initiative', { kind: 'changed', eventId: String(e.id), title: r?.title || was.title, was: was.starts.toISOString(), ...(r?.starts ? { now: r.starts.toISOString() } : { cancelled: true }), docId: was.docId, docTitle: was.docTitle }, at ? { at, hold: true } : {})
   }
 }
 
