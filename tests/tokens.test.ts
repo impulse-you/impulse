@@ -145,14 +145,32 @@ test("a message's corners and its cards' inset are the app's on every web platfo
   assert.doesNotMatch(bubble, /'[^']*\brounded-\[calc\(var\(--br\)_-_var\(--qi\)\)\][^']*'/, 'no card has the big corner all round: cardCorners decides each side')
 })
 
+// Contrast as WCAG reckons it, for the dark theme's checks below.
+const lum = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+}
+const contrast = (a: string, b: string) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05)
+
+test("in the dark theme one's own message is a deep colour with light words, never a glaring light bubble", () => {
+  // The owner, 2026-12-13: the light bubble hurt the eye in the dark.
+  assert.ok(lum(DARK.mine) < 0.08, `dark, not glaring: ${DARK.mine}`)
+  assert.ok(contrast(DARK.mineInk, DARK.mine) >= 7, 'its words read easily')
+  assert.ok(contrast(DARK.mine, DARK.mist) >= 1.15, "and it stands apart from Impulse's replies")
+  // The blue of a read tick sits on one's own message, so it reads there in both themes (3 to 1 for a mark).
+  const sheet = readFileSync(new URL('../web/src/styles.css', import.meta.url), 'utf8')
+  const ticks = [...sheet.matchAll(/--chat-tick-read:\s*(#[0-9a-f]{6})/g)].map((m) => m[1]!)
+  assert.ok(ticks.length > 0)
+  for (const t of ticks) for (const bg of [LIGHT.mine, DARK.mine]) assert.ok(contrast(t, bg) >= 3, `tick ${t} on ${bg}`)
+  // It is Impulse's own Umber ink in both themes, not a colour taken from another product (the owner, 2026-12-13).
+  assert.equal(DARK.mine, LIGHT.ink)
+  // In light, one's own message stays the ink with the paper on it.
+  assert.deepEqual([LIGHT.mine, LIGHT.mineInk], [LIGHT.ink, LIGHT.paper])
+})
+
 test("in the dark theme Impulse's replies and the message field stand apart from a near-black page", () => {
   // The owner, 2026-12-13: replies, the field and hairlines barely showed on the old dark page. Lifting the replies
   // instead would take their faintest words under 4.5 to 1, so the page goes deeper.
-  const lum = (hex: string) => {
-    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
-    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
-  }
-  const contrast = (a: string, b: string) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05)
   assert.ok(contrast(DARK.mist, DARK.paper) >= 1.25, 'a reply against the page')
   assert.ok(contrast(DARK.surface, DARK.paper) >= 1.15, 'the field against the page')
   assert.ok(contrast(DARK.line, DARK.paper) >= 1.45, 'a hairline against the page')
