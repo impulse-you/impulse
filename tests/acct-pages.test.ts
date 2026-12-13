@@ -186,3 +186,14 @@ test('a page made in someone’s time zone is dated there, and an unknown zone f
   // A whole document without a head still opens as written.
   assert.equal(render(row, '<html><body>raw</body></html>'), '<html><body>raw</body></html>')
 })
+
+test("a page's card shows its title only to its owner, or to anyone once it is public, never from a shared copy", opts, async () => {
+  const { cardFor } = await import('../src/web/preview.ts')
+  const a = await person()
+  const b = await person()
+  const made = await pages.create(a.u.id, 'Prep for the therapy visit', '<p>x</p>', { summary: 'Questions to bring.' })
+  assert.equal((await cardFor(made.url, a.u.id))?.title, 'Prep for the therapy visit', 'the owner sees their own card')
+  assert.equal(await cardFor(made.url, b.u.id), undefined, 'someone else gets no card, even after the owner made one')
+  await pages.update(a.u.id, made.id, { isPublic: true })
+  assert.equal((await cardFor(made.url, b.u.id))?.title, 'Prep for the therapy visit', 'a public page has a card for anyone')
+})
