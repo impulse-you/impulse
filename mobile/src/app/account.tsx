@@ -38,7 +38,7 @@ export default function Account() {
   return (
     <Screen edges={['top']}>
       <SheetTop title="Your account" onClose={() => router.back()} back={<ChevronLeft size={22} color={c.ink} />} />
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, gap: 14 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, gap: 16 }}>
         <View style={{ gap: 8, paddingHorizontal: 4 }}>
           <T v="small" style={{ fontFamily: F.medium }}>Name</T>
           <Field value={name} onChangeText={(v) => (setName(v), setSaved(false))} autoCapitalize="words" autoComplete="name" accessibilityLabel="Name" />

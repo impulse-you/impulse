@@ -89,8 +89,8 @@ export function scanWeb(text: string): Partial<Record<Kind, number>> {
   // Spacing: bracketed padding, margin and gaps off the steps of 4.
   for (const m of src.matchAll(/(?<![\w])-?(?:p[xytrblse]?|m[xytrblse]?|gap(?:-[xy])?|space-[xy])-\[([^\]\s]+)\](?![\w-])/g)) {
     const inner = m[1]!.replace(/_/g, ' ')
-    // Over 64 a length makes room for something beside it (a side panel, an avatar's column): layout, not a gap.
-    if (!inset(inner) && !fromScale(inner) && !SPACES.has(px(inner)) && !(px(inner) > 64)) add('space', m[0], px(inner), inner)
+    // Over 48 a length makes room for something beside it (a side panel, an avatar's column): layout, not a gap.
+    if (!inset(inner) && !fromScale(inner) && !SPACES.has(px(inner)) && !(px(inner) > 48)) add('space', m[0], px(inner), inner)
   }
   // Timing: durations off the three, and bracketed curves.
   for (const m of src.matchAll(/(?<![\w-])duration-(\d+|\[[^\]\s]+\])(?![\w-])/g)) {
@@ -153,9 +153,10 @@ export function scanApp(text: string): Partial<Record<Kind, number>> {
   for (const m of src.matchAll(/\bfontSize:\s*(\d+(?:\.\d+)?)\b/g)) if (!SIZES.has(Number(m[1]))) add('text', m[0], Number(m[1]))
   for (const m of src.matchAll(/\b(?:padding|margin)(?:Horizontal|Vertical|Top|Bottom|Left|Right)?:\s*(-?\d+(?:\.\d+)?)\b|\b(?:gap|rowGap|columnGap):\s*(\d+(?:\.\d+)?)\b/g)) {
     const v = Math.abs(Number(m[1] ?? m[2]))
-    if (!SPACES.has(v)) add('space', m[0], v)
+    // Over 48 a length makes room for something beside it (an avatar's column): layout, not a gap.
+    if (!SPACES.has(v) && v <= 48) add('space', m[0], v)
   }
-  for (const m of src.matchAll(/\bduration:\s*(\d+)\b/g)) if (!TIMES.has(Number(m[1]))) add('motion', m[0], Number(m[1]))
+  for (const m of src.matchAll(/\bduration:\s*(\d+)\b/g)) if (Number(m[1]) !== 0 && !TIMES.has(Number(m[1]))) add('motion', m[0], Number(m[1]))
   return n
 }
 

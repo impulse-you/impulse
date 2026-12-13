@@ -17,7 +17,7 @@ export function CallBar({ floating }: { floating?: number } = {}) {
   const seconds = useCallSeconds(call.since, call.at === 'live')
   if (!onCall(call.at)) return null
   const bar = (
-    <Pressable accessibilityRole="button" accessibilityLabel={`Return to the call with ${calleeName(call.to)}`} onPress={() => router.push('/call')} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 12, marginBottom: 6, paddingHorizontal: 16, minHeight: 44, borderRadius: 22, backgroundColor: c.ink }}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`Return to the call with ${calleeName(call.to)}`} onPress={() => router.push('/call')} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 12, marginBottom: 8, paddingHorizontal: 16, minHeight: 44, borderRadius: 22, backgroundColor: c.ink }}>
       <Phone size={16} color={c.paper} />
       <T tone="paper" style={{ flex: 1, fontFamily: F.medium }} numberOfLines={1}>{calleeName(call.to)}</T>
       <T tone="paper">{callLine(call.at, seconds)}</T>

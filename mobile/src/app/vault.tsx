@@ -12,6 +12,7 @@ import { api } from '@/lib/api'
 import { Round, Screen, T } from '@/ui/kit'
 import { Card, Row, SheetTop } from '@/ui/rows'
 import { F, ring, useTheme } from '@/theme'
+import { RADIUS } from '@shared/tokens'
 
 interface VaultItem { id: string; section: string; label: string; hint: string | null; sites: string[]; fields: string[] }
 
@@ -35,15 +36,15 @@ export default function Vault() {
     <Screen edges={['top']}>
       <SheetTop title="Vault" onClose={() => router.back()} back={<ChevronLeft size={22} color={c.ink} />} />
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, gap: 12 }}>
-        <T v="small" tone="soft" style={{ paddingHorizontal: 6 }}>What Impulse may use for you. Passwords and card numbers are never shown again once saved, here or to Impulse’s models.</T>
-        {items.isLoading ? <ActivityIndicator color={c.inkFaint} style={{ marginTop: 30 }} /> : null}
+        <T v="small" tone="soft" style={{ paddingHorizontal: 8 }}>What Impulse may use for you. Passwords and card numbers are never shown again once saved, here or to Impulse’s models.</T>
+        {items.isLoading ? <ActivityIndicator color={c.inkFaint} style={{ marginTop: 32 }} /> : null}
         {items.isError ? <T tone="soft" style={{ textAlign: 'center', padding: 24 }}>Your vault could not be loaded. Check your connection.</T> : null}
         {items.data
           ? VAULT_SECTIONS.map((s) => {
               const mine = items.data.items.filter((i) => (s.holds as readonly string[]).includes(i.section))
               return (
-                <View key={s.id} style={{ gap: 10, marginTop: 6 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 6 }}>
+                <View key={s.id} style={{ gap: 12, marginTop: 8 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 8 }}>
                     <T accessibilityRole="header" style={{ fontFamily: F.semi, fontSize: 17 }}>{s.title}</T>
                     <Round label={s.add} size={40} onPress={() => (s.id === 'personal' ? setChoosing(true) : add(s.id))}>
                       <Plus size={18} color={c.ink} />
@@ -59,7 +60,7 @@ export default function Vault() {
       </ScrollView>
       <Modal visible={choosing} transparent animationType="fade" onRequestClose={() => setChoosing(false)} statusBarTranslucent navigationBarTranslucent>
         <Pressable accessibilityLabel="Close" onPress={() => setChoosing(false)} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.28)', justifyContent: 'center', padding: 32 }}>
-          <View style={[{ borderRadius: 24, backgroundColor: c.surface, overflow: 'hidden' }, ring(c, dark)]}>
+          <View style={[{ borderRadius: RADIUS.surface, backgroundColor: c.surface, overflow: 'hidden' }, ring(c, dark)]}>
             {PERSONAL_KINDS.map((k) => (
               <Pressable key={k.kind} accessibilityRole="button" onPress={() => (setChoosing(false), add(k.kind))} style={({ pressed }) => ({ minHeight: 56, justifyContent: 'center', paddingHorizontal: 20, opacity: pressed ? 0.6 : 1 })}>
                 <T>{k.title}</T>

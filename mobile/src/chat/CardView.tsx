@@ -14,6 +14,7 @@ import { openLink } from '../lib/open'
 import { F, ring, useTheme } from '../theme'
 import { T } from '../ui/kit'
 import { faceOf } from './card-rules'
+import { RADIUS } from '@shared/tokens'
 
 export function CardView({ card }: { card: ChatCard }) {
   const { c, dark } = useTheme()
@@ -55,7 +56,7 @@ export function CardView({ card }: { card: ChatCard }) {
     <View style={{ marginTop: 8, paddingHorizontal: 12, alignItems: 'flex-start' }}>
       <View style={[{ width: '78%', minWidth: 240, borderRadius: 22, backgroundColor: c.surface, padding: 12, gap: 12 }, ring(c, dark)]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <View style={[{ width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: c.surface }, ring(c, dark)]}>
+          <View style={[{ width: 40, height: 40, borderRadius: RADIUS.card, alignItems: 'center', justifyContent: 'center', backgroundColor: c.surface }, ring(c, dark)]}>
             <Icon size={20} color={c.ink} />
           </View>
           <View style={{ flex: 1 }}>
@@ -63,7 +64,7 @@ export function CardView({ card }: { card: ChatCard }) {
             <T v="fine" tone="faint" numberOfLines={1}>{face.line}</T>
           </View>
         </View>
-        <Pressable accessibilityRole="button" accessibilityState={{ disabled: !face.action || busy }} disabled={!face.action || busy} onPress={() => void press()} style={({ pressed }) => ({ height: 40, borderRadius: 20, backgroundColor: c.mist, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}>
+        <Pressable accessibilityRole="button" accessibilityState={{ disabled: !face.action || busy }} disabled={!face.action || busy} onPress={() => void press()} style={({ pressed }) => ({ height: 40, borderRadius: RADIUS.round, backgroundColor: c.mist, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}>
           <T v="small" style={{ fontFamily: F.semi, color: face.action ? c.ink : c.inkFaint }}>{face.button}</T>
         </Pressable>
       </View>

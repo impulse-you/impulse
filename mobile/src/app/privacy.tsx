@@ -40,7 +40,7 @@ export default function Privacy() {
   return (
     <Screen edges={['top']}>
       <SheetTop title="Privacy" onClose={() => router.back()} back={<ChevronLeft size={22} color={c.ink} />} />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, gap: 14 }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, gap: 16 }}>
         <ErrorLine>{error}</ErrorLine>
         <Card>
           <Row
@@ -70,7 +70,7 @@ export default function Privacy() {
           <Row icon={<FileUp size={20} color={c.ink} />} label="Import from Instinct" onPress={() => router.push({ pathname: '/web', params: { to: '/settings/privacy' } })} />
           <Row icon={<Trash2 size={20} color={c.bad} />} label="Delete imported data" sub="What Impulse learned from your connected accounts." danger onPress={() => setAsking('imported')} />
         </Card>
-        <T v="fine" tone="faint" style={{ paddingHorizontal: 6 }}>To delete your account and everything with it, go to Your account.</T>
+        <T v="fine" tone="faint" style={{ paddingHorizontal: 8 }}>To delete your account and everything with it, go to Your account.</T>
       </ScrollView>
       <Confirm
         open={asking === 'contacts'}

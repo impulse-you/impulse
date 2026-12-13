@@ -5,13 +5,14 @@ import { Pressable, View } from 'react-native'
 import { ChevronRight, X } from 'lucide-react-native'
 import { F, ring, useTheme } from '../theme'
 import { Round, T } from './kit'
+import { RADIUS } from '@shared/tokens'
 
 /** A card holding rows, with a hairline between them. */
 export function Card({ children }: { children: ReactNode }) {
   const { c, dark } = useTheme()
   const rows = Children.toArray(children).filter(Boolean)
   return (
-    <View style={[{ borderRadius: 24, backgroundColor: c.surface, overflow: 'hidden' }, ring(c, dark)]}>
+    <View style={[{ borderRadius: RADIUS.surface, backgroundColor: c.surface, overflow: 'hidden' }, ring(c, dark)]}>
       {rows.map((r, i) => (
         <View key={i}>
           {i ? <View style={{ height: 1, backgroundColor: c.line, marginLeft: 56, marginRight: 16, opacity: 0.7 }} /> : null}
@@ -50,7 +51,7 @@ export function Row({ icon, label, sub, value, right, danger, onPress, disabled 
       {right ?? (onPress && !danger ? <ChevronRight size={18} color={c.inkFaint} /> : null)}
     </>
   )
-  const box = { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 18, paddingVertical: 10 } as const
+  const box = { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 20, paddingVertical: 12 } as const
   // A row that does nothing itself is not a button: one holding a switch would otherwise read as a disabled
   // button, and hide the switch inside it from a screen reader.
   if (!onPress) return <View style={[box, { opacity: disabled ? 0.5 : 1 }]}>{inside}</View>
@@ -65,8 +66,8 @@ export function Row({ icon, label, sub, value, right, danger, onPress, disabled 
 export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange: (next: boolean) => void; label: string; disabled?: boolean }) {
   const { c } = useTheme()
   return (
-    <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: on, disabled: !!disabled }} aria-checked={on} disabled={disabled} onPress={() => onChange(!on)} hitSlop={10} style={{ width: 46, height: 28, borderRadius: 14, padding: 3, backgroundColor: on ? c.on : c.field, opacity: disabled ? 0.5 : 1, alignItems: on ? 'flex-end' : 'flex-start' }}>
-      <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: c.paper }} />
+    <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: on, disabled: !!disabled }} aria-checked={on} disabled={disabled} onPress={() => onChange(!on)} hitSlop={10} style={{ width: 46, height: 28, borderRadius: 14, padding: 4, backgroundColor: on ? c.on : c.field, opacity: disabled ? 0.5 : 1, alignItems: on ? 'flex-end' : 'flex-start' }}>
+      <View style={{ width: 22, height: 22, borderRadius: RADIUS.round, backgroundColor: c.paper }} />
     </Pressable>
   )
 }
@@ -88,5 +89,5 @@ export function SheetTop({ title, onClose, right, back }: { title?: string; onCl
 
 /** The name over a group of cards ("Files"). */
 export function Heading({ children }: { children: string }) {
-  return <T accessibilityRole="header" style={{ fontFamily: F.semi, fontSize: 17, marginTop: 8, marginLeft: 6 }}>{children}</T>
+  return <T accessibilityRole="header" style={{ fontFamily: F.semi, fontSize: 17, marginTop: 8, marginLeft: 8 }}>{children}</T>
 }

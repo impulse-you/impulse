@@ -10,6 +10,7 @@ import { F, ring, useTheme } from '../theme'
 import { Confirm } from '../ui/Confirm'
 import { T } from '../ui/kit'
 import { Card, Row } from '../ui/rows'
+import { RADIUS } from '@shared/tokens'
 
 export interface GroupInfo { title: string; members?: Array<{ id: string; name: string }>; invite?: string }
 
@@ -25,8 +26,8 @@ export function GroupSheet({ open, thread, info, onClose, onLeft }: { open: bool
     <>
       <Modal visible={open && !asking} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
         <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'flex-end' }}>
-          <Pressable accessibilityRole="none" onPress={() => undefined} style={[{ borderTopLeftRadius: 28, borderTopRightRadius: 28, backgroundColor: c.paper, paddingHorizontal: 16, paddingTop: 20, paddingBottom: insets.bottom + 16, gap: 14 }, ring(c, dark)]}>
-            <View style={{ paddingHorizontal: 6, gap: 4 }}>
+          <Pressable accessibilityRole="none" onPress={() => undefined} style={[{ borderTopLeftRadius: RADIUS.surface, borderTopRightRadius: RADIUS.surface, backgroundColor: c.paper, paddingHorizontal: 16, paddingTop: 20, paddingBottom: insets.bottom + 16, gap: 16 }, ring(c, dark)]}>
+            <View style={{ paddingHorizontal: 8, gap: 4 }}>
               <T v="title" accessibilityRole="header" numberOfLines={2}>{name}</T>
               <T tone="soft">{members.length === 1 ? 'Only you are in this group so far.' : `${members.length} people are in this group.`}</T>
               {members.length > 1 ? <T v="small" tone="soft" numberOfLines={3} style={{ fontFamily: F.medium }}>{members.map((m) => m.name).join(', ')}</T> : null}

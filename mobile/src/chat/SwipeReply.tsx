@@ -9,6 +9,7 @@ import * as Haptics from 'expo-haptics'
 import { Reply } from 'lucide-react-native'
 import { useTheme } from '../theme'
 import { SWIPE_ARM, SWIPE_EDGE, swipeArmed, swipeShift } from './swipe-rules'
+import { MOTION, RADIUS } from '@shared/tokens'
 
 const tap = () => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined)
 
@@ -36,7 +37,7 @@ export function SwipeReply({ enabled, onReply, children }: { enabled: boolean; o
     })
     .onFinalize(() => {
       armed.value = false
-      dx.value = withTiming(0, { duration: 180 })
+      dx.value = withTiming(0, { duration: MOTION.base })
     })
   const moved = useAnimatedStyle(() => ({ transform: [{ translateX: dx.value }] }))
   const arrow = useAnimatedStyle(() => ({ opacity: Math.min(1, dx.value / SWIPE_ARM), transform: [{ scale: 0.6 + 0.4 * Math.min(1, dx.value / SWIPE_ARM) }] }))
@@ -45,7 +46,7 @@ export function SwipeReply({ enabled, onReply, children }: { enabled: boolean; o
     <GestureDetector gesture={pan}>
       <View>
         <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 18, top: 0, bottom: 0, justifyContent: 'center' }, arrow]}>
-          <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: c.mist, alignItems: 'center', justifyContent: 'center' }}>
+          <View style={{ width: 32, height: 32, borderRadius: RADIUS.round, backgroundColor: c.mist, alignItems: 'center', justifyContent: 'center' }}>
             <Reply size={16} color={c.inkSoft} />
           </View>
         </Animated.View>

@@ -22,6 +22,7 @@ import { CallBar } from '@/call/CallBar'
 import { canCall } from '@/call/engine'
 import { startCall, type Callee } from '@/call/session'
 import { F, useTheme } from '@/theme'
+import { TYPE } from '@shared/tokens'
 
 interface Trusted { userId: string; name: string; phone: string; status: 'active' | 'pending_mine' | 'pending_theirs' | 'blocked'; connectionId: string }
 interface Known { name: string; phone: string; state: 'add' | 'asked' | 'trusted' }
@@ -110,13 +111,13 @@ export default function People() {
           </Round>
         }
       />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, gap: 14 }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, gap: 16 }}>
         {loading ? <ActivityIndicator color={c.inkFaint} style={{ marginTop: 40 }} /> : null}
 
         {!loading && !book.data?.connected ? (
           <View style={{ alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingTop: 20, paddingBottom: 12 }}>
             <Users size={32} color={c.inkSoft} />
-            <T style={{ fontFamily: F.medium, fontSize: 18, textAlign: 'center' }}>Find the people you know on Impulse</T>
+            <T style={{ fontFamily: F.medium, fontSize: TYPE.body.size, textAlign: 'center' }}>Find the people you know on Impulse</T>
             <T v="small" tone="soft" style={{ textAlign: 'center' }}>{CONTACTS_DISCLOSURE}</T>
             <Button label="Connect contacts" size="md" busy={finding} onPress={() => void connect()} style={{ marginTop: 4 }} />
           </View>
@@ -160,20 +161,20 @@ export default function People() {
                 ))}
               </Card>
             ) : (
-              <T v="small" tone="soft" style={{ marginLeft: 6 }}>Nobody yet. When someone you trust is here, your Impulse and theirs can settle plans between them.</T>
+              <T v="small" tone="soft" style={{ marginLeft: 8 }}>Nobody yet. When someone you trust is here, your Impulse and theirs can settle plans between them.</T>
             )}
           </>
         ) : null}
 
         {book.data?.connected ? (
           <>
-            <View style={{ marginTop: 8, marginLeft: 6, gap: 2 }}>
+            <View style={{ marginTop: 8, marginLeft: 8, gap: 2 }}>
               <T accessibilityRole="header" style={{ fontFamily: F.semi, fontSize: 17 }}>People you know on Impulse</T>
               <T v="small" tone="soft">Adding sends a request, so your Impulse and theirs can work together.</T>
             </View>
             <Card>
               {finding ? (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 58, paddingHorizontal: 18 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 58, paddingHorizontal: 20 }}>
                   <ActivityIndicator color={c.inkFaint} />
                   <T tone="soft">Finding people you know</T>
                 </View>
@@ -183,7 +184,7 @@ export default function People() {
                   {p.state === 'asked' ? <T v="small" tone="faint">Asked</T> : <Small label="Add" strong busy={working === `k${p.phone}`} onPress={() => void act(`k${p.phone}`, '/contacts/add', { phone: p.phone })} />}
                 </Person>
               ))}
-              {!finding && !known.length ? <View style={{ minHeight: 58, justifyContent: 'center', paddingHorizontal: 18 }}><T tone="soft">Nobody else from your contacts is here yet.</T></View> : null}
+              {!finding && !known.length ? <View style={{ minHeight: 58, justifyContent: 'center', paddingHorizontal: 20 }}><T tone="soft">Nobody else from your contacts is here yet.</T></View> : null}
             </Card>
 
             {some.data?.items.length ? (
@@ -195,7 +196,7 @@ export default function People() {
                       <Small label="Invite" onPress={() => invite(p)} />
                     </Person>
                   ))}
-                  <Pressable accessibilityRole="button" onPress={() => router.push('/contacts')} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 58, paddingHorizontal: 18, opacity: pressed ? 0.6 : 1 })}>
+                  <Pressable accessibilityRole="button" onPress={() => router.push('/contacts')} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 58, paddingHorizontal: 20, opacity: pressed ? 0.6 : 1 })}>
                     <View style={{ width: 40, alignItems: 'center' }}><Ellipsis size={20} color={c.inkSoft} /></View>
                     <T>{`See all ${book.data.total} contacts`}</T>
                   </Pressable>

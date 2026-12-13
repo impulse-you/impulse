@@ -44,14 +44,14 @@ export default function Connectors() {
   return (
     <Screen edges={['top']}>
       <SheetTop title="Connectors" onClose={() => router.back()} back={<ChevronLeft size={22} color={c.ink} />} />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, gap: 14 }}>
-        <T v="small" tone="soft" style={{ paddingHorizontal: 6 }}>Connect an account and Impulse can read it and act in it for you. Connecting opens your browser to sign in.</T>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, gap: 16 }}>
+        <T v="small" tone="soft" style={{ paddingHorizontal: 8 }}>Connect an account and Impulse can read it and act in it for you. Connecting opens your browser to sign in.</T>
         <ErrorLine>{error}</ErrorLine>
-        {list.isLoading ? <ActivityIndicator color={c.inkFaint} style={{ marginTop: 30 }} /> : null}
+        {list.isLoading ? <ActivityIndicator color={c.inkFaint} style={{ marginTop: 32 }} /> : null}
         {list.isError ? <T tone="soft" style={{ textAlign: 'center', padding: 24 }}>Your accounts could not be loaded. Check your connection.</T> : null}
         {(list.data?.connectors ?? []).filter(ready).map((x) => (
           <Card key={x.id}>
-            <View style={{ padding: 16, gap: 10 }}>
+            <View style={{ padding: 16, gap: 12 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                 <View style={{ flex: 1 }}>
                   <T style={{ fontFamily: F.semi }}>{x.name}</T>

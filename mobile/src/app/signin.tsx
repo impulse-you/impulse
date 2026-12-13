@@ -18,6 +18,7 @@ import { kept } from '@/lib/store'
 import { CountryPicker } from '@/ui/CountryPicker'
 import { useHumanCheck } from '@/ui/HumanCheck'
 import { Button, ErrorLine, Field, Screen, T } from '@/ui/kit'
+import { TYPE } from '@shared/tokens'
 
 /** How long before another code can be asked for, as the server allows. */
 const RESEND_S = 30
@@ -97,11 +98,11 @@ export default function SignIn() {
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 40, paddingBottom: 24, gap: 16 }}>
           {step === 'phone' ? (
             <Animated.View key="phone" entering={FadeIn.duration(180)} style={{ gap: 16 }}>
-              <View style={{ gap: 6, marginBottom: 8 }}>
+              <View style={{ gap: 8, marginBottom: 8 }}>
                 <T v="title" accessibilityRole="header">Welcome to Impulse</T>
                 <T tone="soft">{PHONE_HINT}</T>
               </View>
-              <View style={{ flexDirection: 'row', gap: 10 }}>
+              <View style={{ flexDirection: 'row', gap: 12 }}>
                 <CountryPicker value={country} onChange={(next) => (setTouched(true), setCountry(next))} />
                 <View style={{ flex: 1 }}>
                   <Field
@@ -125,7 +126,7 @@ export default function SignIn() {
             </Animated.View>
           ) : (
             <Animated.View key="code" entering={FadeIn.duration(180)} style={{ gap: 16 }}>
-              <View style={{ gap: 6, marginBottom: 8 }}>
+              <View style={{ gap: 8, marginBottom: 8 }}>
                 <T v="title" accessibilityRole="header">{checkTitle(sent?.via)}</T>
                 <T tone="soft">{codeSentLine(sent?.via, phone?.formatInternational() ?? e164 ?? '', sent?.again)}</T>
               </View>
@@ -147,7 +148,7 @@ export default function SignIn() {
                 editable={!busy}
                 invalid={!!error}
                 accessibilityLabel="Six digit code"
-                style={{ letterSpacing: 4, fontSize: 20 }}
+                style={{ letterSpacing: 4, fontSize: TYPE.heading.size }}
               />
               {busy ? <T v="small" tone="soft" accessibilityLiveRegion="polite">Checking your code</T> : null}
               <ErrorLine>{error}</ErrorLine>

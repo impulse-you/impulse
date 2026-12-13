@@ -224,6 +224,6 @@ test('the design scales are written once: the web stylesheet and the app hold th
 
 test("the app's text sizes are the shared type scale, not a copy", () => {
   const kit = readFileSync(new URL('../mobile/src/ui/kit.tsx', import.meta.url), 'utf8')
-  assert.match(kit, /import \{ TYPE, type TypeName \} from '@shared\/tokens'/)
+  assert.match(kit, /import \{[^}]*\bTYPE\b[^}]*\} from '@shared\/tokens'/)
   assert.doesNotMatch(kit, /title: \{ fontFamily/, 'no second copy of the sizes')
 })

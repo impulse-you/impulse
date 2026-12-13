@@ -4,6 +4,7 @@ import { Modal, Pressable, View } from 'react-native'
 import { Camera, Folder, Images, Mic } from 'lucide-react-native'
 import { ring, useTheme } from '../theme'
 import { T } from '../ui/kit'
+import { RADIUS } from '@shared/tokens'
 
 export type Attach = 'camera' | 'library' | 'files' | 'voice'
 
@@ -23,7 +24,7 @@ export function AttachMenu({ at, voice, onClose, onPick }: { /** Where the plus 
     <Modal visible={!!at} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
       <Pressable accessibilityRole="button" accessibilityLabel="Close the menu" onPress={onClose} style={{ flex: 1 }}>
         {at ? (
-          <View style={[{ position: 'absolute', left: at.left, bottom: at.bottom, minWidth: 210, borderRadius: 20, backgroundColor: c.surface, paddingVertical: 6 }, ring(c, dark)]}>
+          <View style={[{ position: 'absolute', left: at.left, bottom: at.bottom, minWidth: 210, borderRadius: RADIUS.surface, backgroundColor: c.surface, paddingVertical: 8 }, ring(c, dark)]}>
             {ATTACH.filter((a) => voice || a.what !== 'voice').map((a) => {
               const Icon = ICONS[a.what]
               return (

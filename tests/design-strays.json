@@ -1,135 +1,15 @@
 {
-  "mobile/src/app/account.tsx": {
-    "space": 1
-  },
-  "mobile/src/app/call.tsx": {
-    "radius": 3,
-    "space": 3
-  },
-  "mobile/src/app/connectors.tsx": {
-    "space": 4
-  },
-  "mobile/src/app/contacts.tsx": {
-    "space": 1
-  },
-  "mobile/src/app/export.tsx": {
-    "space": 3,
-    "text": 1
-  },
-  "mobile/src/app/group/[id].tsx": {
-    "space": 1
-  },
-  "mobile/src/app/help.tsx": {
-    "space": 2
-  },
-  "mobile/src/app/people.tsx": {
-    "space": 8,
-    "text": 1
-  },
-  "mobile/src/app/privacy.tsx": {
-    "space": 2
-  },
-  "mobile/src/app/search.tsx": {
-    "radius": 5,
-    "space": 15
-  },
-  "mobile/src/app/settings.tsx": {
-    "radius": 2,
-    "space": 1,
-    "text": 1
-  },
-  "mobile/src/app/signin.tsx": {
-    "space": 3,
-    "text": 1
-  },
-  "mobile/src/app/vault-item.tsx": {
-    "space": 4
-  },
-  "mobile/src/app/vault.tsx": {
-    "radius": 1,
-    "space": 5
-  },
-  "mobile/src/call/CallBar.tsx": {
-    "space": 2
-  },
-  "mobile/src/chat/AttachMenu.tsx": {
-    "radius": 1,
-    "space": 1
-  },
   "mobile/src/chat/Bubble.tsx": {
-    "drawn": 1,
-    "radius": 1,
-    "space": 9
-  },
-  "mobile/src/chat/CardView.tsx": {
-    "radius": 2
+    "drawn": 1
   },
   "mobile/src/chat/Composer.tsx": {
-    "drawn": 2,
-    "radius": 5,
-    "space": 5
-  },
-  "mobile/src/chat/Conversation.tsx": {
-    "radius": 1,
-    "space": 9
-  },
-  "mobile/src/chat/GroupSheet.tsx": {
-    "radius": 2,
-    "space": 2
-  },
-  "mobile/src/chat/MessageMenu.tsx": {
-    "radius": 1,
-    "space": 1,
-    "text": 2
-  },
-  "mobile/src/chat/NewGroup.tsx": {
-    "radius": 1,
-    "space": 2
-  },
-  "mobile/src/chat/SwipeReply.tsx": {
-    "motion": 1,
-    "radius": 1
+    "drawn": 2
   },
   "mobile/src/chat/VoiceRow.tsx": {
-    "drawn": 1,
-    "radius": 1,
-    "space": 1
+    "drawn": 1
   },
   "mobile/src/chat/Working.tsx": {
-    "drawn": 1,
-    "motion": 3,
-    "radius": 1,
-    "space": 3
-  },
-  "mobile/src/screens/Profile.tsx": {
-    "space": 5
-  },
-  "mobile/src/screens/Welcome.tsx": {
-    "space": 2,
-    "text": 1
-  },
-  "mobile/src/ui/Confirm.tsx": {
-    "radius": 1,
-    "space": 3
-  },
-  "mobile/src/ui/CountryPicker.tsx": {
-    "radius": 1,
-    "space": 3
-  },
-  "mobile/src/ui/kit.tsx": {
-    "radius": 1,
-    "space": 1
-  },
-  "mobile/src/ui/Mark.tsx": {
-    "motion": 1
-  },
-  "mobile/src/ui/person.tsx": {
-    "radius": 1,
-    "space": 3
-  },
-  "mobile/src/ui/rows.tsx": {
-    "radius": 2,
-    "space": 6
+    "drawn": 1
   },
   "web/src/components/chat/bubble.tsx": {
     "drawn": 12
