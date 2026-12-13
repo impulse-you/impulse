@@ -152,3 +152,14 @@ test('the export carries each task page, and the agent sees what it suggested', 
   const ctx = await buildContext((await users.byId(a.u.id))!, [])
   assert.match(ctx, new RegExp(`Tasks you suggested, waiting for them to start[\\s\\S]*${id}: "${suggestion.title}"`))
 })
+
+test('a task link in the chat has a card with its title for its owner, and none for anyone else', opts, async () => {
+  const { cardFor } = await import('../src/web/preview.ts')
+  const a = await person()
+  const b = await person()
+  const id = /Suggested task (\S+):/.exec(String(await tool(a.u, 'suggest_task').run(suggestion)))![1]!
+  const card = await cardFor(taskLink(id), a.u.id)
+  assert.deepEqual([card?.title, card?.site], [suggestion.title, 'Impulse'])
+  assert.match(String(card?.description), /^Suggested\. Google’s review/)
+  assert.equal(await cardFor(taskLink(id), b.u.id), undefined)
+})

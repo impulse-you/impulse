@@ -249,6 +249,14 @@ export async function ownCard(link: string, viewer: string): Promise<Preview | n
     if (p && !p.isPublic && p.userId !== viewer) return null
     if (p) return { url: link, title: p.title, site: 'Impulse', ...(p.summary ? { description: p.summary } : {}), ...(p.imageKey ? { image: `r2:${p.imageKey}` } : {}) }
   }
+  // A task of theirs (agent/taskview.ts): its title and where it stands, for its owner alone, as a page's card is.
+  const task = app ? /^\/t\/([\w-]{8,64})\/?$/.exec(u.pathname)?.[1] : undefined
+  if (task) {
+    const [r] = await orm().select({ userId: t.tasks.userId, title: t.tasks.title, status: t.tasks.status, why: t.tasks.why }).from(t.tasks).where(eq(t.tasks.id, task))
+    if (!r || r.userId !== viewer) return null
+    const { TASK_LABEL } = await import('../../shared/task.ts')
+    return { url: link, title: r.title, site: 'Impulse', description: [TASK_LABEL[r.status as keyof typeof TASK_LABEL] ?? '', r.why ?? ''].filter(Boolean).join('. ').slice(0, 300) }
+  }
   // An invite or trusted-people link: the card made for other apps.
   const path = host(inviteBase()) && /^\/j\//.test(u.pathname) ? u.pathname.replace(/^\/j\//, '/c/') : app ? u.pathname : undefined
   if (path && /^\/(invite|c)\//.test(path)) {
