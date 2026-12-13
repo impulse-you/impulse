@@ -11,6 +11,7 @@ import { taskLink } from '../src/agent/taskview.ts'
 import { withViewLinks } from '../src/pages/views.ts'
 import { pages } from '../src/pages/pages.ts'
 import { START_IN_CHAT } from '../shared/task.ts'
+import { buildContext } from '../src/agent/context.ts'
 
 before(async () => {
   fakeDist()
@@ -176,4 +177,26 @@ test('a task link in the chat has a card with its title for its owner, and none 
   assert.deepEqual([card?.title, card?.site], [suggestion.title, 'Impulse'])
   assert.match(String(card?.description), /^Suggested\. Google’s review/)
   assert.equal(await cardFor(taskLink(id), b.u.id), undefined)
+})
+
+test('"drop that suggestion" in chat puts it away, and says what really changed', opts, async () => {
+  const a = await person()
+  const id = /Suggested task (\S+):/.exec(String(await tool(a.u, 'suggest_task').run(suggestion)))![1]!
+  const token = /\/v\/([\w-]+)/.exec(await withViewLinks(a.u.id, taskLink(id)))![1]!
+  assert.match(String(await tool(a.u, 'cancel_task').run({ task_id: id })), /^Put away/)
+  assert.equal((await tasks.byId(id))!.status, 'dismissed')
+  assert.equal((await api(`/v/${token}`)).status, 404, 'its sent link stops opening it')
+  assert.match(String(await tool(a.u, 'cancel_task').run({ task_id: id })), /already put away/)
+  assert.match(String(await tool(a.u, 'list_tasks').run({})), /No tasks/, 'a hidden suggestion is not listed')
+  const b = await person()
+  assert.match(String(await tool(b.u, 'cancel_task').run({ task_id: id })), /no task/)
+})
+
+test('work that just finished stays in view however many suggestions came after it', opts, async () => {
+  const a = await person()
+  const done = await tasks.create(a.u.id, 'Find a dentist', null, null, 'x', false)
+  await tasks.update(done.id, { status: 'done', result: 'Three dentists near you, the first open Saturday.' })
+  for (let i = 0; i < 5; i++) await tool(a.u, 'suggest_task').run({ ...suggestion, title: `Thing ${i}` })
+  const ctx = await buildContext((await users.byId(a.u.id))!, [])
+  assert.match(ctx, /## Recently finished tasks\n- [^\n]*"Find a dentist" — done: Three dentists/)
 })

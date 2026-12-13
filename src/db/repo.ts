@@ -742,7 +742,10 @@ export const tasks = {
   byId: async (id: string) => first(await orm().select().from(t.tasks).where(eq(t.tasks.id, id))) as Task | undefined,
   open: async (userId: string) =>
     (await orm().select().from(t.tasks).where(and(eq(t.tasks.userId, userId), inArray(t.tasks.status, ['running', 'waiting_on_user']))).orderBy(asc(t.tasks.createdAt))) as Task[],
-  recent: async (userId: string, limit = 10) => (await orm().select().from(t.tasks).where(eq(t.tasks.userId, userId)).orderBy(desc(t.tasks.updatedAt)).limit(limit)) as Task[],
+  /** Their newest tasks, of any state but the suggestions they hid. */
+  recent: async (userId: string, limit = 10) => (await orm().select().from(t.tasks).where(and(eq(t.tasks.userId, userId), ne(t.tasks.status, 'dismissed'))).orderBy(desc(t.tasks.updatedAt)).limit(limit)) as Task[],
+  /** Their newest finished tasks (done or stopped), whatever else is newer (tasks_user_id_status_idx). */
+  finished: async (userId: string, limit = 6) => (await orm().select().from(t.tasks).where(and(eq(t.tasks.userId, userId), inArray(t.tasks.status, ['done', 'failed']))).orderBy(desc(t.tasks.updatedAt)).limit(limit)) as Task[],
   update: (id: string, f: TaskFields) => orm().update(t.tasks).set({ ...f, updatedAt: new Date() }).where(eq(t.tasks.id, id)),
   /** Appends a line to the task's working notes. `own`: the task wrote it about its own progress (not something the person added, which is passed `false`). */
   note: (id: string, line: string, own = true) => orm().update(t.tasks).set({ notes: sql`coalesce(${t.tasks.notes} || E'\\n', '') || ${line}`, updatedAt: new Date(), ...(own ? { progressAt: new Date() } : {}) }).where(eq(t.tasks.id, id)),
@@ -829,8 +832,9 @@ export const tasks = {
   /** Their tasks for the tasks page, newest change first, without those they hid. Served by tasks_user_id_status_idx. */
   forPage: async (userId: string, limit = 60) => (await orm().select().from(t.tasks).where(and(eq(t.tasks.userId, userId), sql`${t.tasks.status} <> 'dismissed'`)).orderBy(desc(t.tasks.updatedAt)).limit(limit)) as Task[],
   suggested: async (userId: string) => (await orm().select().from(t.tasks).where(and(eq(t.tasks.userId, userId), eq(t.tasks.status, 'suggested'))).orderBy(desc(t.tasks.createdAt)).limit(10)) as Task[],
-  cancel: (userId: string, id: string) =>
-    orm().update(t.tasks).set({ status: 'cancelled', updatedAt: new Date() }).where(and(eq(t.tasks.id, id), eq(t.tasks.userId, userId), inArray(t.tasks.status, ['running', 'waiting_on_user']))),
+  /** Cancels a task under way: true when this call did. */
+  cancel: async (userId: string, id: string) =>
+    (await orm().update(t.tasks).set({ status: 'cancelled', updatedAt: new Date() }).where(and(eq(t.tasks.id, id), eq(t.tasks.userId, userId), inArray(t.tasks.status, ['running', 'waiting_on_user']))).returning({ id: t.tasks.id })).length === 1,
   /** Tasks blocked on the user for over `ms`, not yet nudged (R9.10). */
   /** Marks a waiting task as nudged, but only if it has not been: true for the one caller that did. */
   async claimNudge(id: string): Promise<boolean> {

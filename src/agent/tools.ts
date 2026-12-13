@@ -470,11 +470,18 @@ export function mainTools(user: User, state: TurnState): Tool[] {
     },
     {
       name: 'cancel_task',
-      description: 'Cancel a task the person no longer wants.',
+      description: 'Cancel a task the person no longer wants, or put away a task you suggested that they do not want ("drop that suggestion").',
       input_schema: { type: 'object', properties: { task_id: { type: 'string' } }, required: ['task_id'], additionalProperties: false },
       async run(i) {
-        await tasks.cancel(user.id, String(i.task_id))
-        return 'Cancelled (a running step finishes, then it stops).'
+        const id = String(i.task_id)
+        if (await tasks.cancel(user.id, id)) return 'Cancelled (a running step finishes, then it stops).'
+        // A suggestion is put away as Hide does: off their list, and a link to it sent in a message stops opening it.
+        if (await tasks.settle(user.id, id, 'dismissed')) {
+          await (await import('../pages/views.ts')).revokeTaskViews(id)
+          return 'Put away: it is off their task list and will not run.'
+        }
+        const t = await tasks.byId(id)
+        return !t || t.userId !== user.id ? `There is no task ${id} of theirs.` : `Nothing to cancel: it is already ${t.status === 'dismissed' ? 'put away' : t.status}.`
       },
     },
     {

@@ -243,7 +243,8 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   const reset = evs.some((e) => e.kind === 'reset')
   const recent = reset ? [] : await messages.recent(user.id, 30)
   const open = await tasks.open(user.id)
-  const done = (await tasks.recent(user.id, 6)).filter((t) => t.status === 'done' || t.status === 'failed')
+  // Finished work read on its own, so newer suggestions never push it out of view.
+  const done = await tasks.finished(user.id, 6)
   // One more than is shown, to know whether there are others the agent must ask for.
   const scheds = await schedules.active(user.id, SCHEDULES_SHOWN + 1)
   const openQs = await questions.open(user.id)
