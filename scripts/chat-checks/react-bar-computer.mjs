@@ -1,5 +1,5 @@
 // A computer's quick reactions, as WhatsApp Web's (the owner's recordings, 2026-12-05): a pill 41 tall, centred over
-// the emoji button that opened it and 2 above it; the emoji under the mouse keeps its 18 px size and sits on a grey
+// the emoji button that opened it and 2 above it; the emoji under the mouse keeps its size (the type scale's body, 16, issue #394) and sits on a grey
 // circle (it grew, with no circle, before); the "+" is plain until the mouse is on it. Nothing is chosen here.
 import { createRequire } from 'node:module'
 const CHAT_BASE = process.env.CHAT_BASE ?? 'http://localhost:3110'
@@ -44,7 +44,7 @@ for (const scheme of ['light', 'dark']) {
     const before = await look(hovered)
     await p.locator(`${PILL} [aria-label="${hovered}"]`).hover(); await p.waitForTimeout(400)
     const on = await look(hovered), beside = await look(other)
-    console.log(`${scheme}: the emoji under the mouse keeps its size (${before.size} to ${on.size}, not scaled):`, on.size === '18px' && before.size === '18px' && on.transform === 'none' && Math.abs(on.w - before.w) < 0.5)
+    console.log(`${scheme}: the emoji under the mouse keeps its size (${before.size} to ${on.size}, not scaled):`, on.size === '16px' && before.size === '16px' && on.transform === 'none' && Math.abs(on.w - before.w) < 0.5)
     console.log(`${scheme}: and sits on a round grey circle (${on.bg}), the one beside it on none (${beside.bg}):`, on.painted && on.round && !before.painted && !beside.painted)
   } else console.log(`${scheme}: the pill has emoji to hover (${labels.length}):`, false)
   // The "+": the mouse is moved off the pill first.
