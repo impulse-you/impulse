@@ -65,9 +65,9 @@ function SettingsPage({ title, description, children, back }: { title: string; d
         {/* The arrow's own padding sits outside the page's edge, so its icon lines up with the cards below. */}
         <div className="-ml-2.5 flex items-center gap-1">
           <BackToSettings {...(back ? { to: back } : {})} />
-          <h1 className="font-serif text-2xl sm:text-3xl">{title}</h1>
+          <h1 className="font-serif text-heading sm:text-title">{title}</h1>
         </div>
-        {description ? <p className="mt-1.5 text-sm leading-relaxed text-ink-soft">{description}</p> : null}
+        {description ? <p className="mt-1.5 text-small leading-relaxed text-ink-soft">{description}</p> : null}
       </div>
       <div className="space-y-10">{children}</div>
     </div>
@@ -148,7 +148,7 @@ export function GeneralPage() {
                 inputMode="numeric"
                 pattern="[0-9]*"
                 placeholder="0 = off"
-                before={<span className="text-sm text-ink-soft" aria-hidden>{cur.symbol}</span>}
+                before={<span className="text-small text-ink-soft" aria-hidden>{cur.symbol}</span>}
                 onCancel={() => setEditing(false)}
                 onSave={async (v) => ((await change({ autopayLimit: Number(v.replace(/\D/g, '') || 0) }, 'Limit saved')) ? (setEditing(false), true) : false)}
               />
@@ -163,7 +163,7 @@ export function GeneralPage() {
 
       <Section title="Appearance">
         <Row icon={theme === 'dark' ? <Moon /> : <Sun />} title="Theme" detail={choice === 'system' ? `Follows your phone, which is ${theme} now.` : `Always ${choice}, on this device.`} stack>
-          <div role="radiogroup" aria-label="Theme" className="flex rounded-full border border-line bg-mist p-0.5 text-sm">
+          <div role="radiogroup" aria-label="Theme" className="flex rounded-full border border-line bg-mist p-0.5 text-small">
             {themes.map((o) => (
               <button
                 key={o.value}
@@ -171,7 +171,7 @@ export function GeneralPage() {
                 role="radio"
                 aria-checked={choice === o.value}
                 onClick={() => setThemeChoice(o.value)}
-                className={'flex h-9 items-center gap-1.5 rounded-full px-3.5 font-medium transition-colors [&_svg]:size-4 ' + (choice === o.value ? 'bg-surface text-ink shadow-sm' : 'text-ink-soft hover:text-ink')}
+                className={'flex h-9 items-center gap-1.5 rounded-full px-3.5 font-medium transition-colors [&_svg]:size-4 ' + (choice === o.value ? 'bg-surface text-ink elevation-flat' : 'text-ink-soft hover:text-ink')}
               >
                 {o.icon}
                 {o.label}
@@ -190,9 +190,9 @@ export function GeneralPage() {
 
       <Section title="Usage" description={usageRule(usage.data)}>
         <div className="space-y-2 p-4">
-          <div className="flex justify-between text-sm"><span>Today</span><span className="text-ink-soft">{usage.data ? `${usage.data.percent}% used` : usage.isError ? 'Not available' : '…'}</span></div>
+          <div className="flex justify-between text-small"><span>Today</span><span className="text-ink-soft">{usage.data ? `${usage.data.percent}% used` : usage.isError ? 'Not available' : '…'}</span></div>
           <Progress value={usage.data?.percent ?? 0} label="Today's allowance used" />
-          {usage.data && usageNote(usage.data) ? <p className="text-sm text-ink-soft">{usageNote(usage.data)}</p> : null}
+          {usage.data && usageNote(usage.data) ? <p className="text-small text-ink-soft">{usageNote(usage.data)}</p> : null}
         </div>
       </Section>
     </SettingsPage>
@@ -241,11 +241,11 @@ export function AccountManagementPage() {
       <Card className="divide-y divide-line/70">
         <DeleteImportedRow />
         <details className="group px-4 py-3">
-          <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 text-[15px] [&::-webkit-details-marker]:hidden">
+          <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 text-body [&::-webkit-details-marker]:hidden">
             <ChevronRight className="size-4 shrink-0 text-ink-soft transition-transform group-open:rotate-90" aria-hidden />
             Google data deletion status
           </summary>
-          <p className="pb-1 pl-6 text-sm text-ink-soft">No Google data deletions.</p>
+          <p className="pb-1 pl-6 text-small text-ink-soft">No Google data deletions.</p>
         </details>
         <Row title="Delete account" detail="Delete your account and associated data.">
           <Dialog onOpenChange={() => (setConfirm(''), setDeleteError(undefined))}>
@@ -272,7 +272,7 @@ export function AccountManagementPage() {
                 }}
               >
                 <label className="block space-y-1.5">
-                  <span className="block text-sm font-medium text-ink-soft">Type DELETE to confirm</span>
+                  <span className="block text-small font-medium text-ink-soft">Type DELETE to confirm</span>
                   <Input value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} aria-invalid={!!deleteError} aria-describedby={deleteError ? 'delete-error' : undefined} />
                 </label>
                 <ErrorText id="delete-error">{deleteError}</ErrorText>

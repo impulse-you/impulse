@@ -34,16 +34,16 @@ const px = (v: string) => (/^-?\d+(\.\d+)?px$/.test(v) ? Math.abs(parseFloat(v))
 /**
  * A drawn detail is not a size of the interface and is never moved onto a scale: a corner under 6 pixels (a waveform's
  * bar, a tick, a progress bar), text under 11 or over 34 (a badge's digit, an emoji sent alone), a gap under 2, a
- * length in `em` (it follows the text it sits in), or an animation over half a second (a choreographed one, such as
+ * length in `em` (it follows the text it sits in), or an animation of half a second or more (a choreographed one, such as
  * the voice note's bin). They are counted as `drawn`, so a new one still shows, and the rest are strays to move.
  */
 function drawn(k: Kind, n: number, raw = ''): boolean {
   if (/\d(\.\d+)?em\b/.test(raw)) return true
   if (Number.isNaN(n)) return false
-  return k === 'radius' ? n < 6 : k === 'text' ? n < 11 || n > 34 : k === 'space' ? n < 2 : k === 'motion' ? n > 500 : false
+  return k === 'radius' ? n < 6 : k === 'text' ? n < 11 || n > 34 : k === 'space' ? n < 2 : k === 'motion' ? n >= 500 : false
 }
 /** Where a length places something against the screen's own edges (the notch, the home bar, the tab bar), not a gap. */
-const inset = (v: string) => /env\(|var\(--(status|tab)-/.test(v)
+const inset = (v: string) => /env\(|var\(--(status|tab)-|\d(d|s|l)?v[hw]\b|\d%/.test(v)
 const ms = (v: string) => (/^\d+(\.\d+)?ms$/.test(v) ? parseFloat(v) : /^\d+(\.\d+)?s$/.test(v) ? parseFloat(v) * 1000 : NaN)
 
 /** A file's code without its comments: a class named in a sentence is not a class used. */
@@ -84,7 +84,7 @@ export function scanWeb(text: string): Partial<Record<Kind, number>> {
   // Shadows: Tailwind's own sizes and any bracketed shadow not built from the scales.
   for (const m of src.matchAll(/(?<![\w-])shadow-(2xs|xs|sm|md|lg|xl|2xl|\[[^\]\s]+\])(?![\w-])/g)) {
     const v = m[1]!
-    if (!v.startsWith('[') || (/\d/.test(v) && !fromScale(v.slice(1, -1)))) add('shadow', String(m?.[0] ?? ''))
+    if (!v.startsWith('[') || !fromScale(v.slice(1, -1))) add('shadow', m[0])
   }
   // Spacing: bracketed padding, margin and gaps off the steps of 4.
   for (const m of src.matchAll(/(?<![\w])-?(?:p[xytrblse]?|m[xytrblse]?|gap(?:-[xy])?|space-[xy])-\[([^\]\s]+)\](?![\w-])/g)) {
@@ -98,6 +98,8 @@ export function scanWeb(text: string): Partial<Record<Kind, number>> {
     const t = v.startsWith('[') ? ms(v.slice(1, -1)) : Number(v)
     if (!(v.startsWith('[') && fromScale(v)) && !TIMES.has(t)) add('motion', m[0], t)
   }
+  // Tailwind's bracketed animation (`animate-[rise-in_160ms_ease-out]`): its time is a duration like any other.
+  for (const m of src.matchAll(/(?<![\w-])animate-\[([^\]\s]+)\]/g)) for (const t of m[1]!.matchAll(/(?:^|_)(\d+(?:\.\d+)?m?s)(?=_|$)/g)) if (!TIMES.has(ms(t[1]!))) add('motion', m[0], ms(t[1]!))
   for (const m of src.matchAll(/(?<![\w-])ease-\[([^\]\s]+)\]/g)) if (!fromScale(m[1]!)) add('motion', String(m?.[0] ?? ''))
   // Inline styles: numbers for corners and sizes, and times in a transition or an animation.
   for (const m of src.matchAll(/\bborderRadius:\s*(-?\d+(?:\.\d+)?)\b/g)) if (!RADII.has(Number(m[1]))) add('radius', m[0], Number(m[1]))
@@ -115,8 +117,10 @@ export function scanCss(css: string): Partial<Record<Kind, number>> {
     seen.push({ kind, what })
   }
   const body = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  // A ring (no offset, no blur: a hairline round a card, a focus ring) is a line, not a level of elevation.
+  const ring = (v: string) => v.split(/,(?![^(]*\))/).every((part) => /^\s*(inset\s+)?0\s+0\s+0\s+[\d.]+(px|em)\s/.test(part))
   for (const m of body.matchAll(/(?<![\w-])(--[\w-]+|[a-z-]+)\s*:\s*([^;{}]+);/g)) {
-    const [prop, value] = [m[1]!, m[2]!.trim()]
+    const [prop, value] = [m[1]!, m[2]!.replace(/\s*!important$/, '').trim()]
     if (prop.startsWith('--')) {
       // A variable is judged where its kind is plain from its name: the scales' own are the definitions themselves.
       if (OWN_VAR.test(prop)) continue
@@ -128,9 +132,9 @@ export function scanCss(css: string): Partial<Record<Kind, number>> {
     } else if (prop === 'font-size') {
       if (!fromScale(value) && !SIZES.has(px(value)) && !/^(inherit|100%|1em)$/.test(value)) add('text', m[0], px(value), value)
     } else if (prop === 'box-shadow') {
-      if (value !== 'none' && !fromScale(value)) add('shadow', String(m?.[0] ?? ''))
+      if (value !== 'none' && !fromScale(value) && !ring(value)) add('shadow', m[0])
     } else if (/^(transition|animation)(-duration)?$/.test(prop)) {
-      for (const t of value.matchAll(/(?<![\w.-])(\d+(?:\.\d+)?m?s)\b/g)) if (ms(t[1]!) !== 0 && !TIMES.has(ms(t[1]!))) add('motion', m[0], ms(t[1]!))
+      for (const t of value.matchAll(/(?<![\w.-])(\d+(?:\.\d+)?m?s)\b/g)) if (ms(t[1]!) >= 1 && !TIMES.has(ms(t[1]!))) add('motion', m[0], ms(t[1]!))
     }
   }
   return n

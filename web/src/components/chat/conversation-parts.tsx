@@ -62,7 +62,7 @@ export function JumpButton({ onJump, newCount, landing, docked, bottom }: { onJu
           ? 'right-3 size-8 bg-[var(--chat-jump)] text-[var(--chat-icon)] elevation-floating'
           : habits() === 'web'
             ? cn('right-[15px] size-11 bg-[var(--chat-jump)] text-[var(--chat-jump-ink)] elevation-floating', docked ? 'sm:right-[calc(24rem+15px)]' : '')
-            : cn('chat-hover-ring right-3 size-10 bg-[var(--chat-float)] text-[var(--chat-ink)] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', docked ? 'sm:right-[25.5rem]' : ''),
+            : cn('chat-hover-ring right-3 size-10 bg-[var(--chat-float)] text-[var(--chat-ink)] elevation-floating ring-1 ring-[var(--chat-line)]', docked ? 'sm:right-[25.5rem]' : ''),
         newCount ? 'chat-pulse' : '',
         landing ? 'pointer-events-none opacity-0 transition-opacity duration-150' : '',
       )}

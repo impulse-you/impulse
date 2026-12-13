@@ -4,7 +4,7 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 aria-busy:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full text-small font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 aria-busy:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',
   {
     variants: {
       variant: {
@@ -14,7 +14,7 @@ const buttonVariants = cva(
         danger: 'bg-danger text-white hover:bg-danger/90',
         link: 'text-ink underline-offset-4 hover:underline',
       },
-      size: { default: 'h-11 px-5', sm: 'h-9 px-4', lg: 'h-12 px-6 text-base', icon: 'size-9' },
+      size: { default: 'h-11 px-5', sm: 'h-9 px-4', lg: 'h-12 px-6 text-body', icon: 'size-9' },
     },
     defaultVariants: { variant: 'default', size: 'default' },
   },

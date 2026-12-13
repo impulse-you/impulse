@@ -449,7 +449,7 @@ export function Composer(p: {
         )
       })()}
       {emoji ? (
-        <div ref={emojiPanel} className={cn('grid grid-cols-8 content-start gap-1 overflow-y-auto rounded-card bg-[var(--chat-surface)] p-2 ring-1 ring-[var(--chat-line)]', coarse ? (keyboardRoom() ? 'mt-2' : 'mt-2 max-h-56 sm:grid-cols-12') : 'absolute bottom-full left-4 z-20 mb-2 max-h-80 w-[22.5rem] shadow-[var(--chat-shadow)]')} style={coarse && keyboardRoom() ? { height: keyboardRoom()! - 8 } : undefined} role="listbox" aria-label="Emoji">
+        <div ref={emojiPanel} className={cn('grid grid-cols-8 content-start gap-1 overflow-y-auto rounded-card bg-[var(--chat-surface)] p-2 ring-1 ring-[var(--chat-line)]', coarse ? (keyboardRoom() ? 'mt-2' : 'mt-2 max-h-56 sm:grid-cols-12') : 'absolute bottom-full left-4 z-20 mb-2 max-h-80 w-[22.5rem] elevation-floating')} style={coarse && keyboardRoom() ? { height: keyboardRoom()! - 8 } : undefined} role="listbox" aria-label="Emoji">
           {EMOJI.map((e) => (
             <button
               key={e}
@@ -494,7 +494,7 @@ export function Composer(p: {
       ) : (
         <>
           {attach ? (
-            <div role="menu" aria-label="Attach" className="absolute bottom-full left-4 mb-2 w-56 overflow-hidden rounded-card bg-[var(--chat-surface)] p-1.5 shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]" style={{ animation: 'chat-grow 150ms ease-out both', transformOrigin: 'bottom left' }}>
+            <div role="menu" aria-label="Attach" className="absolute bottom-full left-4 mb-2 w-56 overflow-hidden rounded-card bg-[var(--chat-surface)] p-1.5 elevation-floating ring-1 ring-[var(--chat-line)]" style={{ animation: 'chat-grow 150ms ease-out both', transformOrigin: 'bottom left' }}>
               {OPTIONS.filter((a) => a.label !== 'Camera').map((a) => (
                 <button key={a.label} type="button" role="menuitem" onClick={a.on} className="flex w-full items-center gap-3 rounded-small px-3 py-2 text-left text-small hover:bg-[var(--chat-press)]">
                   <a.icon className="size-[18px] text-[var(--chat-ink-soft)]" aria-hidden /> {a.label === 'Photos' ? 'Photos and videos' : a.label}

@@ -37,7 +37,7 @@ export function Panel({ title, onClose, children, headClass, className }: { titl
       className={cn(
         'flex flex-col bg-[var(--chat-sheet)]',
         className,
-        dock ? 'absolute inset-y-0 right-0 z-30 w-full border-l border-[var(--chat-line)] sm:w-[24rem]' : 'fixed inset-0 z-50 sm:inset-y-0 sm:left-auto sm:w-[26rem] sm:border-l sm:border-[var(--chat-line)] sm:shadow-[var(--chat-shadow)]',
+        dock ? 'absolute inset-y-0 right-0 z-30 w-full border-l border-[var(--chat-line)] sm:w-[24rem]' : 'fixed inset-0 z-50 sm:inset-y-0 sm:left-auto sm:w-[26rem] sm:border-l sm:border-[var(--chat-line)] sm:elevation-floating',
       )}
     >
       {habits() === 'ios' && !dock ? (

@@ -308,7 +308,6 @@ body {
   /* Hover is a soft ring, not a colour change (Campfire base.css), only where there is a mouse. */
   --chat-ring: color-mix(in srgb, var(--color-ink) 18%, transparent);
   /* Campfire's soft six-layer shadow (utilities.css .shadow). */
-  --chat-shadow: 0 0 0 1px rgb(0 0 0 / 0.02), 0 0.2em 1.6em -0.8em rgb(0 0 0 / 0.2), 0 0.4em 2.4em -1em rgb(0 0 0 / 0.3), 0 0.4em 0.8em -1.2em rgb(0 0 0 / 0.4), 0 0.8em 1.2em -1.6em rgb(0 0 0 / 0.5), 0 1.2em 1.6em -2em rgb(0 0 0 / 0.6);
   /* Each person's colour in a group (names, quote bars, letter pictures): warm, muted earth tones that sit with
      Impulse's own neutrals, never a navy or teal, and never plain black or white (the owner, 2026-12-04). Impulse is
      slot 2, moss green. Names 4.9:1 or more on their bubble, pictures 6.1:1 or more, in light and in dark. */
@@ -348,8 +347,6 @@ body {
    its edge: the Android app's, on every platform (the owner, 2026-12-12). A card's corners are the message's less that
    inset, so the two curves run side by side. Both are shared/tokens.ts BUBBLE, held equal by tests/tokens.test.ts. */
 .chat { --br: 22px; --qi: 4px; --bx: 16px; --by: 11px; --bb: 11px; --qr: 14px; }
-/* A message has no shadow: it is a flat shape on the paper, as in the Android app. */
-.chat { --chat-bshadow: 0 0 #0000; }
 /* On a computer, WhatsApp Web's (the owner's, measured 2026-12-04): messages 14 on lines of 20, times 12, the field the
    incoming messages' colour, its icons in the text's own colour. */
 .chat.chat-web { --chat-text: 14px; --chat-time: 12px; }
@@ -430,7 +427,7 @@ html[data-theme='dark'] :is(.chat.chat-web, .chat.chat-web *, .chat-web-scroll) 
 /* An iPhone's jump to the newest from far up, as WhatsApp's (routes/chat.tsx): the wall empties, then the newest messages
    slide up from a screen below into place. */
 .chat-landing > * { visibility: hidden; }
-.chat-landed > * { animation: chat-land 85ms cubic-bezier(0.25, 0.46, 0.45, 0.94) both; }
+.chat-landed > * { animation: chat-land 150ms cubic-bezier(0.25, 0.46, 0.45, 0.94) both; }
 @keyframes chat-land { from { transform: translateY(var(--land, 100%)); } to { transform: none; } }
 /* The jump-down button: WhatsApp's on Android (light) is nearly white and a little see-through; WhatsApp Web's is white,
    #242626 in dark, its arrow at 60% of black or white. */
@@ -446,7 +443,7 @@ html[data-theme='dark'] :is(.chat.chat-web, .chat.chat-web *, .chat-web-scroll) 
    dialog's 20 less that, so each row's highlight follows the dialog's own curve; no lines between them. */
 @media (min-width: 900px) {
   .chat-sheet { padding: 8px; }
-  .chat-sheet :where(button, a).w-full { border-radius: 12px; }
+  .chat-sheet :where(button, a).w-full { border-radius: var(--radius-card); }
   .chat-sheet :where(button, a).w-full.border-t { border-top-color: transparent; }
 }
 .chat-wallpaper {
@@ -484,8 +481,8 @@ html { --tab-under: max(env(safe-area-inset-bottom), var(--tab-lift)); }
   from { opacity: 0; transform: translate3d(-8px, 12px, 0) scale(0.97); }
   to { opacity: 1; transform: none; }
 }
-.chat-in-mine { animation: chat-in-mine 240ms cubic-bezier(0.2, 0.85, 0.25, 1) both; transform-origin: bottom right; }
-.chat-in-theirs { animation: chat-in-theirs 240ms cubic-bezier(0.2, 0.85, 0.25, 1) both; transform-origin: bottom left; }
+.chat-in-mine { animation: chat-in-mine 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both; transform-origin: bottom right; }
+.chat-in-theirs { animation: chat-in-theirs 200ms cubic-bezier(0.2, 0.85, 0.25, 1) both; transform-origin: bottom left; }
 /* A reaction in the press-and-hold pill pops in, one after the other. */
 @keyframes chat-pop {
   from { opacity: 0; transform: scale(0.3) translateY(8px); }
@@ -518,10 +515,10 @@ html { --tab-under: max(env(safe-area-inset-bottom), var(--tab-lift)); }
 @keyframes chat-push-under { from { transform: none; filter: none; } to { transform: translate3d(-25%, 0, 0); filter: brightness(0.9); } }
 @keyframes chat-pop-out { from { transform: none; } to { transform: translate3d(100%, 0, 0); } }
 @keyframes chat-pop-under { from { transform: translate3d(-25%, 0, 0); filter: brightness(0.9); } to { transform: none; filter: none; } }
-html:active-view-transition-type(chat-in)::view-transition-new(root) { animation: chat-push-in 340ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-html:active-view-transition-type(chat-in)::view-transition-old(root) { animation: chat-push-under 340ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-html:active-view-transition-type(chat-out)::view-transition-old(root) { animation: chat-pop-out 320ms cubic-bezier(0.22, 1, 0.36, 1) both; z-index: 1; }
-html:active-view-transition-type(chat-out)::view-transition-new(root) { animation: chat-pop-under 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+html:active-view-transition-type(chat-in)::view-transition-new(root) { animation: chat-push-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+html:active-view-transition-type(chat-in)::view-transition-old(root) { animation: chat-push-under 300ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+html:active-view-transition-type(chat-out)::view-transition-old(root) { animation: chat-pop-out 300ms cubic-bezier(0.22, 1, 0.36, 1) both; z-index: 1; }
+html:active-view-transition-type(chat-out)::view-transition-new(root) { animation: chat-pop-under 300ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 /* A sheet rises from the bottom of the screen. */
 @keyframes chat-sheet { from { transform: translate3d(0, 100%, 0); } to { transform: none; } }
 
@@ -652,8 +649,8 @@ html:active-view-transition-type(chat-out)::view-transition-new(root) { animatio
 /* A card's edge: a hairline ring and the faintest shadow, both the ink thinned out, so they follow the palette. In
    dark the ring is the line colour and there is no shadow. One class, used by every card (components/ui/card.tsx,
    components/shell.tsx). */
-.card-ring { box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-ink) 7%, transparent), 0 1px 2px color-mix(in srgb, var(--color-ink) 4%, transparent); }
-html[data-theme='dark'] .card-ring { box-shadow: 0 0 0 1px var(--color-line); }
+/* A card on the paper: the flat level of the design system, a hairline ring in either theme. */
+.card-ring { box-shadow: var(--elevation-flat); }
 /* Impulse's mark (components/chat/wa-icons.tsx): its colours follow the theme, and while Impulse works the pen
    writes it again and again. The stroke's length is counted as 100 in the markup, so the dash is the whole stroke. */
 /* The picture is round by itself, so it is cut to its circle even where nothing round holds it. */
@@ -737,7 +734,7 @@ html[data-theme='dark'] .card-ring { box-shadow: 0 0 0 1px var(--color-line); }
 .chat-boost-in { animation: chat-boost 0.2s both; }
 .chat-boost-out { animation: chat-scale-fade-out 0.2s both; }
 .chat-pulse { outline: 0 solid var(--chat-ring); animation: chat-pulsing-outline 2s infinite; }
-.chat-wiggle { animation: chat-wiggle 0.4s both; }
+.chat-wiggle { animation: chat-wiggle 300ms both; }
 .chat-found { border: 2px solid transparent; animation: chat-border-fade-out 0.5s 1s both; }
 /* Hover is a ring, only where a mouse can hover (Campfire base.css). */
 @media (any-hover: hover) {

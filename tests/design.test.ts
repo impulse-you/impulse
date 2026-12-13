@@ -27,14 +27,15 @@ test('the count sees what is off the scales and lets through what is on them', (
   // On the scales: their own classes, their numbers, and their own variables.
   assert.deepEqual(scanWeb(`"rounded-card rounded-full text-small elevation-floating motion-quick duration-150 p-4 px-[12px] rounded-[var(--radius-card)] rounded-[calc(var(--br)_-_var(--qi))] text-[#fff] text-[var(--chat-ink)]"`), {})
   // Off them: Tailwind's own sizes, other numbers, and a variable that is not a scale's.
-  assert.deepEqual(scanWeb(`"rounded-lg rounded-t-xl rounded-[10px] text-sm text-[15px] shadow-md shadow-[0_1px_3px_rgb(0_0_0/0.2)] px-[13px] duration-[160ms] duration-240 rounded-[var(--chat-r)]"`), { radius: 4, text: 2, shadow: 2, space: 1, motion: 2 })
+  assert.deepEqual(scanWeb(`"rounded-lg rounded-t-xl rounded-[10px] text-sm text-[15px] shadow-md shadow-[0_1px_3px_rgb(0_0_0/0.2)] shadow-[var(--chat-pop)] px-[13px] duration-[160ms] duration-240 rounded-[var(--chat-r)]"`), { radius: 4, text: 2, shadow: 3, space: 1, motion: 2 })
   // Drawn details are counted apart: a tiny corner, a badge's digit, a hairline gap, text-relative lengths, a long
   // choreographed animation. Insets against the screen's edges are not spacing at all.
   assert.deepEqual(scanWeb(`"rounded rounded-[1.5px] text-[9px] text-5xl gap-[1.25px] pl-[1.6em]" style={{ animation: 'bin 900ms ease both' }}`), { drawn: 7 })
-  assert.deepEqual(scanWeb(`"pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[calc(var(--status-clear)+4.25rem)]"`), {})
+  assert.deepEqual(scanWeb(`"pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[calc(var(--status-clear)+4.25rem)] mt-[12vh]"`), {})
+  assert.deepEqual(scanWeb(`"animate-[rise-in_160ms_ease-out] animate-[fade-in_150ms_ease-out] animate-[blink_0.5s_infinite]"`), { motion: 1, drawn: 1 })
   assert.deepEqual(scanWeb(`style={{ borderRadius: 14, fontSize: 15, transition: 'opacity 260ms' }}`), { text: 1, motion: 1 })
   assert.deepEqual(scanWeb(`// as rounded-lg would\n/* text-sm here */ {/* shadow-md */} 'rounded-card'`), {}, 'a class named in a comment is not counted')
-  assert.deepEqual(scanCss(`.a { border-radius: 22px; font-size: 13px; box-shadow: var(--elevation-flat); transition: opacity 0.18s; } /* border-radius: 3px */ .b { --radius-card: 14px; --chat-shadow: 0 1px 2px black; box-shadow: 0 0 0 1px red; }`), { text: 1, motion: 1, shadow: 2 })
+  assert.deepEqual(scanCss(`.a { border-radius: 22px; font-size: 13px; box-shadow: var(--elevation-flat); transition: opacity 0.18s; } /* border-radius: 3px */ .b { --radius-card: 14px; --chat-shadow: 0 1px 2px black; box-shadow: 0 0 0 1px red; } .c { box-shadow: 0 2px 8px black; animation-duration: 0.01ms; font-size: 16px !important; }`), { text: 1, motion: 1, shadow: 2 }, 'a hairline ring is a line, and reduced motion and an important 16 are fine')
   assert.deepEqual(scanApp(`{ borderRadius: 22, fontSize: 30, padding: 16, gap: 10, marginTop: -6, duration: 200 }`), { space: 2 })
   assert.deepEqual(scanApp(`{ borderRadius: 13, fontSize: 25, duration: 260, borderRadius: size / 2 }`), { radius: 1, text: 1, motion: 1 })
 })

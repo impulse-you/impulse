@@ -564,7 +564,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
         // Paused: the bin, play, what was recorded with a green dot to play it from, its length, a red mic to carry on,
         // Send. Send sits 6 from the bar's round end; each is placed as measured from there.
         <div className="relative flex h-[52px] w-full items-center justify-end">
-          {atMax ? <div className="absolute bottom-full right-0 mb-2 rounded-small bg-[var(--chat-surface)] px-2 py-1 text-fine text-[var(--chat-meta)] shadow-[var(--chat-shadow)]">A voice note can be up to {MAX_SECONDS / 60} minutes. Send it, or delete it.</div> : null}
+          {atMax ? <div className="absolute bottom-full right-0 mb-2 rounded-small bg-[var(--chat-surface)] px-2 py-1 text-fine text-[var(--chat-meta)] elevation-floating">A voice note can be up to {MAX_SECONDS / 60} minutes. Send it, or delete it.</div> : null}
           <button type="button" onClick={() => stop(true)} className="chat-bar-btn flex size-10 shrink-0 items-center justify-center text-[var(--chat-ink)]" aria-label="Delete recording">
             <SymbolDelete className="size-6" />
           </button>
@@ -625,7 +625,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
               <SymbolLock className="size-[22px]" />
             </span>
           ) : null}
-          {atMax ? <div className="absolute bottom-full left-3 mb-2 rounded-small bg-[var(--chat-surface)] px-2 py-1 text-fine text-[var(--chat-meta)] shadow-[var(--chat-shadow)]">A voice note can be up to {MAX_SECONDS / 60} minutes. Send it, or delete it.</div> : null}
+          {atMax ? <div className="absolute bottom-full left-3 mb-2 rounded-small bg-[var(--chat-surface)] px-2 py-1 text-fine text-[var(--chat-meta)] elevation-floating">A voice note can be up to {MAX_SECONDS / 60} minutes. Send it, or delete it.</div> : null}
           <div className="flex h-[77.7px] items-center pt-0.5">
             {paused ? (
               <>
@@ -687,7 +687,7 @@ export function Recorder({ onDone, onState, disabled, small }: { onDone: (r: Rec
         // the right (paused: a white pill, outlined, with play, a green dot on what was recorded, and its length); below,
         // the bin 32 in, a red ring with its bars (paused: a red mic) in the screen's middle, and Send 14 from the right.
         <div className="relative flex w-full flex-col">
-          {atMax ? <div className="absolute bottom-full left-2 mb-2 rounded-small bg-[var(--chat-surface)] px-2 py-1 text-fine text-[var(--chat-meta)] shadow-[var(--chat-shadow)]">A voice note can be up to {MAX_SECONDS / 60} minutes. Send it, or delete it.</div> : null}
+          {atMax ? <div className="absolute bottom-full left-2 mb-2 rounded-small bg-[var(--chat-surface)] px-2 py-1 text-fine text-[var(--chat-meta)] elevation-floating">A voice note can be up to {MAX_SECONDS / 60} minutes. Send it, or delete it.</div> : null}
           <div className="relative mb-3 h-[38px]">
             {paused ? (
               <div className="absolute inset-y-0 left-[9px] right-[10px] flex items-center rounded-full bg-[var(--rec-pill-ios)] ring-1 ring-inset ring-[var(--rec-pill-line-ios)]">

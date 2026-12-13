@@ -162,7 +162,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
           <>
             <div
               ref={bar}
-              className={cn('absolute z-10 max-h-[60vh] max-w-[calc(100vw-16px)] rounded-full bg-[var(--chat-menu-bar)] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', more ? 'flex flex-wrap overflow-y-auto rounded-surface p-1.5' : 'h-[54.67px] overflow-hidden', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
+              className={cn('absolute z-10 max-h-[60vh] max-w-[calc(100vw-16px)] rounded-full bg-[var(--chat-menu-bar)] elevation-floating ring-1 ring-[var(--chat-line)]', more ? 'flex flex-wrap overflow-y-auto rounded-surface p-1.5' : 'h-[54.67px] overflow-hidden', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
               style={{ width: IOS.bar, ...barAt(IOS.barGap), animation: 'chat-grow 200ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both', ...edge }}
               onClick={(e) => e.stopPropagation()}
             >
@@ -190,7 +190,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
             </div>
             <div ref={holder} className={cn('absolute', place.clipped ? 'overflow-hidden [mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]' : '')} style={{ top: place.top, left: place.left, width: place.width, height: place.height }} />
             <div
-              className={cn('absolute overflow-hidden rounded-card bg-[var(--chat-menu)] pb-2 pt-1 shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', mine ? 'origin-top-right' : 'origin-top-left')}
+              className={cn('absolute overflow-hidden rounded-card bg-[var(--chat-menu)] pb-2 pt-1 elevation-floating ring-1 ring-[var(--chat-line)]', mine ? 'origin-top-right' : 'origin-top-left')}
               style={{ width: IOS.menuW, top: place.top + place.height + IOS.menuGap, animation: 'chat-grow 200ms ease-out both', ...edge }}
               onClick={(e) => e.stopPropagation()}
             >
@@ -282,7 +282,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
           <div ref={holder} className={cn('absolute', place.clipped ? 'overflow-hidden [mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]' : '')} style={{ top: place.top, left: place.left, width: place.width, height: place.height }} />
           <div
             ref={menu}
-            className={cn('absolute w-60 divide-y divide-[var(--chat-line)] overflow-hidden rounded-card bg-[var(--chat-surface)] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', mine ? 'origin-top-right' : 'origin-top-left')}
+            className={cn('absolute w-60 divide-y divide-[var(--chat-line)] overflow-hidden rounded-card bg-[var(--chat-surface)] elevation-floating ring-1 ring-[var(--chat-line)]', mine ? 'origin-top-right' : 'origin-top-left')}
             style={{ top: place.top + place.height + (item.reactions?.length ? 24 : 8), animation: 'chat-grow 200ms ease-out both', ...side }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -397,7 +397,7 @@ function DeskCard(p: {
           // circle, and a plain "+".
           target.mode === 'react' && !p.more
             ? 'flex h-[41px] items-center rounded-full bg-[var(--chat-react-bar)] pl-1 pr-1 elevation-floating ring-1 ring-[var(--chat-react-ring)]'
-            : 'rounded-card bg-[var(--chat-surface)] p-1.5 shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]',
+            : 'rounded-card bg-[var(--chat-surface)] p-1.5 elevation-floating ring-1 ring-[var(--chat-line)]',
         )}
         style={{ top: at?.top ?? -9999, left: at?.left ?? -9999, animation: at ? 'chat-grow 150ms ease-out both' : undefined }}
         onMouseDown={(e) => e.stopPropagation()}

@@ -907,7 +907,7 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
           // start, with its tail, and three grey dots 5.3 across that brighten in turn. Eases in, rising a little; a
           // message arriving takes its place at once. On a computer as far in as the messages, 60 on a wide screen.
           <div className={cn('mt-2 flex', ios ? (isGroup ? 'pl-12' : 'pl-4') : isGroup ? cn('pl-12 sm:pl-14', habits() === 'web' && 'lg:pl-[96px]') : cn('pl-3 sm:pl-4', habits() === 'web' && 'lg:pl-16'))} role="status" aria-label="Impulse is typing" style={typingRises.current ? { animation: 'chat-typing-in 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both' } : undefined}>
-            <div className={cn('relative isolate flex h-[31px] w-[39px] items-center justify-center gap-1 rounded-[var(--br)] bg-[var(--chat-in)] text-[length:var(--chat-text)] shadow-[var(--chat-bshadow)]', ios ? '' : 'rounded-tl-none')}>
+            <div className={cn('relative isolate flex h-[31px] w-[39px] items-center justify-center gap-1 rounded-[var(--br)] bg-[var(--chat-in)] text-[length:var(--chat-text)]', ios ? '' : 'rounded-tl-none')}>
               {[0, 1, 2].map((n) => <span key={n} className="chat-typing-dot size-[5.3px] rounded-full bg-[var(--chat-meta)]" style={{ animationDelay: `${n * 0.2}s` }} aria-hidden />)}
             </div>
           </div>

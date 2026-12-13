@@ -29,9 +29,9 @@ export function ConnectWhatsApp() {
     return (
       <AuthShell title="Send the code from WhatsApp" subtitle="Open it on the phone with the WhatsApp you want to use (any number), and send the message that's typed for you.">
         <div className="flex flex-col items-center gap-5">
-          <img src={qr.image} alt="QR code to connect WhatsApp" className="size-60 rounded-2xl border border-line bg-white p-3" />
-          <a className="inline-flex min-h-10 items-center rounded-lg px-2 text-sm text-ink-soft underline underline-offset-4" href={qr.link}>Open WhatsApp on this device</a>
-          {otherNumber ? <p className="text-center text-xs text-ink-faint">The code in the message works once, for 30 minutes.</p> : null}
+          <img src={qr.image} alt="QR code to connect WhatsApp" className="size-60 rounded-card border border-line bg-white p-3" />
+          <a className="inline-flex min-h-10 items-center rounded-small px-2 text-small text-ink-soft underline underline-offset-4" href={qr.link}>Open WhatsApp on this device</a>
+          {otherNumber ? <p className="text-center text-fine text-ink-faint">The code in the message works once, for 30 minutes.</p> : null}
         </div>
       </AuthShell>
     )
@@ -64,7 +64,7 @@ export function ConnectWhatsApp() {
           {busy ? <Spinner /> : null} Connect WhatsApp
         </Button>
         {/* Short enough for one line, centred, on a phone and a computer alike (the owner, 2026-12-05). */}
-        <label className="flex min-h-11 cursor-pointer items-center justify-center gap-2.5 text-center text-sm text-ink-soft">
+        <label className="flex min-h-11 cursor-pointer items-center justify-center gap-2.5 text-center text-small text-ink-soft">
           <input type="checkbox" className="size-4 shrink-0 accent-ink" checked={otherNumber} onChange={(e) => setOtherNumber(e.target.checked)} />
           My WhatsApp is on another number
         </label>

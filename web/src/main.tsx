@@ -180,7 +180,7 @@ const routeTree = root.addChildren([signin, start, secure, connectLinkRoute, con
 function Broken({ reset }: { reset: () => void }) {
   return (
     <main id="main" role="alert" className="mx-auto flex min-h-dvh max-w-sm flex-col items-center justify-center px-5 text-center">
-      <h1 className="font-serif text-3xl">Something went wrong</h1>
+      <h1 className="font-serif text-title">Something went wrong</h1>
       <p className="mt-2 text-ink-soft">This page hit a problem. Your account is fine. Try again, or reload.</p>
       <div className="mt-6 flex gap-2">
         <Button onClick={reset}>Try again</Button>
