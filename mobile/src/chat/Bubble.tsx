@@ -1,5 +1,5 @@
 // One thing in the conversation, drawn in the app's own way: Impulse's words in a soft rounded bubble on the left,
-// the person's in an ink bubble on the right, with no tail, no ticks and no time on each. Everything Impulse can
+// the person's in a dark bubble on the right (the palette's `mine`), with no tail, no ticks and no time on each. Everything Impulse can
 // send is drawn: words, pictures, files, a voice message, a place, an email, a call, a link's card, reactions and
 // the line a reply quotes.
 import type { Rect } from './menu-rules'
@@ -59,9 +59,10 @@ export const Bubble = memo(function Bubble({ item, first, sender, replyFrom, lab
   if (item.card) return <CardView card={item.card} />
   // A voice message is a light pill with a ring, whoever said it, as in Instinct's app.
   const voice = item.kind === 'voice'
-  const bg = voice ? c.surface : mine ? c.ink : c.mist
-  const fg = voice ? c.ink : mine ? c.paper : c.ink
-  const soft = voice ? c.inkSoft : mine ? alpha(c.paper, dark ? 0.65 : 0.72) : c.inkSoft
+  // One's own message is the palette's `mine`: dark in both themes, never a light bubble in the dark (shared/tokens.ts).
+  const bg = voice ? c.surface : mine ? c.mine : c.mist
+  const fg = voice ? c.ink : mine ? c.mineInk : c.ink
+  const soft = voice ? c.inkSoft : mine ? alpha(c.mineInk, dark ? 0.65 : 0.72) : c.inkSoft
   const pictures = (item.files ?? []).filter((f) => !f.doc && (isImage(f) || isVideo(f)))
   const documents = (item.files ?? []).filter((f) => f.doc || (!isImage(f) && !isVideo(f)))
   const big = item.kind === 'text' && !item.files?.length && !item.reply && bigEmoji(item.text)
