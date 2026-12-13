@@ -39,26 +39,40 @@ export async function revokeViews(pageId: string): Promise<void> {
   await orm().delete(pageViews).where(eq(pageViews.pageId, pageId))
 }
 
+/** A task hidden: the view links sent for it stop working at once. */
+export async function revokeTaskViews(taskId: string): Promise<void> {
+  await orm().delete(pageViews).where(eq(pageViews.taskId, taskId))
+}
+
+/**
+ * Until when a link sent in a message still opens this page without a sign-in, if one does (page_views_page_id). The
+ * Share screen says so, since "only me" is not the whole truth while one is live.
+ */
+export async function viewsUntil(pageId: string, now = new Date()): Promise<Date | undefined> {
+  const [r] = await orm().select({ at: sql<Date | null>`max(${pageViews.expiresAt})` }).from(pageViews).where(and(eq(pageViews.pageId, pageId), gt(pageViews.expiresAt, now)))
+  return r?.at ? new Date(r.at) : undefined
+}
+
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** Each link to one of their own tasks (/t/<id>) as a view link of its own. */
-async function withTaskLinks(userId: string, text: string, app: string, now: Date): Promise<string> {
+async function withTaskLinks(userId: string, text: string, app: string, now: Date, swapped?: Map<string, string>): Promise<string> {
   const found = new RegExp(`${app}/t/([\\w-]{8,64})(?![\\w-])`, 'g')
   const ids = [...new Set([...text.matchAll(found)].map((m) => m[1]!))]
   if (!ids.length) return text
   const mine = new Set((await orm().select({ id: tasksTable.id }).from(tasksTable).where(and(eq(tasksTable.userId, userId), inArray(tasksTable.id, ids)))).map((r) => r.id))
   const links = new Map<string, string>()
   for (const id of mine) links.set(id, await viewLink(userId, { taskId: id }, now))
-  return text.replace(found, (whole, id: string) => links.get(id) ?? whole)
+  return text.replace(found, (whole, id: string) => swap(swapped, whole, links.get(id)))
 }
 
 /**
  * The text of a message to go out on a channel other than the app, with each link to one of this person's own pages
  * made unasked (and still private), and to their own tasks, turned into a view link. Any other link is left as it is.
  */
-export async function withViewLinks(userId: string, text: string, now = new Date()): Promise<string> {
+export async function withViewLinks(userId: string, text: string, now = new Date(), swapped?: Map<string, string>): Promise<string> {
   const app = esc(appLink('/').replace(/\/$/, ''))
-  text = await withTaskLinks(userId, text, app, now)
+  text = await withTaskLinks(userId, text, app, now, swapped)
   const files = filesBase()
   const found = new RegExp(`${app}/p/([\\w-]{8})(?![\\w-])${files ? `|${esc(files.replace(/\/$/, ''))}/([\\w-]{8})(?:-[a-z0-9-]*)?(?![\\w-])` : ''}`, 'g')
   const hits = [...text.matchAll(found)]
@@ -68,5 +82,23 @@ export async function withViewLinks(userId: string, text: string, now = new Date
   if (!mine.size) return text
   const links = new Map<string, string>()
   for (const id of mine) links.set(id, await viewLink(userId, { pageId: id }, now))
-  return text.replace(found, (whole, a?: string, b?: string) => links.get((a ?? b)!) ?? whole)
+  return text.replace(found, (whole, a?: string, b?: string) => swap(swapped, whole, links.get((a ?? b)!)))
+}
+
+/** The view link in place of `whole`, noting which link it stands for; `whole` itself when there is none. */
+function swap(swapped: Map<string, string> | undefined, whole: string, view: string | undefined): string {
+  if (!view) return whole
+  swapped?.set(view, whole)
+  return view
+}
+
+/**
+ * The text as it is kept: each view link put back as the link it stands for. A view link opens a page without a
+ * sign-in for a week, so it is a bearer secret: it goes to the channel and nowhere else, never into the stored
+ * message that the model, the export and the chat history read.
+ */
+export function unviewed(text: string, swapped: Map<string, string>): string {
+  let out = text
+  for (const [view, link] of swapped) out = out.split(view).join(link)
+  return out
 }

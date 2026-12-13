@@ -72,6 +72,23 @@ test('a view link opens the page without a sign-in, many times, and shows a link
   assert.equal((await api(`/v/${token}`)).status, 404)
 })
 
+test('the Share screen says a sent link still opens a private doc, and turns those links off', opts, async () => {
+  const a = await person()
+  const made = await pages.saveDoc(a.u.id, { title: 'Notes', doc, unasked: true }) as { id: string; url: string }
+  assert.equal((await api(`/api/pages/${made.id}`, { cookie: a.cookie })).data.viewsUntil, undefined, 'none sent yet')
+  const token = tokenOf(await withViewLinks(a.u.id, made.url))!
+  const seen = (await api(`/api/pages/${made.id}`, { cookie: a.cookie })).data
+  assert.equal(seen.public, false)
+  assert.ok(new Date(seen.viewsUntil).getTime() > Date.now() + (VIEW_DAYS - 1) * 86_400_000, 'it says until when')
+  // It is already "only me", so choosing that again would post nothing: the links have their own control.
+  const b = await person()
+  assert.equal((await api(`/api/pages/${made.id}`, { cookie: b.cookie, body: { views: 'off' } })).status, 404, 'only its owner')
+  assert.equal((await api(`/v/${token}`)).status, 200)
+  assert.equal((await api(`/api/pages/${made.id}`, { cookie: a.cookie, body: { views: 'off' } })).status, 200)
+  assert.equal((await api(`/v/${token}`)).status, 404)
+  assert.equal((await api(`/api/pages/${made.id}`, { cookie: a.cookie })).data.viewsUntil, undefined)
+})
+
 test('an expired view link asks for a sign-in at the page’s own address', opts, async () => {
   const a = await person()
   const made = await pages.saveDoc(a.u.id, { title: 'Notes', doc, unasked: true }) as { id: string; url: string }
@@ -93,4 +110,8 @@ test('a message on WhatsApp carries a view link in place of the address that ask
   assert.equal(wa.sent.length, 1)
   assert.ok(tokenOf(sent), 'the WhatsApp message has a view link')
   assert.ok(!sent.includes(made.url), 'and not the address that asks for a sign-in')
+  // The view link is a secret that opens the doc: it is never kept in the message the model and the export read.
+  const [m] = await q<{ body: string }>(`SELECT body FROM messages WHERE user_id = $1 AND direction = 'out'`, [a.u.id])
+  assert.equal(m!.body, `I made you notes for tomorrow.\n${made.url}`)
+  assert.ok(!tokenOf(m!.body))
 })

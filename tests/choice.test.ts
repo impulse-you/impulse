@@ -95,14 +95,14 @@ test('a yes, a no or a reaction never answers a choice; record_answer takes only
   await tasks.update(t.id, { status: 'waiting_on_user', waitingFor: 'a slot' })
   const id = /choice (\S+)\)/.exec(String(await ask(a.u, { task_id: t.id })))![1]!
   const [{ message_id: asked }] = await q<{ message_id: string }>(`SELECT message_id FROM questions WHERE id = $1`, [id])
-  assert.equal(await pendingQuestions.findForUser(a.u.id, asked), undefined, 'a 👍 on it is no answer')
+  assert.equal(await pendingQuestions.findForUser!(a.u.id, asked), undefined, 'a 👍 on it is no answer')
   assert.deepEqual(await applyAnswer(id, true), { resumed: false })
   const record = mainTools(a.u, { ended: false, sent: 0, origin: 'reply', channel: 'whatsapp' } as never).find((x) => x.name === 'record_answer')!
   await q(`INSERT INTO messages (id, user_id, channel, direction, provider_id, kind, body, created_at) VALUES (gen_random_uuid()::text, $1, 'whatsapp', 'in', 'wamid.IN9', 'text', 'Let us do Nrupul', now() + interval '1 second')`, [a.u.id])
-  await assert.rejects(() => record.run({ question_id: id, yes: true }) as Promise<unknown>, /only with pick/)
+  await assert.rejects(() => record.run!({ question_id: id, yes: true }) as Promise<unknown>, /only with pick/)
   const [still] = await q<{ answer: boolean | null }>(`SELECT answer FROM questions WHERE id = $1`, [id])
   assert.equal(still!.answer, null)
-  assert.equal(await record.run({ question_id: id, yes: true, pick: 3 }), 'Recorded their pick.')
+  assert.equal(await record.run!({ question_id: id, yes: true, pick: 3 }), 'Recorded their pick.')
   const [job] = await q<{ payload: { resume: string } }>(`SELECT payload FROM jobs WHERE kind = 'task_run' AND payload->>'taskId' = $1`, [t.id])
   assert.match(job!.payload.resume, /chose "Nrupul, Tue 8:00 PM"/)
 })

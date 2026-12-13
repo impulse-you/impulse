@@ -133,6 +133,9 @@ test('from a chat app a task opens read-only, with how to start it in chat', opt
   assert.doesNotMatch(html, /<button|<form/)
   const b = await person()
   assert.equal(await withViewLinks(b.u.id, taskLink(id)), taskLink(id), 'a link to someone else’s task stays as it is')
+  // Hidden is put away: the link sent for it stops opening it.
+  assert.equal((await api(`/api/tasks/${id}`, { cookie: a.cookie, body: { action: 'hide' } })).status, 200)
+  assert.equal((await api(`/v/${token}`)).status, 404)
 })
 
 test('Delete imported data removes a suggestion read from their accounts, and the lines read there', opts, async () => {

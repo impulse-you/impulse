@@ -56,6 +56,8 @@ route('POST', '/api/tasks/:id', async (_req, res, ctx) => {
     await sendToUser((await users.byId(u.id))!, { kind: 'text', text: `I've started on "${t.title}", and I'll report back here.` }, { origin: 'reply', taskId: t.id }).catch((err) => console.warn('[tasks] could not say it started', String(err).slice(0, 160)))
   } else if (action === 'hide' || action === 'done') {
     if (!(await tasks.settle(u.id, t.id, action === 'hide' ? 'dismissed' : 'done'))) return json(res, 409, { error: 'It can’t be changed that way now.' })
+    // Hidden means put away: a link to it sent in a message stops opening it.
+    if (action === 'hide') await (await import('../pages/views.ts')).revokeTaskViews(t.id)
   } else if (action === 'remind') {
     const at = nextRun(REMIND_AT, u.timeZone)
     if (!at) return json(res, 400, { error: 'No time to remind you at.' })
