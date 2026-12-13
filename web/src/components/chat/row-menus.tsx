@@ -26,7 +26,7 @@ function Avatar({ c, className }: { c: ChatRow; className?: string }) {
 /** The iPhone's More sheet for one chat. */
 export function MoreSheet({ c, onClose, onAct, onInfo, onLeave }: { c: ChatRow; onClose: () => void; onAct: (a: RowAction) => void; onInfo: () => void; onLeave: () => void }) {
   useBackClose(true, onClose)
-  const row = 'flex h-[49.33px] w-full items-center gap-[19.67px] pl-[19.67px] text-left text-[17px] active:bg-black/5'
+  const row = 'flex h-[49.33px] w-full items-center gap-5 pl-5 text-left text-[17px] active:bg-black/5'
   const icon = 'flex w-[21px] shrink-0 justify-center [&>svg]:size-[21px]'
   const line = (label: ReactNode, glyph: ReactNode, onClick: () => void, red?: boolean, first?: boolean) => (
     <button type="button" onClick={onClick} className={cn(row, red ? 'text-[var(--chat-more-red)]' : 'text-[var(--chat-ink)]')}>
@@ -39,20 +39,20 @@ export function MoreSheet({ c, onClose, onAct, onInfo, onLeave }: { c: ChatRow; 
   return (
     <div className="fixed inset-0 z-50 flex select-none items-end [-webkit-touch-callout:none]" role="dialog" aria-modal="true" aria-label={c.name}>
       <div className="absolute inset-0 bg-black/30" style={{ animation: 'chat-fade 200ms ease-out both' }} onClick={onClose} />
-      <div className="relative w-full rounded-t-[38px] bg-[var(--chat-more-bg)] px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[13px]" style={{ animation: 'chat-rise 280ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
-        <div className="flex h-[44px] items-center gap-[17.67px]">
+      <div className="relative w-full rounded-t-[38px] bg-[var(--chat-more-bg)] px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3" style={{ animation: 'chat-rise 280ms cubic-bezier(0.2, 0.85, 0.25, 1) both' }}>
+        <div className="flex h-[44px] items-center gap-4">
           <Avatar c={c} className="size-[44px]" />
           <span className="min-w-0 flex-1 truncate text-[17px] font-semibold text-[var(--chat-ink)]">{c.name}</span>
           <button type="button" onClick={onClose} className="flex size-[44px] items-center justify-center rounded-full border-[0.33px] border-black/10 bg-[var(--chat-more-card)] text-[var(--chat-ink)] shadow-[0_1px_2px_rgb(0_0_0/0.06)]" aria-label="Close">
             <X className="size-[20px]" strokeWidth={1.6} />
           </button>
         </div>
-        <div className="mt-[13px] overflow-hidden rounded-[22px] bg-[var(--chat-more-card)]">
+        <div className="mt-3 overflow-hidden rounded-surface bg-[var(--chat-more-card)]">
           {line(c.muted ? 'Unmute' : 'Mute', c.muted ? <Bell strokeWidth={1.6} /> : <BellOff strokeWidth={1.6} />, () => onAct(c.muted ? 'unmute' : 'mute'), false, true)}
           {line(c.isGroup ? 'Group info' : 'Contact info', <Info strokeWidth={1.6} />, onInfo)}
         </div>
         {c.isGroup ? (
-          <div className="mt-[11px] overflow-hidden rounded-[22px] bg-[var(--chat-more-card)]">{line('Exit group', <LogOut strokeWidth={1.6} />, onLeave, true, true)}</div>
+          <div className="mt-3 overflow-hidden rounded-surface bg-[var(--chat-more-card)]">{line('Exit group', <LogOut strokeWidth={1.6} />, onLeave, true, true)}</div>
         ) : null}
       </div>
     </div>
@@ -72,7 +72,7 @@ export function SelectionBar({ chats, onClose, onAct, onInfo, onLeave }: { chats
       <button type="button" onClick={onClose} className={btn} aria-label="Cancel selection">
         <MaterialBack className="size-6" />
       </button>
-      <span className="ml-3 flex-1 text-[22px] text-[var(--chat-ink)]">{chats.length}</span>
+      <span className="ml-3 flex-1 text-heading text-[var(--chat-ink)]">{chats.length}</span>
       <button type="button" onClick={() => onAct(allPinned ? 'unpin' : 'pin')} className={btn} aria-label={allPinned ? 'Unpin' : 'Pin'}>
         <MaterialPin className={cn('size-6', allPinned ? 'opacity-50' : '')} />
       </button>

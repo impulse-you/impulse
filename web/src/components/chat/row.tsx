@@ -172,7 +172,7 @@ export function ChatListRow({ c, active, onAction, onHold, onLeave, selected, se
       {list.map((a) => {
         const A = ACTION[a]
         return (
-          <button key={a} ref={hapticTap} type="button" tabIndex={open ? 0 : -1} onClick={() => act(a)} className={cn('flex h-full flex-col items-center justify-center gap-[7px] text-[15px]', A.bg)} style={{ width: W }}>
+          <button key={a} ref={hapticTap} type="button" tabIndex={open ? 0 : -1} onClick={() => act(a)} className={cn('flex h-full flex-col items-center justify-center gap-2 text-body', A.bg)} style={{ width: W }}>
             <A.icon className="size-[25px]" />
             {A.label}
           </button>
@@ -226,7 +226,7 @@ export function ChatListRow({ c, active, onAction, onHold, onLeave, selected, se
             }
           }}
           aria-selected={selecting ? !!selected : undefined}
-          className={cn('flex items-center gap-3 pl-4 pr-0 sm:mx-2 sm:rounded-[12px] sm:pl-2', selected || active ? 'bg-[var(--chat-selected)]' : 'active:bg-[var(--chat-press)] sm:hover:bg-[var(--chat-press)]')}
+          className={cn('flex items-center gap-3 pl-4 pr-0 sm:mx-2 sm:rounded-card sm:pl-2', selected || active ? 'bg-[var(--chat-selected)]' : 'active:bg-[var(--chat-press)] sm:hover:bg-[var(--chat-press)]')}
           draggable={false}
         >
           <span className="relative size-[52px] shrink-0">
@@ -246,16 +246,16 @@ export function ChatListRow({ c, active, onAction, onHold, onLeave, selected, se
           </span>
           <span className="min-w-0 flex-1 py-3 pr-4 sm:pr-2">
             <span className="flex items-baseline justify-between gap-2">
-              <span className={cn('truncate text-[16.5px] text-[var(--chat-ink)]', c.unread ? 'font-semibold' : 'font-medium')}>{c.name}</span>
-              {c.last ? <span className={cn('shrink-0 text-[12.5px] tabular-nums', c.unread ? 'font-semibold text-[var(--chat-ink)]' : 'text-[var(--chat-meta)]')}>{when(c.last.at)}</span> : null}
+              <span className={cn('truncate text-body text-[var(--chat-ink)]', c.unread ? 'font-semibold' : 'font-medium')}>{c.name}</span>
+              {c.last ? <span className={cn('shrink-0 text-fine tabular-nums', c.unread ? 'font-semibold text-[var(--chat-ink)]' : 'text-[var(--chat-meta)]')}>{when(c.last.at)}</span> : null}
             </span>
             <span className="mt-0.5 flex items-center justify-between gap-2">
-              <span className="min-w-0 flex-1 text-[15px] leading-snug text-[var(--chat-meta)]">{line}</span>
+              <span className="min-w-0 flex-1 text-body leading-snug text-[var(--chat-meta)]">{line}</span>
               <span className="flex shrink-0 items-center gap-1.5 text-[var(--chat-meta)]">
                 {c.muted ? <VolumeX className="size-4" aria-label="Muted" /> : null}
                 {c.pinned ? <Pin className="size-4 rotate-45" aria-label="Pinned" /> : null}
                 {web ? <span className={cn('shrink-0 transition-[width] duration-150', menu ? 'w-5' : 'w-0 group-hover:w-5')} aria-hidden /> : null}
-                {c.unread ? <span className={cn('flex h-[21px] min-w-[21px] items-center justify-center rounded-full px-1.5 text-[12px] font-semibold text-[var(--chat-bg)]', c.muted ? 'bg-[var(--color-ink-faint)]' : 'bg-[var(--chat-ink)]')} aria-label={`${c.unread} unread`}>{c.unread}</span> : null}
+                {c.unread ? <span className={cn('flex h-[21px] min-w-[21px] items-center justify-center rounded-full px-1.5 text-fine font-semibold text-[var(--chat-bg)]', c.muted ? 'bg-[var(--color-ink-faint)]' : 'bg-[var(--chat-ink)]')} aria-label={`${c.unread} unread`}>{c.unread}</span> : null}
               </span>
             </span>
           </span>
@@ -268,7 +268,7 @@ export function ChatListRow({ c, active, onAction, onHold, onLeave, selected, se
           <MenuTrigger className={cn('absolute bottom-[13px] right-4 flex size-5 items-center justify-center text-[var(--chat-meta)] transition-opacity duration-150 focus-visible:opacity-100', menu ? 'opacity-100' : 'opacity-0 group-hover:opacity-100')} aria-label={`${c.name}, chat options`}>
             <ChevronDown className="size-5" strokeWidth={1.75} aria-hidden />
           </MenuTrigger>
-          <MenuContent align="start" className="chat chat-web min-w-[13rem] rounded-[14px] border-0 bg-[var(--chat-surface)] py-2 shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)] [&_[role=menuitem]]:min-h-[36px] [&_[role=menuitem]]:gap-3.5 [&_[role=menuitem]]:rounded-[8px] [&_[role=menuitem]]:px-3 [&_[role=menuitem]]:text-[14.5px] [&_[role=menuitem]]:data-[highlighted]:bg-[var(--chat-press)] [&_svg]:size-[18px] [&_svg]:shrink-0 [&_svg]:text-[var(--chat-ink-soft)]">
+          <MenuContent align="start" className="chat chat-web min-w-[13rem] rounded-card border-0 bg-[var(--chat-surface)] py-2 shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)] [&_[role=menuitem]]:min-h-[36px] [&_[role=menuitem]]:gap-3.5 [&_[role=menuitem]]:rounded-small [&_[role=menuitem]]:px-3 [&_[role=menuitem]]:text-small [&_[role=menuitem]]:data-[highlighted]:bg-[var(--chat-press)] [&_svg]:size-[18px] [&_svg]:shrink-0 [&_svg]:text-[var(--chat-ink-soft)]">
             {c.isGroup ? <MenuItem onSelect={() => onAction(c.archived ? 'unarchive' : 'archive')}><Archive aria-hidden />{c.archived ? 'Unarchive chat' : 'Archive chat'}</MenuItem> : null}
             <MenuItem onSelect={() => onAction(c.muted ? 'unmute' : 'mute')}>{c.muted ? <Bell aria-hidden /> : <BellOff aria-hidden />}{c.muted ? 'Unmute notifications' : 'Mute notifications'}</MenuItem>
             <MenuItem onSelect={() => onAction(c.pinned ? 'unpin' : 'pin')}>{c.pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}{c.pinned ? 'Unpin chat' : 'Pin chat'}</MenuItem>

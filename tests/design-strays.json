@@ -134,33 +134,24 @@
     "text": 8
   },
   "web/src/components/chat/bubble.tsx": {
-    "radius": 8,
+    "radius": 5,
     "shadow": 3,
-    "space": 39,
-    "text": 31
+    "space": 4,
+    "text": 4
   },
   "web/src/components/chat/composer.tsx": {
-    "motion": 4,
-    "radius": 6,
-    "shadow": 5,
-    "space": 9,
-    "text": 10
+    "motion": 2,
+    "shadow": 4,
+    "space": 1
   },
   "web/src/components/chat/conversation-parts.tsx": {
-    "radius": 1,
     "shadow": 3,
-    "space": 3,
-    "text": 5
-  },
-  "web/src/components/chat/forward.tsx": {
-    "text": 2
+    "space": 1
   },
   "web/src/components/chat/location.tsx": {
     "motion": 1,
-    "radius": 5,
     "shadow": 3,
-    "space": 3,
-    "text": 8
+    "space": 3
   },
   "web/src/components/chat/map.tsx": {
     "radius": 1,
@@ -168,67 +159,42 @@
   },
   "web/src/components/chat/menu.tsx": {
     "motion": 6,
-    "radius": 4,
-    "shadow": 2,
-    "space": 10,
-    "text": 4
+    "radius": 1,
+    "shadow": 2
   },
   "web/src/components/chat/mini-player.tsx": {
-    "motion": 1,
-    "text": 1
-  },
-  "web/src/components/chat/reactions.tsx": {
-    "text": 6
+    "motion": 1
   },
   "web/src/components/chat/row-menus.tsx": {
     "motion": 1,
     "radius": 1,
     "shadow": 1,
-    "space": 7
-  },
-  "web/src/components/chat/row.tsx": {
-    "radius": 1,
-    "space": 1,
-    "text": 5
+    "space": 1
   },
   "web/src/components/chat/send-media.tsx": {
-    "motion": 3,
-    "radius": 2,
-    "space": 1,
-    "text": 3
+    "motion": 1,
+    "space": 1
   },
   "web/src/components/chat/sheet.tsx": {
-    "radius": 3,
     "shadow": 1,
-    "space": 1,
-    "text": 1
+    "space": 1
   },
   "web/src/components/chat/sheets.tsx": {
-    "radius": 8,
+    "radius": 2,
     "shadow": 1,
-    "space": 18,
-    "text": 25
-  },
-  "web/src/components/chat/starred.tsx": {
-    "text": 3
+    "space": 2,
+    "text": 1
   },
   "web/src/components/chat/viewer.tsx": {
-    "space": 2,
-    "text": 3
+    "space": 2
   },
   "web/src/components/chat/voice.tsx": {
     "motion": 3,
-    "radius": 19,
+    "radius": 12,
     "shadow": 5,
-    "space": 38,
-    "text": 19
+    "space": 5
   },
   "web/src/components/chat/wa-icons.tsx": {
-    "radius": 3,
-    "text": 3
-  },
-  "web/src/components/chat/when-sheet.tsx": {
-    "radius": 3,
     "text": 1
   },
   "web/src/components/code-input.tsx": {
@@ -252,9 +218,7 @@
     "text": 5
   },
   "web/src/components/shell.tsx": {
-    "radius": 4,
-    "space": 8,
-    "text": 8
+    "space": 8
   },
   "web/src/components/ui/button.tsx": {
     "text": 2
@@ -294,16 +258,12 @@
   },
   "web/src/routes/chat.tsx": {
     "motion": 1,
-    "radius": 5,
     "shadow": 2,
-    "space": 12,
-    "text": 13
+    "space": 5
   },
   "web/src/routes/chats.tsx": {
-    "radius": 3,
     "shadow": 1,
-    "space": 1,
-    "text": 11
+    "space": 1
   },
   "web/src/routes/connect-whatsapp.tsx": {
     "radius": 2,

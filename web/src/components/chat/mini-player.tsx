@@ -22,12 +22,12 @@ export function MiniPlayer({ hideIn, className }: { hideIn?: string; className?:
         {p.playing ? <Pause className="size-5 fill-current" /> : <Play className="size-5 fill-current" />}
       </button>
       <button type="button" onClick={open} className="min-w-0 flex-1 text-left">
-        <span className="block truncate text-[14px] font-medium leading-tight">{n.from || 'Voice note'}</span>
-        <span className="block text-[12px] tabular-nums leading-tight text-[var(--chat-meta)]">
+        <span className="block truncate text-small font-medium leading-tight">{n.from || 'Voice note'}</span>
+        <span className="block text-fine tabular-nums leading-tight text-[var(--chat-meta)]">
           {clock(p.at)} / {clock(len)}
         </span>
       </button>
-      <button type="button" onClick={nextRate} className="shrink-0 rounded-full bg-[var(--chat-press-strong)] px-2 py-0.5 text-xs font-semibold" aria-label={`Playback speed ${p.rate} times`}>
+      <button type="button" onClick={nextRate} className="shrink-0 rounded-full bg-[var(--chat-press-strong)] px-2 py-0.5 text-fine font-semibold" aria-label={`Playback speed ${p.rate} times`}>
         {p.rate}×
       </button>
       <button type="button" onClick={stop} className="flex size-9 shrink-0 items-center justify-center rounded-full text-[var(--chat-ink-soft)] active:bg-[var(--chat-press)]" aria-label="Stop voice note">

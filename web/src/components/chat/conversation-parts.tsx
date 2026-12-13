@@ -20,26 +20,26 @@ export function ChatTitle({ pill, title, isGroup, picture, members, busy, onOpen
   const under = isGroup ? (busy ? 'Impulse is typing…' : (members?.map((m) => m.name).join(', ') ?? '')) : presence(busy)
   if (pill)
     return (
-      <button type="button" onClick={onOpen} className="chat-glass flex h-[44.33px] min-w-0 items-center gap-2.5 rounded-full pl-[2.33px] pr-[17px] text-left">
+      <button type="button" onClick={onOpen} className="chat-glass flex h-[44.33px] min-w-0 items-center gap-2.5 rounded-full pl-0.5 pr-4 text-left">
         <span className={cn('size-[39.33px] shrink-0 overflow-hidden rounded-full', isGroup ? 'bg-ink' : '')}>
           {face}
         </span>
         <span className="min-w-0">
-          <span className="block truncate text-[16px] font-semibold leading-tight">{title}</span>
-          <span className={cn('block truncate text-[12.5px] leading-tight', busy ? 'text-[var(--chat-head-ink)]' : 'text-[var(--chat-meta)]')}>
+          <span className="block truncate text-body font-semibold leading-tight">{title}</span>
+          <span className={cn('block truncate text-fine leading-tight', busy ? 'text-[var(--chat-head-ink)]' : 'text-[var(--chat-meta)]')}>
             {under}
           </span>
         </span>
       </button>
     )
   return (
-    <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-0.5 pl-1 text-left">
+    <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-small py-0.5 pl-1 text-left">
       <span className={cn('relative size-10 shrink-0 overflow-hidden rounded-full', isGroup ? 'bg-ink' : '')}>
         {face}
       </span>
       <span className="min-w-0">
-        <span className="block truncate text-[16px] font-semibold leading-tight">{title}<span className="sr-only">, open info</span></span>
-        <span className={cn('block truncate text-[13px] leading-tight', busy || habits() === 'android' ? 'text-[var(--chat-head-ink)]' : 'text-[var(--chat-meta)]')}>
+        <span className="block truncate text-body font-semibold leading-tight">{title}<span className="sr-only">, open info</span></span>
+        <span className={cn('block truncate text-small leading-tight', busy || habits() === 'android' ? 'text-[var(--chat-head-ink)]' : 'text-[var(--chat-meta)]')}>
           {under}
         </span>
       </span>
@@ -68,7 +68,7 @@ export function JumpButton({ onJump, newCount, landing, docked, bottom }: { onJu
       )}
       style={{ bottom: bottom + (habits() === 'android' ? 13 : habits() === 'web' ? 11 : 12) }} aria-label={newCount ? `${newCount} new messages, jump to latest` : 'Jump to latest'}>
       {habits() === 'android' ? <SymbolDoubleDown className="size-[22px]" /> : habits() === 'web' ? <SymbolArrowDownRounded className="size-6" /> : <ChevronDown className="size-5" strokeWidth={2} />}
-      {newCount ? <span className="absolute -right-1 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--chat-ink)] px-1 text-[11px] font-semibold text-[var(--chat-bg)]">{newCount}</span> : null}
+      {newCount ? <span className="absolute -right-1 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--chat-ink)] px-1 text-fine font-semibold text-[var(--chat-bg)]">{newCount}</span> : null}
     </button>
   )
 }
@@ -86,7 +86,7 @@ export function MessageSelectionBar({ selected, items, onClear, onStar, onForwar
       <button type="button" onClick={onClear} className="chat-hover-ring flex size-11 items-center justify-center rounded-full" aria-label="Cancel selection">
         <X className="size-5" />
       </button>
-      <span className="flex-1 text-[15px] font-medium" aria-live="polite">{selected.length} selected</span>
+      <span className="flex-1 text-body font-medium" aria-live="polite">{selected.length} selected</span>
       <button type="button" onClick={() => onStar(picked.map((i) => i.id), !allStarred)} className={btn} aria-label={allStarred ? 'Unstar' : 'Star'}>
         {allStarred ? <StarOff className="size-5" /> : <Star className="size-5" />}
       </button>
@@ -114,7 +114,7 @@ export function DeskSearch({ find, matches, at, title, isGroup, names, onFind, o
       <div className="p-3">
         <label className="flex h-10 items-center gap-2 rounded-full bg-[var(--chat-search)] px-3.5 text-[var(--chat-meta)] focus-within:shadow-[0_0_0_3px_var(--chat-ring)]">
           <Search className="size-[18px] shrink-0" aria-hidden />
-          <input autoFocus value={find} onChange={(e) => onFind(e.target.value)} placeholder="Search" aria-label="Search the conversation" className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-[var(--chat-ink)] outline-none placeholder:text-[var(--chat-meta)]" />
+          <input autoFocus value={find} onChange={(e) => onFind(e.target.value)} placeholder="Search" aria-label="Search the conversation" className="h-full min-w-0 flex-1 bg-transparent text-body text-[var(--chat-ink)] outline-none placeholder:text-[var(--chat-meta)]" />
         </label>
       </div>
       {find.length > 1 ? (
@@ -123,8 +123,8 @@ export function DeskSearch({ find, matches, at, title, isGroup, names, onFind, o
             {[...matches].reverse().map((m, n) => (
               <li key={m.id}>
                 <button type="button" onClick={() => onPick(n, m.id)} aria-current={at === n ? 'true' : undefined} className={cn('block w-full border-b border-[var(--chat-line)] px-4 py-2.5 text-left hover:bg-[var(--chat-press)]', at === n ? 'bg-[var(--chat-selected)]' : '')}>
-                  <span className="block text-[12px] text-[var(--chat-meta)]">{dayLabel(m.at)}, {timeLabel(m.at)}</span>
-                  <span className="line-clamp-2 block text-[14px] leading-snug text-[var(--chat-ink)]">
+                  <span className="block text-fine text-[var(--chat-meta)]">{dayLabel(m.at)}, {timeLabel(m.at)}</span>
+                  <span className="line-clamp-2 block text-small leading-snug text-[var(--chat-ink)]">
                     {m.from === 'me' ? 'You: ' : isGroup ? `${names(m.from)}: ` : ''}
                     <RichText text={m.text} find={find} />
                   </span>
@@ -133,10 +133,10 @@ export function DeskSearch({ find, matches, at, title, isGroup, names, onFind, o
             ))}
           </ul>
         ) : (
-          <p className="px-4 py-6 text-center text-[14px] text-[var(--chat-meta)]">No messages found</p>
+          <p className="px-4 py-6 text-center text-small text-[var(--chat-meta)]">No messages found</p>
         )
       ) : (
-        <p className="px-4 py-6 text-center text-[14px] text-[var(--chat-meta)]">Search for messages in {title}</p>
+        <p className="px-4 py-6 text-center text-small text-[var(--chat-meta)]">Search for messages in {title}</p>
       )}
     </Panel>
   )

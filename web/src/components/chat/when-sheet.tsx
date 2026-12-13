@@ -40,21 +40,21 @@ export function WhenSheet({ tap, onAsk, onClose }: { tap: WhenTap; onAsk?: (text
     const url = `/api/chat/event.ics?${q}`
     window.setTimeout(() => afterHistory(() => void (window.location.href = url)), 0)
   }
-  const row = 'flex w-full items-center gap-4 px-5 py-3.5 sm:px-3 sm:py-3 sm:text-[16px] text-left text-[17px] text-[var(--chat-ink)] active:bg-[var(--chat-press)]'
+  const row = 'flex w-full items-center gap-4 px-5 py-3.5 sm:px-3 sm:py-3 sm:text-body text-left text-[17px] text-[var(--chat-ink)] active:bg-[var(--chat-press)]'
   return (
     <Sheet label={title} onClose={onClose}>
       {/* On a computer the picture and the close button sit in the dialog's top corners, 8 in with corners of 12, so
           they share its curve (the owner, 2026-12-05); on a phone, round as before. */}
       <div className="flex items-center gap-4 px-5 pb-3 pt-1 sm:gap-3 sm:px-0 sm:pb-1 sm:pt-0">
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[var(--chat-press)] sm:size-10 sm:rounded-[12px]" aria-hidden>
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[var(--chat-press)] sm:size-10 sm:rounded-card" aria-hidden>
           <CalendarDays className="size-5" strokeWidth={1.75} />
         </span>
-        <h2 className="min-w-0 flex-1 truncate text-[18px] font-semibold">{title}</h2>
-        <button type="button" onClick={onClose} className="flex size-10 items-center justify-center rounded-full text-[var(--chat-ink-soft)] ring-1 ring-[var(--chat-line)] active:bg-[var(--chat-press)] sm:rounded-[12px] sm:ring-0" aria-label="Close">
+        <h2 className="min-w-0 flex-1 truncate text-body font-semibold">{title}</h2>
+        <button type="button" onClick={onClose} className="flex size-10 items-center justify-center rounded-full text-[var(--chat-ink-soft)] ring-1 ring-[var(--chat-line)] active:bg-[var(--chat-press)] sm:rounded-card sm:ring-0" aria-label="Close">
           <X className="size-5" />
         </button>
       </div>
-      <div className="mx-4 mb-2 divide-y divide-[var(--chat-line)] overflow-hidden rounded-[16px] bg-[var(--chat-in)] sm:mx-0 sm:mb-0 sm:divide-y-0 sm:rounded-none sm:bg-transparent">
+      <div className="mx-4 mb-2 divide-y divide-[var(--chat-line)] overflow-hidden rounded-card bg-[var(--chat-in)] sm:mx-0 sm:mb-0 sm:divide-y-0 sm:rounded-none sm:bg-transparent">
         <button type="button" className={row} onClick={addToCalendar}>
           <CalendarPlus className="size-5 shrink-0" strokeWidth={1.75} aria-hidden /> Add to calendar
         </button>

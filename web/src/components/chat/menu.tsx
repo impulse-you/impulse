@@ -144,7 +144,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
     }
     onClose()
   }
-  const row = 'flex w-full items-center justify-between gap-6 px-4 py-3 text-left text-[16px] active:bg-[var(--chat-press)]'
+  const row = 'flex w-full items-center justify-between gap-6 px-4 py-3 text-left text-body active:bg-[var(--chat-press)]'
   // On a narrower phone the pill narrows and its emoji close up, still all clear of the "+".
   const andBar = Math.min(AND.bar, window.innerWidth - 16)
   const andCell = (andBar - AND.pad - (AND.plusEnd + AND.plus + AND.clear)) / 7
@@ -152,7 +152,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
   if (target.mode) return <DeskCard target={target} mine={mine} more={more} setMore={setMore} current={current} file={file} share={share} onReact={onReact} onReply={onReply} onForward={onForward} onStar={onStar} onDelete={onDelete} onInfo={onInfo} onSelect={onSelect} onClose={onClose} />
   if (ios) {
     const edge = mine ? { right: Math.max(8, window.innerWidth - (place ? place.left + place.width : 0)) } : { left: Math.max(8, place?.left ?? 8) }
-    const line = 'flex h-[40.33px] w-full items-center gap-[12.2px] pl-[22.1px] pr-4 text-left text-[16px] text-[var(--chat-ink)] active:bg-[var(--chat-press)]'
+    const line = 'flex h-[40.33px] w-full items-center gap-3 pl-6 pr-4 text-left text-body text-[var(--chat-ink)] active:bg-[var(--chat-press)]'
     const icon = 'flex w-6 shrink-0 justify-center [&>svg]:size-[22px]'
     return (
       <div className="fixed inset-0 z-50 select-none [-webkit-touch-callout:none]" role="dialog" aria-modal="true" aria-label="Message actions" onClick={() => (performance.now() - opened.current > 450 ? onClose() : undefined)} onContextMenu={(e) => e.preventDefault()}>
@@ -162,18 +162,18 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
           <>
             <div
               ref={bar}
-              className={cn('absolute z-10 max-h-[60vh] max-w-[calc(100vw-16px)] rounded-full bg-[var(--chat-menu-bar)] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', more ? 'flex flex-wrap overflow-y-auto rounded-[28px] p-1.5' : 'h-[54.67px] overflow-hidden', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
+              className={cn('absolute z-10 max-h-[60vh] max-w-[calc(100vw-16px)] rounded-full bg-[var(--chat-menu-bar)] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', more ? 'flex flex-wrap overflow-y-auto rounded-surface p-1.5' : 'h-[54.67px] overflow-hidden', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
               style={{ width: IOS.bar, ...barAt(IOS.barGap), animation: 'chat-grow 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both', ...edge }}
               onClick={(e) => e.stopPropagation()}
             >
-              <div className={cn('flex items-center', more ? 'flex-wrap' : 'h-full pl-[4.5px]')}>
+              <div className={cn('flex items-center', more ? 'flex-wrap' : 'h-full pl-1')}>
                 {(more ? [...QUICK_PHONE, ...MORE.filter((m) => !QUICK_PHONE.includes(m))] : QUICK_PHONE).map((e, n) => (
                   <button
                     key={e}
                     ref={hapticTap}
                     type="button"
                     onClick={() => onReact(current === e ? '' : e)}
-                    className="flex h-[42.8px] shrink-0 items-center justify-center text-[32px] leading-none transition-transform active:scale-125"
+                    className="flex h-[42.8px] shrink-0 items-center justify-center text-title leading-none transition-transform active:scale-125"
                     style={{ width: IOS_CELL, animation: `chat-pop 260ms ${40 + Math.min(n, 6) * 22}ms cubic-bezier(0.2, 0.9, 0.3, 1.4) both` }}
                     aria-label={current === e ? `Remove ${e}` : `React ${e}`}
                   >
@@ -190,7 +190,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
             </div>
             <div ref={holder} className={cn('absolute', place.clipped ? 'overflow-hidden [mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]' : '')} style={{ top: place.top, left: place.left, width: place.width, height: place.height }} />
             <div
-              className={cn('absolute overflow-hidden rounded-[16px] bg-[var(--chat-menu)] pb-[9px] pt-[5.4px] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', mine ? 'origin-top-right' : 'origin-top-left')}
+              className={cn('absolute overflow-hidden rounded-card bg-[var(--chat-menu)] pb-2 pt-1 shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', mine ? 'origin-top-right' : 'origin-top-left')}
               style={{ width: IOS.menuW, top: place.top + place.height + IOS.menuGap, animation: 'chat-grow 200ms ease-out both', ...edge }}
               onClick={(e) => e.stopPropagation()}
             >
@@ -236,7 +236,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
                   <button type="button" className={cn(line, 'text-[var(--chat-menu-red)]')} onClick={onDelete}>
                     <span className={icon}><Trash2 strokeWidth={1.6} aria-hidden /></span> Delete
                   </button>
-                  <div className="mx-[22.2px] my-[9.6px] h-[0.33px] bg-[var(--chat-menu-line)]" />
+                  <div className="mx-6 my-2 h-[0.33px] bg-[var(--chat-menu-line)]" />
                   <button type="button" className={line} onClick={() => setExtra(true)}>
                     <span className={icon}><CircleEllipsis strokeWidth={1.6} aria-hidden /></span> More…
                   </button>
@@ -256,7 +256,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
         <>
           <div
             ref={bar}
-            className={cn('absolute z-10 flex max-h-[60vh] max-w-[calc(100vw-16px)] flex-wrap items-center rounded-[30.65px] bg-[var(--chat-rx-bar)] shadow-[0_2px_8px_rgb(0_0_0/0.16),0_0_1px_rgb(0_0_0/0.12)]', more ? 'overflow-y-auto p-1.5' : 'pl-[8.2px]', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
+            className={cn('absolute z-10 flex max-h-[60vh] max-w-[calc(100vw-16px)] flex-wrap items-center rounded-[30.65px] bg-[var(--chat-rx-bar)] shadow-[0_2px_8px_rgb(0_0_0/0.16),0_0_1px_rgb(0_0_0/0.12)]', more ? 'overflow-y-auto p-1.5' : 'pl-2', mine ? 'origin-bottom-right' : 'origin-bottom-left')}
             style={{ width: andBar, minHeight: AND.barH, ...barAt(8), animation: 'chat-grow 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both', ...side }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -266,7 +266,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
                 ref={hapticTap}
                 type="button"
                 onClick={() => onReact(current === e ? '' : e)}
-                className="flex h-[48px] shrink-0 items-center justify-center text-[31px] leading-none transition-transform active:scale-125"
+                className="flex h-[48px] shrink-0 items-center justify-center text-title leading-none transition-transform active:scale-125"
                 style={{ width: andCell, animation: `chat-pop 260ms ${40 + Math.min(n, 6) * 22}ms cubic-bezier(0.2, 0.9, 0.3, 1.4) both` }}
                 aria-label={current === e ? `Remove ${e}` : `React ${e}`}
               >
@@ -282,7 +282,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
           <div ref={holder} className={cn('absolute', place.clipped ? 'overflow-hidden [mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]' : '')} style={{ top: place.top, left: place.left, width: place.width, height: place.height }} />
           <div
             ref={menu}
-            className={cn('absolute w-60 divide-y divide-[var(--chat-line)] overflow-hidden rounded-[16px] bg-[var(--chat-surface)] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', mine ? 'origin-top-right' : 'origin-top-left')}
+            className={cn('absolute w-60 divide-y divide-[var(--chat-line)] overflow-hidden rounded-card bg-[var(--chat-surface)] shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]', mine ? 'origin-top-right' : 'origin-top-left')}
             style={{ top: place.top + place.height + (item.reactions?.length ? 24 : 8), animation: 'chat-grow 200ms ease-out both', ...side }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -384,7 +384,7 @@ function DeskCard(p: {
     const left = Math.min(vw - w - 8, Math.max(8, mine ? a.right - w : a.left))
     setAt({ top, left })
   }, [target, mine, p.more])
-  const row = 'flex w-full items-center gap-3 rounded-[8px] px-3 py-2 text-left text-[14.5px] hover:bg-[var(--chat-press)]'
+  const row = 'flex w-full items-center gap-3 rounded-small px-3 py-2 text-left text-small hover:bg-[var(--chat-press)]'
   const icon = 'size-[18px] shrink-0 text-[var(--chat-ink-soft)]'
   return (
     <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={target.mode === 'react' ? 'React' : 'Message actions'} onMouseDown={p.onClose} onContextMenu={(e) => (e.preventDefault(), p.onClose())}>
@@ -396,8 +396,8 @@ function DeskCard(p: {
           // circle 33 across and never grown (the owner, 2026-12-05, from his recording), the one chosen on the same
           // circle, and a plain "+".
           target.mode === 'react' && !p.more
-            ? 'flex h-[41px] items-center rounded-full bg-[var(--chat-react-bar)] pl-[3px] pr-[5px] shadow-[0_2px_5px_rgb(10_10_10/0.2),0_1px_1px_rgb(10_10_10/0.06)] ring-1 ring-[var(--chat-react-ring)]'
-            : 'rounded-[14px] bg-[var(--chat-surface)] p-1.5 shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]',
+            ? 'flex h-[41px] items-center rounded-full bg-[var(--chat-react-bar)] pl-1 pr-1 shadow-[0_2px_5px_rgb(10_10_10/0.2),0_1px_1px_rgb(10_10_10/0.06)] ring-1 ring-[var(--chat-react-ring)]'
+            : 'rounded-card bg-[var(--chat-surface)] p-1.5 shadow-[var(--chat-shadow)] ring-1 ring-[var(--chat-line)]',
         )}
         style={{ top: at?.top ?? -9999, left: at?.left ?? -9999, animation: at ? 'chat-grow 160ms ease-out both' : undefined }}
         onMouseDown={(e) => e.stopPropagation()}
@@ -406,7 +406,7 @@ function DeskCard(p: {
           p.more ? (
           <div className="flex w-[17.5rem] flex-wrap items-center gap-0.5">
             {[...QUICK, ...MORE].map((e) => (
-              <button key={e} type="button" onClick={() => p.onReact(p.current === e ? '' : e)} className={cn('flex size-9 items-center justify-center rounded-full text-[22px] transition-transform hover:scale-110', p.current === e ? 'bg-[var(--chat-press-strong)]' : 'hover:bg-[var(--chat-press)]')} aria-label={p.current === e ? `Remove ${e}` : `React ${e}`}>
+              <button key={e} type="button" onClick={() => p.onReact(p.current === e ? '' : e)} className={cn('flex size-9 items-center justify-center rounded-full text-heading transition-transform hover:scale-110', p.current === e ? 'bg-[var(--chat-press-strong)]' : 'hover:bg-[var(--chat-press)]')} aria-label={p.current === e ? `Remove ${e}` : `React ${e}`}>
                 {e}
               </button>
             ))}
@@ -415,7 +415,7 @@ function DeskCard(p: {
           <div className="flex items-center">
             {QUICK.map((e) => (
               <button key={e} type="button" onClick={() => p.onReact(p.current === e ? '' : e)} className="group flex h-[41px] w-[33.75px] items-center justify-center" aria-label={p.current === e ? `Remove ${e}` : `React ${e}`}>
-                <span className={cn('flex size-[33px] items-center justify-center rounded-full text-[18px] leading-none transition-colors duration-150', p.current === e ? 'bg-[var(--chat-react-hover)]' : 'group-hover:bg-[var(--chat-react-hover)]')}>{e}</span>
+                <span className={cn('flex size-[33px] items-center justify-center rounded-full text-body leading-none transition-colors duration-150', p.current === e ? 'bg-[var(--chat-react-hover)]' : 'group-hover:bg-[var(--chat-react-hover)]')}>{e}</span>
               </button>
             ))}
             <button type="button" onClick={() => p.setMore(true)} className="group flex h-[41px] w-[33.75px] items-center justify-center text-[var(--chat-ink)]" aria-label="More reactions">

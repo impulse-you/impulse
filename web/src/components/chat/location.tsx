@@ -46,7 +46,7 @@ async function makeMap(el: HTMLElement, at: [number, number], zoom: number): Pro
 
 /** "Open in…": which maps app, as WhatsApp asks. */
 export function OpenWith({ place, onClose }: { place: Place; onClose: () => void }) {
-  const row = 'flex w-full items-center gap-4 px-5 py-3.5 text-left text-[16px] active:bg-[var(--chat-press)]'
+  const row = 'flex w-full items-center gap-4 px-5 py-3.5 text-left text-body active:bg-[var(--chat-press)]'
   const words = [place.label, place.address].filter(Boolean).join(', ') || `${place.lat.toFixed(5)}, ${place.lon.toFixed(5)}`
   return (
     <Sheet title="Open in" onClose={onClose}>
@@ -234,7 +234,7 @@ export function LocationPicker({ onSend, onClose }: { onSend: (p: Place) => void
   return (
     <div role="dialog" aria-modal="true" aria-label="Send location" className="chat fixed inset-0 z-[60]">
       <div className="absolute inset-0 bg-black/40" style={{ animation: 'chat-fade 200ms ease-out both' }} onClick={onClose} />
-      <div className="absolute inset-x-0 bottom-0 top-[max(0.75rem,var(--status-clear))] flex flex-col overflow-hidden rounded-t-[14px] bg-[var(--chat-sheet)] text-[var(--chat-ink)]" style={{ animation: 'chat-sheet 320ms cubic-bezier(0.32,0.72,0,1) both' }}>
+      <div className="absolute inset-x-0 bottom-0 top-[max(0.75rem,var(--status-clear))] flex flex-col overflow-hidden rounded-t-card bg-[var(--chat-sheet)] text-[var(--chat-ink)]" style={{ animation: 'chat-sheet 320ms cubic-bezier(0.32,0.72,0,1) both' }}>
         <div className="flex items-center gap-2 px-3 pb-2 pt-3">
           <button type="button" onClick={onClose} className={roundBtn} aria-label="Cancel">
             <X className="size-5" />
@@ -245,7 +245,7 @@ export function LocationPicker({ onSend, onClose }: { onSend: (p: Place) => void
           </button>
         </div>
         <div className="px-3 pb-2">
-          <label className="flex h-9 items-center gap-2 rounded-[10px] bg-[var(--chat-search)] px-2.5 text-[var(--chat-meta)]">
+          <label className="flex h-9 items-center gap-2 rounded-small bg-[var(--chat-search)] px-2.5 text-[var(--chat-meta)]">
             <Search className="size-[18px] shrink-0" aria-hidden />
             <input
               value={query}
@@ -255,7 +255,7 @@ export function LocationPicker({ onSend, onClose }: { onSend: (p: Place) => void
               placeholder="Search or enter an address"
               aria-label="Search or enter an address"
               enterKeyHint="search"
-              className="min-w-0 flex-1 bg-transparent text-[16px] text-[var(--chat-ink)] outline-none placeholder:text-[var(--chat-meta)]"
+              className="min-w-0 flex-1 bg-transparent text-body text-[var(--chat-ink)] outline-none placeholder:text-[var(--chat-meta)]"
             />
             {query ? (
               <button type="button" onClick={() => (setQuery(''), setSearching(false))} className="flex size-5 items-center justify-center rounded-full bg-[var(--color-ink-faint)] text-[var(--chat-bg)]" aria-label="Clear search">
@@ -271,37 +271,37 @@ export function LocationPicker({ onSend, onClose }: { onSend: (p: Place) => void
             {moved ? (
               <div className="pointer-events-none absolute left-1/2 top-1/2 z-[500] flex -translate-x-1/2 -translate-y-full flex-col items-center">
                 {/* The callout over the pin: a tap on it sends this place. */}
-                <button type="button" onClick={sendPin} className={cn('pointer-events-auto mb-1 max-w-[16rem] rounded-xl bg-[var(--chat-surface)]/95 px-3 py-1.5 text-left shadow-md transition-opacity', moving ? 'opacity-60' : '')}>
-                  <span className="block text-[15px] font-medium text-[var(--chat-ink)]">Send this location</span>
-                  <span className="block truncate text-[12px] text-[var(--chat-meta)]">{moving || !pinName ? 'Getting address…' : pinName.label ? [pinName.label, pinName.address].filter(Boolean).join(', ') : `${centre!.lat.toFixed(5)}, ${centre!.lon.toFixed(5)}`}</span>
+                <button type="button" onClick={sendPin} className={cn('pointer-events-auto mb-1 max-w-[16rem] rounded-card bg-[var(--chat-surface)]/95 px-3 py-1.5 text-left shadow-md transition-opacity', moving ? 'opacity-60' : '')}>
+                  <span className="block text-body font-medium text-[var(--chat-ink)]">Send this location</span>
+                  <span className="block truncate text-fine text-[var(--chat-meta)]">{moving || !pinName ? 'Getting address…' : pinName.label ? [pinName.label, pinName.address].filter(Boolean).join(', ') : `${centre!.lat.toFixed(5)}, ${centre!.lon.toFixed(5)}`}</span>
                 </button>
                 <MapPin className={cn('size-10 fill-[var(--chat-ink)] text-[var(--chat-bg)] drop-shadow-md transition-transform', moving ? '-translate-y-2' : '')} strokeWidth={1.5} aria-hidden />
               </div>
             ) : null}
-            <div className="absolute right-2.5 top-2.5 z-[500] overflow-hidden rounded-xl bg-[var(--chat-surface)]/95 shadow-md">
+            <div className="absolute right-2.5 top-2.5 z-[500] overflow-hidden rounded-card bg-[var(--chat-surface)]/95 shadow-md">
               <button type="button" onClick={recentre} disabled={!here} className="flex size-11 items-center justify-center text-[var(--chat-ink)] disabled:opacity-35" aria-label="Back to where I am">
                 <Navigation className="size-5 fill-current" />
               </button>
             </div>
           </div>
           {/* The panel: grabber, "Nearby places", the rows. */}
-          <div className={cn('absolute inset-x-0 bottom-0 flex flex-col rounded-t-[14px] bg-[var(--chat-sheet)] transition-[height] duration-300', searching ? 'h-full' : tall ? 'h-[68%]' : 'h-[40%]')}>
+          <div className={cn('absolute inset-x-0 bottom-0 flex flex-col rounded-t-card bg-[var(--chat-sheet)] transition-[height] duration-300', searching ? 'h-full' : tall ? 'h-[68%]' : 'h-[40%]')}>
             <div ref={grab} onClick={() => setTall((t) => !t)} className="flex touch-none justify-center pb-1 pt-2" aria-hidden>
               <span className="h-[5px] w-9 rounded-full bg-black/20" />
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto pb-[max(0.75rem,env(safe-area-inset-bottom))]">
               {results !== undefined || searching ? (
                 <>
-                  <div className="px-4 pb-1.5 pt-1 text-[15px] text-[var(--chat-meta)]">{words.length < 3 ? 'Type a place or an address' : results === undefined ? 'Searching…' : results.length ? 'Results' : 'Nothing found near here'}</div>
+                  <div className="px-4 pb-1.5 pt-1 text-body text-[var(--chat-meta)]">{words.length < 3 ? 'Type a place or an address' : results === undefined ? 'Searching…' : results.length ? 'Results' : 'Nothing found near here'}</div>
                   {results?.length ? (
-                    <ul className="mx-3 divide-y divide-[var(--chat-line)] overflow-hidden rounded-xl bg-[var(--chat-surface)]">
+                    <ul className="mx-3 divide-y divide-[var(--chat-line)] overflow-hidden rounded-card bg-[var(--chat-surface)]">
                       {results.map((p, n) => (
                         <li key={n}>
                           <button type="button" onClick={() => goTo(p)} className={row}>
                             <KindIcon kind={p.kind} />
                             <span className="min-w-0 flex-1">
-                              <span className="block truncate text-[16px]">{p.label}</span>
-                              {p.address ? <span className="block truncate text-[12.5px] text-[var(--chat-meta)]">{p.address}</span> : null}
+                              <span className="block truncate text-body">{p.label}</span>
+                              {p.address ? <span className="block truncate text-fine text-[var(--chat-meta)]">{p.address}</span> : null}
                             </span>
                           </button>
                         </li>
@@ -311,15 +311,15 @@ export function LocationPicker({ onSend, onClose }: { onSend: (p: Place) => void
                 </>
               ) : (
                 <>
-                  <div className="px-4 pb-1.5 pt-1 text-[15px] text-[var(--chat-meta)]">Nearby places</div>
-                  <ul className="mx-3 divide-y divide-[var(--chat-line)] overflow-hidden rounded-xl bg-[var(--chat-surface)]">
+                  <div className="px-4 pb-1.5 pt-1 text-body text-[var(--chat-meta)]">Nearby places</div>
+                  <ul className="mx-3 divide-y divide-[var(--chat-line)] overflow-hidden rounded-card bg-[var(--chat-surface)]">
                     <li>
                       {moved ? (
                         <button ref={hapticTap} type="button" onClick={sendPin} className={row}>
                           <MapPin className="size-6 shrink-0 fill-[var(--chat-ink)] text-[var(--chat-bg)]" strokeWidth={1.5} aria-hidden />
                           <span className="min-w-0 flex-1">
-                            <span className="block text-[16px]">Send this location</span>
-                            <span className="block truncate text-[12.5px] text-[var(--chat-meta)]">{moving || !pinName ? 'Getting address…' : [pinName.label, pinName.address].filter(Boolean).join(', ') || `${centre!.lat.toFixed(5)}, ${centre!.lon.toFixed(5)}`}</span>
+                            <span className="block text-body">Send this location</span>
+                            <span className="block truncate text-fine text-[var(--chat-meta)]">{moving || !pinName ? 'Getting address…' : [pinName.label, pinName.address].filter(Boolean).join(', ') || `${centre!.lat.toFixed(5)}, ${centre!.lon.toFixed(5)}`}</span>
                           </span>
                         </button>
                       ) : (
@@ -328,8 +328,8 @@ export function LocationPicker({ onSend, onClose }: { onSend: (p: Place) => void
                             <span className="size-3 rounded-full bg-[var(--chat-ink)]" />
                           </span>
                           <span className="min-w-0 flex-1">
-                            <span className="block text-[16px]">Send your current location</span>
-                            <span className="block text-[12.5px] text-[var(--chat-meta)]">{here ? `Accurate to ${here.accuracy} m` : (denied ?? 'Finding where you are…')}</span>
+                            <span className="block text-body">Send your current location</span>
+                            <span className="block text-fine text-[var(--chat-meta)]">{here ? `Accurate to ${here.accuracy} m` : (denied ?? 'Finding where you are…')}</span>
                           </span>
                         </button>
                       )}
@@ -339,8 +339,8 @@ export function LocationPicker({ onSend, onClose }: { onSend: (p: Place) => void
                         <button type="button" onClick={() => onSend({ lat: p.lat, lon: p.lon, label: p.label, ...(p.address ? { address: p.address } : {}) })} className={row}>
                           <KindIcon kind={p.kind} />
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-[16px]">{p.label}</span>
-                            {p.address ? <span className="block truncate text-[12.5px] text-[var(--chat-meta)]">{p.address}</span> : null}
+                            <span className="block truncate text-body">{p.label}</span>
+                            {p.address ? <span className="block truncate text-fine text-[var(--chat-meta)]">{p.address}</span> : null}
                           </span>
                         </button>
                       </li>
@@ -386,7 +386,7 @@ export function LocationView({ place, who, when, onClose }: { place: Place; who:
         </button>
         <div className="min-w-0 flex-1">
           <div className="truncate text-[17px] font-semibold">{who}</div>
-          <div className="text-[12.5px] text-[var(--chat-meta)]">{when}</div>
+          <div className="text-fine text-[var(--chat-meta)]">{when}</div>
         </div>
         {typeof navigator.share === 'function' ? (
           <button type="button" onClick={share} className="flex size-10 items-center justify-center rounded-full active:bg-[var(--chat-press)]" aria-label="Share location">
@@ -399,8 +399,8 @@ export function LocationView({ place, who, when, onClose }: { place: Place; who:
       </div>
       <div className="px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
         <div className="text-[17px] font-medium">{place.label ?? 'Location'}</div>
-        <div className="text-[14px] text-[var(--chat-meta)]">{place.address ?? `${place.lat.toFixed(5)}, ${place.lon.toFixed(5)}`}</div>
-        <button type="button" onClick={() => setAsking(true)} className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[var(--chat-mic)] text-[16px] font-medium text-[var(--chat-mic-ink)] active:opacity-80">
+        <div className="text-small text-[var(--chat-meta)]">{place.address ?? `${place.lat.toFixed(5)}, ${place.lon.toFixed(5)}`}</div>
+        <button type="button" onClick={() => setAsking(true)} className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[var(--chat-mic)] text-body font-medium text-[var(--chat-mic-ink)] active:opacity-80">
           <Navigation className="size-[18px]" aria-hidden /> Open in Maps
         </button>
       </div>

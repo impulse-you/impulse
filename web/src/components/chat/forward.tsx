@@ -51,17 +51,17 @@ export function ForwardPicker({ ids, items, onClose, onSent }: { ids: string[]; 
           <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[var(--chat-press)] text-[var(--chat-ink)]">
             <Share2 className="size-5" aria-hidden />
           </span>
-          <span className="min-w-0 flex-1 truncate text-[16px]">{out.later ? 'Share to another app' : !out.ready ? 'Getting it ready…' : out.tapped ? 'Ready. Tap to share' : 'Share to another app'}</span>
+          <span className="min-w-0 flex-1 truncate text-body">{out.later ? 'Share to another app' : !out.ready ? 'Getting it ready…' : out.tapped ? 'Ready. Tap to share' : 'Share to another app'}</span>
         </button>
       ) : out.text ? (
         <div className="flex items-center gap-3.5 px-5 py-2.5">
           <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[var(--chat-press)] text-[var(--chat-ink)]" aria-hidden>
             <Share2 className="size-5" />
           </span>
-          <span className="min-w-0 flex-1 truncate text-[16px]">Send to</span>
+          <span className="min-w-0 flex-1 truncate text-body">Send to</span>
           <span className="flex shrink-0 gap-2">
             {shareLinks(out.text).map((l) => (
-              <a key={l.name} href={l.href} target="_blank" rel="noopener noreferrer" onClick={onClose} className="rounded-full bg-[var(--chat-chip)] px-3 py-1.5 text-[14px] font-medium text-[var(--chat-ink)] transition-colors hover:bg-[color-mix(in_srgb,var(--chat-ink)_8%,var(--chat-chip))]">
+              <a key={l.name} href={l.href} target="_blank" rel="noopener noreferrer" onClick={onClose} className="rounded-full bg-[var(--chat-chip)] px-3 py-1.5 text-small font-medium text-[var(--chat-ink)] transition-colors hover:bg-[color-mix(in_srgb,var(--chat-ink)_8%,var(--chat-chip))]">
                 {l.name}
               </a>
             ))}
@@ -75,10 +75,10 @@ export function ForwardPicker({ ids, items, onClose, onSent }: { ids: string[]; 
             return (
               <li key={c.id}>
                 <button type="button" role="checkbox" aria-checked={on} onClick={() => setTo((t) => (on ? t.filter((x) => x !== c.id) : [...t, c.id]))} className="flex w-full items-center gap-3.5 px-5 py-2.5 text-left active:bg-[var(--chat-press)]">
-                  <span className={cn('flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full text-lg font-medium text-paper', c.isGroup ? 'bg-ink' : '')}>
+                  <span className={cn('flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full text-body font-medium text-paper', c.isGroup ? 'bg-ink' : '')}>
                     {c.isGroup ? <GroupFace picture={c.picture} size="md" /> : <ImpulseAvatar className="size-full" />}
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-[16px]">{c.name}</span>
+                  <span className="min-w-0 flex-1 truncate text-body">{c.name}</span>
                   <span className={cn('flex size-6 shrink-0 items-center justify-center rounded-full border-2', on ? 'border-[var(--chat-ink)] bg-[var(--chat-ink)] text-[var(--chat-bg)]' : 'border-[var(--color-field)]')}>{on ? <Check className="size-4" strokeWidth={3} aria-hidden /> : null}</span>
                 </button>
               </li>
@@ -86,11 +86,11 @@ export function ForwardPicker({ ids, items, onClose, onSent }: { ids: string[]; 
           })}
         </ul>
       ) : (
-        <p className="px-6 py-8 text-center text-[15px] text-[var(--chat-meta)]">{q.isLoading ? 'Loading…' : 'No chats yet.'}</p>
+        <p className="px-6 py-8 text-center text-body text-[var(--chat-meta)]">{q.isLoading ? 'Loading…' : 'No chats yet.'}</p>
       )}
       {rows.length ? (
         <div className="flex items-center gap-3 px-5 pb-1 pt-3">
-          <span className="min-w-0 flex-1 truncate text-[14px] text-[var(--chat-meta)]">{to.length ? rows.filter((r) => to.includes(r.id)).map((r) => r.name).join(', ') : 'Choose where it goes'}</span>
+          <span className="min-w-0 flex-1 truncate text-small text-[var(--chat-meta)]">{to.length ? rows.filter((r) => to.includes(r.id)).map((r) => r.name).join(', ') : 'Choose where it goes'}</span>
           <button type="button" disabled={!to.length || busy} onClick={() => void send()} className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] transition-[filter] enabled:hover:brightness-[1.08] disabled:opacity-40" aria-label="Forward">
             <MaterialSend className="size-6 translate-x-px" />
           </button>

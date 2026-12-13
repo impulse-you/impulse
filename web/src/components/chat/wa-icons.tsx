@@ -92,7 +92,7 @@ export function GroupPicture({ emoji, className }: { emoji: string; className?: 
 
 /** A group's face: its picture, or WhatsApp's two people while it has none. */
 export function GroupFace({ picture, size }: { picture?: string; size: 'sm' | 'md' | 'lg' | 'xl' }) {
-  const emoji = { sm: 'text-[22px]', md: 'text-2xl', lg: 'text-[28px]', xl: 'text-5xl' }[size]
+  const emoji = { sm: 'text-heading', md: 'text-heading', lg: 'text-title', xl: 'text-5xl' }[size]
   const icon = { sm: 'size-[24px]', md: 'size-[27px]', lg: 'size-[31px]', xl: 'size-[60px]' }[size]
   if (picture) return <GroupPicture emoji={picture} className={emoji} />
   return (
