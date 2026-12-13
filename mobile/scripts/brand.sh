@@ -15,7 +15,7 @@ mkdir -p "$O"
 PAPER='#fbfaf7'
 
 # The launcher icon on phones that take one picture: paper to every edge, the mark in the middle.
-rsvg-convert -w 1024 -h 1024 "$B/impulse-maskable.svg" | magick png:- -background "$PAPER" -alpha remove -alpha off "$O/icon.png"
+rsvg-convert -w 1024 -h 1024 "$B/impulse-home-maskable.svg" | magick png:- -background "$PAPER" -alpha remove -alpha off "$O/icon.png"
 # Android's own icon is two layers: this mark on nothing, over the paper named in app.json. Android cuts its shape
 # from the middle two thirds, and the mark is drawn inside that.
 rsvg-convert -w 1024 -h 1024 "$B/impulse-mark-ink.svg" -o "$O/adaptive-foreground.png"
