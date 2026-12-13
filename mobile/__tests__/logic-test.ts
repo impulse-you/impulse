@@ -287,6 +287,10 @@ describe('an Impulse link that opens the app', () => {
     expect(appPath('https://app.impulse.you/chat/join/g_abc123')).toEqual({ to: '/join/g_abc123' })
     expect(appPath('https://app.impulse.you/c/tok_9')).toEqual({ to: '/web?to=%2Fc%2Ftok_9' })
     expect(appPath('https://app.impulse.you/invite/abcdef123456')).toEqual({ to: '/', invite: 'abcdef123456' })
+    // A page Impulse made, and a read-only link to one, open in the signed-in web view.
+    expect(appPath('https://app.impulse.you/p/Ab3_x-9Q')).toEqual({ to: '/web?to=%2Fp%2FAb3_x-9Q' })
+    expect(appPath('https://app.impulse.you/v/tok_9-AB')).toEqual({ to: '/web?to=%2Fv%2Ftok_9-AB' })
+    expect(appPath('https://app.impulse.you/p/a/b')).toEqual({ to: '/' })
     expect(appPath('https://app.impulse.you/settings')).toEqual({ to: '/' })
     expect(appPath('impulse://anything')).toEqual({ to: '/' })
   })

@@ -413,6 +413,32 @@ route('GET', '/p/:id', async (_req, res, ctx) => {
 })
 
 /**
+ * A read-only link to one page of theirs, sent in a message on a chat app or by mail (pages/views.ts). It opens the
+ * page for whoever holds it, without a sign-in and without signing anyone in, until it expires; then the tap goes on
+ * to /p/<id>, which asks for one. A chat app's link reader gets an empty page, so no title reaches a card.
+ */
+route('GET', '/v/:token', async (req, res, ctx) => {
+  const views = await import('./pages/views.ts')
+  const gone = () => send(res, 404, notFoundHtml('This link isn’t here.', 'It may be old. Open Impulse to find what it showed.'), 'text/html; charset=utf-8', { 'cache-control': 'no-store' })
+  const token = ctx.params.token!
+  if (views.LINK_READER.test(String(req.headers['user-agent'] ?? ''))) return send(res, 200, '<!doctype html><html><head><meta name="robots" content="noindex"><title>Impulse</title></head><body></body></html>', 'text/html; charset=utf-8', { 'cache-control': 'no-store' })
+  const v = await views.openView(token)
+  if (!v) {
+    const was = await views.expiredView(token)
+    if (!was?.pageId) return gone()
+    res.writeHead(302, { location: `/p/${encodeURIComponent(was.pageId)}`, 'cache-control': 'no-store' })
+    return void res.end()
+  }
+  const page = v.pageId ? await pages.byId(v.pageId) : undefined
+  if (!page || page.userId !== v.userId) return gone()
+  const stored = await pages.html(page)
+  if (stored === undefined) return gone()
+  if (!page.openedAt) await pages.opened(page.id).catch((err) => console.warn('[pages] could not note an open', err))
+  const html = render(page, stored, { timeZone: (await users.byId(page.userId).catch(() => undefined))?.timeZone })
+  send(res, 200, html, 'text/html; charset=utf-8', { 'cache-control': 'no-store', 'content-security-policy': policyFor(page), 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex' })
+})
+
+/**
  * A guide's map, made the first time its page is opened and kept (pages.guideMap). The link is signed, and only a
  * page that may be opened carries it, so it needs no sign-in: a guide on the files host loads it from here.
  */

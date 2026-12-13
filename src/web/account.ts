@@ -207,6 +207,7 @@ export async function eraseAccount(userId: string, o: { pages?: string[]; shared
   const person = await db.select({ phone: t.users.phone }).from(t.users).where(eq(t.users.id, userId))
   await jobs.eraseInbound(threadsOf(await identities.forUser(userId), person[0]?.phone))
   await db.delete(t.secureLinks).where(eq(t.secureLinks.userId, userId))
+  await db.delete(t.pageViews).where(eq(t.pageViews.userId, userId))
   await db.delete(t.sandboxes).where(alive.length ? and(eq(t.sandboxes.userId, userId), notInArray(t.sandboxes.id, alive)) : eq(t.sandboxes.userId, userId))
   await db.delete(t.spend).where(eq(t.spend.userId, userId))
   await db.delete(t.spendDays).where(eq(t.spendDays.userId, userId))

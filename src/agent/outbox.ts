@@ -322,6 +322,9 @@ async function sendVia(user: User, message: Outbound, o: SendOptions, tried: str
   if (kind === 'imessage' && !(await messages.sentOn(user.id, 'imessage'))) await deliver(ch, threadOf(id), { kind: 'contact_card' }).catch(() => {})
   // A chat reply goes out like a person texting: one plain message, after a
   // typing indicator and a short pause.
+  // A link to a page Impulse made them unasked (private) opens for them alone, without a sign-in, from a chat app or
+  // mail (pages/views.ts). In the app they are signed in already, so it stays as it is.
+  if (kind !== 'app' && message.kind === 'text' && /https?:\/\//.test(message.text)) message = { ...message, text: await (await import('../pages/views.ts')).withViewLinks(user.id, message.text, now) }
   // A reference link on its own line at the end goes out as its own message, so it shows as a preview card.
   const parts: Outbound[] = message.kind === 'text' && !message.attachments?.length
     ? splitReference(plain(message.text), kind).map((text, n) => ({ ...message, text, ...(n > 0 ? { replyTo: undefined } : {}) }))

@@ -401,6 +401,32 @@ export const secureLinks = pgTable("secure_links", {
 	index("secure_links_expires_at").on(table.expiresAt).concurrently(),
 ]);
 
+/**
+ * A read-only link to one of a person's own pages or tasks, for a message on WhatsApp, SMS, iMessage, Telegram or
+ * mail, where a tap would otherwise meet a sign-in (pages/views.ts). Only a hash of the token is kept. It opens that
+ * one thing, many times, for VIEW_DAYS, and never signs a browser in. "Only me" on the page's Share screen removes
+ * its links. Retention: removed a day after it expires (db/retention.ts).
+ */
+export const pageViews = pgTable("page_views", {
+	tokenHash: text("token_hash").primaryKey().notNull(),
+	userId: text("user_id").notNull(),
+	pageId: text("page_id"),
+	taskId: text("task_id"),
+	expiresAt: timestamp("expires_at", { precision: 3, mode: 'date' }).notNull(),
+	createdAt: timestamp("created_at", { precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	foreignKey({
+			columns: [table.pageId],
+			foreignColumns: [pages.id],
+			name: "page_views_page_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+	// "Only me" removes a page's links; the account erase removes a person's.
+	index("page_views_page_id").on(table.pageId).where(sql`page_id IS NOT NULL`),
+	index("page_views_task_id").on(table.taskId).where(sql`task_id IS NOT NULL`),
+	index("page_views_user_id").on(table.userId),
+	index("page_views_expires_at").on(table.expiresAt),
+]);
+
 export const vaultItems = pgTable("vault_items", {
 	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
 	userId: text("user_id").notNull(),

@@ -427,6 +427,8 @@ export const pages = {
     if (imageKey && page.imageKey) await deleteObject(page.imageKey).catch(() => {})
     // Who may open it or change what is entered on it changed: its open streams hear at once.
     if (f.isPublic !== undefined || f.dataLocked !== undefined) pageChanged(id)
+    // "Only me" means only them: a read-only link sent in a message stops opening it (pages/views.ts).
+    if (f.isPublic === false) await (await import('./views.ts')).revokeViews(id)
     return { url: pageLink({ id, title: f.title ?? page.title, madeUnasked: page.madeUnasked }), imageKey: imageKey ?? page.imageKey, title: f.title ?? page.title }
   },
   /**
