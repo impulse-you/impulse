@@ -21,7 +21,7 @@ import { eventItem, intake, runHere, threadKey, type IntakeItem } from './gatewa
 import type { ChannelKind, Inbound } from './gateway/types.ts'
 import { identities, users, type User } from './db/repo.ts'
 import { AuthError, normalisePhone, saveProfile, sendCode, session, SESSION_TTL_S, signInFrom, signOut, verifyCode, verifyTurnstile } from './web/auth.ts'
-import { pages, reachOf, render, type PageRow } from './pages/pages.ts'
+import { lookPage, pages, reachOf, render, type PageRow } from './pages/pages.ts'
 import { DATA_PATH, enteredFor, openToAll } from './pages/store.ts'
 import { filesBase, hostOf, inviteBase, pageIdsIn } from './web/hosts.ts'
 import { appLink } from './agent/outbox.ts'
@@ -425,9 +425,19 @@ route('GET', '/v/:token', async (req, res, ctx) => {
   const v = await views.openView(token)
   if (!v) {
     const was = await views.expiredView(token)
-    if (!was?.pageId) return gone()
-    res.writeHead(302, { location: `/p/${encodeURIComponent(was.pageId)}`, 'cache-control': 'no-store' })
+    const to = was?.pageId ? `/p/${encodeURIComponent(was.pageId)}` : was?.taskId ? `/t/${encodeURIComponent(was.taskId)}` : undefined
+    if (!to) return gone()
+    res.writeHead(302, { location: to, 'cache-control': 'no-store' })
     return void res.end()
+  }
+  if (v.taskId) {
+    // A task's page, read-only: it is started by a reply in their chat, never by whoever holds the link.
+    const { taskView, taskHtml } = await import('./agent/taskview.ts')
+    const { START_IN_CHAT } = await import('../shared/task.ts')
+    const task = await taskView(v.userId, v.taskId)
+    if (!task) return gone()
+    const zone = (await users.byId(v.userId).catch(() => undefined))?.timeZone ?? 'UTC'
+    return send(res, 200, lookPage(task.title, taskHtml(task, zone, START_IN_CHAT)), 'text/html; charset=utf-8', { 'cache-control': 'no-store', 'content-security-policy': policyFor({ kind: 'doc' } as PageRow), 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex' })
   }
   const page = v.pageId ? await pages.byId(v.pageId) : undefined
   if (!page || page.userId !== v.userId) return gone()

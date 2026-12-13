@@ -57,6 +57,11 @@ export async function deleteImportedData(userId: string) {
     // Orders read from their mail are imported too. Those Impulse placed for them are its own record, and stay.
     await c.query(`DELETE FROM orders WHERE user_id = $1 AND source = 'mail'`, [userId])
     await c.query(`DELETE FROM pages WHERE user_id = $1 AND from_account`, [userId])
+    // What a task's page showed from their accounts (shared/task.ts): a suggestion that rests on it goes whole, and
+    // any other task keeps its work but loses the lines read there and why it was suggested.
+    await c.query(`DELETE FROM tasks WHERE user_id = $1 AND status = 'suggested' AND from_account`, [userId])
+    await c.query(`DELETE FROM task_updates WHERE user_id = $1 AND source_kind = ANY($2)`, [userId, ['mail', 'calendar', 'drive']])
+    await c.query(`UPDATE tasks SET why = NULL, steps = NULL, offer = NULL, from_account = false WHERE user_id = $1 AND from_account`, [userId])
     await c.query(`DELETE FROM connectors WHERE user_id = $1`, [userId])
     await c.query(`UPDATE users SET profile_due_at = now() WHERE id = $1`, [userId])
     // A profile or habits rewrite asked before this, whose answer is already back, is refused (memory/forgotten.ts).
@@ -216,6 +221,7 @@ export async function eraseAccount(userId: string, o: { pages?: string[]; shared
   // Its live Chat streams end on whichever copy holds them (web/live.ts).
   changed.ended({ userId })
   await db.delete(t.vaultItems).where(eq(t.vaultItems.userId, userId))
+  await db.delete(t.taskUpdates).where(eq(t.taskUpdates.userId, userId))
   await db.delete(t.tasks).where(eq(t.tasks.userId, userId))
   await db.delete(t.openLoops).where(eq(t.openLoops.userId, userId))
   await db.delete(t.schedules).where(eq(t.schedules.userId, userId))

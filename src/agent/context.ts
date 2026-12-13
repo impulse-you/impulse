@@ -9,6 +9,7 @@ import { personaFor, voiceLine } from '../voice/voices.ts'
 import { callNumber } from '../gateway/numbers.ts'
 import { lateLine } from '../schedule/late.ts'
 import { events, identities, loops, memory, messages, questions, schedules, tasks, type AgentEvent, type User } from '../db/repo.ts'
+import { taskLink } from './taskview.ts'
 import { ADDED, localDay } from './policy.ts'
 import { AHEAD } from './ahead.ts'
 import { AFTER_YES } from '../connect/consent.ts'
@@ -315,6 +316,9 @@ export async function buildContext(user: User, evs: AgentEvent[], now = new Date
   if (waits.length) {
     lines.push(`\n## Still waiting on them for (you will be woken to remind them and later to let it go, so do not chase)\n${waits.map((w) => `- ${w.what}; last raised ${ago(w.raised, now)} ago${w.reminded ? ', after one reminder' : ''}`).join('\n')}\nIf they write about something else, answer that first. If several hours have passed since you last raised it and you have not mentioned it in the conversation since, you may add one short line about it at the end, with what you would do by default so that one word from them is enough. Never more than that, and not if you raised it within the last few hours.`)
   }
+  // Tasks Impulse suggested and they have not started: never suggested twice, and started when they say so.
+  const suggested = await tasks.suggested(user.id)
+  if (suggested.length) lines.push(`\n## Tasks you suggested, waiting for them to start (start_suggested when they say so)\n${suggested.map((t) => `- ${t.id}: "${t.title}" ${taskLink(t.id)}; suggested ${ago(t.createdAt, now)} ago`).join('\n')}`)
   // What is ahead and what was already made for it, so new things are tied to earlier work ("this morning's prep doc
   // still fits tomorrow's chat"). From the calendar's live copy only (agent/today.ts).
   const ahead = await (await import('./today.ts')).todayLines(user, now, 24).catch(() => undefined)

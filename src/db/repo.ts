@@ -7,6 +7,7 @@ import { queryWords, topicWords } from '../memory/terms.ts'
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, sql, lte } from 'drizzle-orm'
 import { db, one, orm, q, tx } from './pool.ts'
 import { changed } from './changes.ts'
+import type { TaskStatus } from '../../shared/task.ts'
 import { jobsQueued } from './wake.ts'
 import { THREAD_LOCKS } from './locks.ts'
 import { QUIET_FROM, QUIET_UNTIL } from '../agent/policy.ts'
@@ -726,7 +727,7 @@ export const jobs = {
 
 // ---- Tasks -----------------------------------------------------------------
 
-export type Task = Omit<typeof t.tasks.$inferSelect, 'status'> & { status: 'running' | 'waiting_on_user' | 'done' | 'failed' | 'cancelled' }
+export type Task = Omit<typeof t.tasks.$inferSelect, 'status'> & { status: TaskStatus }
 export type TaskFields = Partial<Pick<typeof t.tasks.$inferInsert, 'status' | 'notes' | 'result' | 'waitingFor' | 'nudgedAt' | 'title' | 'careful' | 'instructions'>>
 
 /** What a person is told of a task that stopped with nothing running it (see tasks.failStranded and task.ts reportOrphan). */
@@ -779,6 +780,48 @@ export const tasks = {
       return rows
     }),
   /** Cancels an open task of this person. */
+  /**
+   * A task Impulse suggests (shared/task.ts): kept as 'suggested', and never run until the person starts it. Its
+   * decisions and updates are written with it, in one transaction.
+   */
+  async suggest(userId: string, f: { title: string; why: string; instructions: string; steps?: Array<{ text: string }>; offer?: string; docPageId?: string; fromAccount?: boolean; channel?: string | null; careful?: boolean; updates?: Array<{ text: string; sourceLabel?: string; sourceKind?: string; at?: Date }> }): Promise<Task> {
+    const id = await tx(async (c) => {
+      const { rows: [r] } = await c.query<{ id: string }>(
+        `INSERT INTO tasks (id, user_id, title, status, channel, instructions, careful, why, noticed_at, steps, offer, doc_page_id, from_account)
+         VALUES (gen_random_uuid()::text, $1, $2, 'suggested', $3, $4, $5, $6, now(), $7, $8, $9, $10) RETURNING id`,
+        [userId, f.title, f.channel ?? null, f.instructions, f.careful ?? true, f.why, JSON.stringify((f.steps ?? []).map((s) => ({ text: s.text }))), f.offer ?? null, f.docPageId ?? null, !!f.fromAccount],
+      )
+      for (const u of f.updates ?? []) await c.query(`INSERT INTO task_updates (id, task_id, user_id, text, source_label, source_kind, at) VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, coalesce($6, now()))`, [r!.id, userId, u.text, u.sourceLabel ?? null, u.sourceKind ?? null, u.at ?? null])
+      return r!.id
+    })
+    return (await tasks.byId(id))!
+  },
+  /**
+   * Starts a suggested task, once: moved to running and its run queued together, only while it is still suggested,
+   * so two taps (or a tap and "start" in chat) start one run. True when this call started it.
+   */
+  async startSuggested(userId: string, id: string): Promise<boolean> {
+    return tx(async (c) => {
+      const { rows: [task] } = await c.query(`UPDATE tasks SET status = 'running', updated_at = now() WHERE id = $1 AND user_id = $2 AND status = 'suggested' RETURNING id`, [id, userId])
+      if (!task) return false
+      await c.query(`INSERT INTO jobs (id, kind, user_id, payload, run_at, priority) VALUES (gen_random_uuid()::text, 'task_run', $1, $2, now(), 0)`, [userId, JSON.stringify({ taskId: id })])
+      jobsQueued(undefined, c)
+      return true
+    })
+  },
+  /** The person hid a suggestion, or said a task is done. Only from the states where the page offers it (taskCan). */
+  async settle(userId: string, id: string, to: 'dismissed' | 'done'): Promise<boolean> {
+    const from = to === 'dismissed' ? ['suggested'] : ['suggested', 'waiting_on_user']
+    const r = await orm().update(t.tasks).set({ status: to, updatedAt: new Date(), ...(to === 'done' ? { waitingFor: null } : {}) }).where(and(eq(t.tasks.id, id), eq(t.tasks.userId, userId), inArray(t.tasks.status, from))).returning({ id: t.tasks.id })
+    return r.length === 1
+  },
+  /** One line on a task's page under "Decisions and updates". */
+  addUpdate: (taskId: string, userId: string, text: string, source?: { label?: string; kind?: string }) =>
+    orm().insert(t.taskUpdates).values({ taskId, userId, text, sourceLabel: source?.label ?? null, sourceKind: source?.kind ?? null }),
+  updatesOf: (taskId: string) => orm().select().from(t.taskUpdates).where(eq(t.taskUpdates.taskId, taskId)).orderBy(asc(t.taskUpdates.at)).limit(100),
+  /** Their tasks for the tasks page, newest change first, without those they hid. Served by tasks_user_id_status_idx. */
+  forPage: async (userId: string, limit = 60) => (await orm().select().from(t.tasks).where(and(eq(t.tasks.userId, userId), sql`${t.tasks.status} <> 'dismissed'`)).orderBy(desc(t.tasks.updatedAt)).limit(limit)) as Task[],
+  suggested: async (userId: string) => (await orm().select().from(t.tasks).where(and(eq(t.tasks.userId, userId), eq(t.tasks.status, 'suggested'))).orderBy(desc(t.tasks.createdAt)).limit(10)) as Task[],
   cancel: (userId: string, id: string) =>
     orm().update(t.tasks).set({ status: 'cancelled', updatedAt: new Date() }).where(and(eq(t.tasks.id, id), eq(t.tasks.userId, userId), inArray(t.tasks.status, ['running', 'waiting_on_user']))),
   /** Tasks blocked on the user for over `ms`, not yet nudged (R9.10). */

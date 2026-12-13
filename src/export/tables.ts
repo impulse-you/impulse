@@ -91,7 +91,7 @@ export async function memoryCsv(userId: string, notes: Note[], c: Clock, w: Scru
 /** What a question asked them for, by its kind. */
 const QUESTION_WORDS: Record<string, string> = { confirm: 'A yes or no', purchase: 'Your yes to pay', email: 'Your yes to send an email', mail_cleanup: 'Your yes to clean up your mail', share_file: 'Your yes to send a file to a contact', public_photo: 'Your yes to make a page with your photo public' }
 
-const TASK_ENDED: Record<string, string> = { running: 'Still under way', waiting_on_user: 'Waiting for you', done: 'Finished', cancelled: 'Stopped', failed: 'Could not be finished', interrupted: 'Cut short' }
+const TASK_ENDED: Record<string, string> = { running: 'Still under way', waiting_on_user: 'Waiting for you', done: 'Finished', cancelled: 'Stopped', failed: 'Could not be finished', interrupted: 'Cut short', suggested: 'Suggested by Impulse, not started', dismissed: 'You put it away' }
 
 /**
  * What kind of thing each reminder is, said at the start of when it goes off, in words of its own (never the kind as
@@ -119,10 +119,11 @@ export function twelveHour(words: string): string {
 
 export async function taskFiles(u: User, c: Clock, w: Scrub = asIs): Promise<File[]> {
   const db = orm()
-  const [todo, scheds, fired] = await Promise.all([
+  const [todo, scheds, fired, updates] = await Promise.all([
     db.select().from(t.tasks).where(eq(t.tasks.userId, u.id)).orderBy(desc(t.tasks.createdAt), asc(t.tasks.title)),
     db.select().from(t.schedules).where(eq(t.schedules.userId, u.id)).orderBy(desc(t.schedules.createdAt), asc(t.schedules.title)),
     db.select({ payload: t.events.payload }).from(t.events).where(and(eq(t.events.userId, u.id), eq(t.events.kind, 'timer'))),
+    db.select().from(t.taskUpdates).where(eq(t.taskUpdates.userId, u.id)).orderBy(asc(t.taskUpdates.at)),
   ])
   const clean = (s: string | null | undefined) => (s ? w(hideBankCodes(s)) : '')
   const sentence = (s: string) => (/[.!?…]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`)
@@ -174,7 +175,20 @@ export async function taskFiles(u: User, c: Clock, w: Scrub = asIs): Promise<Fil
       ].filter(Boolean).join('. '),
     ] })),
   ].sort((a, b) => a.at.getTime() - b.at.getTime()).map((x) => x.cells))
-  return [{ path: 'things-impulse-did-for-you.csv', content: tasks }, { path: 'reminders-and-routines.csv', content: reminders }, { path: 'your-decisions.csv', content: decisions }]
+  // What each task's page showed (shared/task.ts): why, the steps suggested, what Impulse offered to do, and its
+  // decisions and updates with where each came from.
+  const byTask = new Map<string, string[]>()
+  for (const x of updates) byTask.set(x.taskId, [...(byTask.get(x.taskId) ?? []), `${sentence(x.text)}${x.sourceLabel ? ` (${x.sourceLabel}, ${c.cell(x.at)})` : ` (${c.cell(x.at)})`}`])
+  const paged = todo.filter((k) => k.why || k.offer || byTask.has(k.id) || (Array.isArray(k.steps) && k.steps.length))
+  const pagesOfTasks = csv(['Task', 'Why', 'Steps suggested', 'What Impulse offered to do', 'Decisions and updates', 'Noticed on'], paged.map((k) => [
+    clean(sentence(k.title)),
+    clean(k.why),
+    clean((Array.isArray(k.steps) ? (k.steps as Array<{ text?: unknown }>) : []).map((s) => String(s?.text ?? '')).filter(Boolean).map(sentence).join('\n')),
+    clean(k.offer),
+    clean((byTask.get(k.id) ?? []).join('\n')),
+    k.noticedAt ? c.cell(k.noticedAt) : '',
+  ]))
+  return [{ path: 'things-impulse-did-for-you.csv', content: tasks }, { path: 'reminders-and-routines.csv', content: reminders }, { path: 'your-decisions.csv', content: decisions }, ...(paged.length ? [{ path: 'task-pages.csv', content: pagesOfTasks }] : [])]
 }
 
 // ---- purchases-and-bookings.csv --------------------------------------------------------------------------------

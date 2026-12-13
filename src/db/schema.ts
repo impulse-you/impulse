@@ -242,6 +242,15 @@ export const tasks = pgTable("tasks", {
 	instructions: text(),
 	/** Runs every step on the most careful model (config.models.main). On unless the task was started as fast (find, read, fill a cart). */
 	careful: boolean().default(true).notNull(),
+	// A task Impulse suggested (status 'suggested') or one it shows on its page (shared/task.ts): why it matters, when
+	// Impulse noticed it, the steps it suggests ([{ text, done }]), what it will do once started, and the doc it made.
+	why: text(),
+	noticedAt: timestamp("noticed_at", { precision: 3, mode: 'date' }),
+	steps: jsonb(),
+	offer: text(),
+	docPageId: text("doc_page_id"),
+	// What it rests on was read from a connected account: "Delete imported data" removes a suggestion of this kind.
+	fromAccount: boolean("from_account").default(false).notNull(),
 }, (table) => [
 	index("tasks_user_id_status_idx").on(table.userId, table.status),
 	index("tasks_waiting_since").on(table.updatedAt).where(sql`status = 'waiting_on_user'`),
@@ -425,6 +434,31 @@ export const pageViews = pgTable("page_views", {
 	index("page_views_task_id").on(table.taskId).where(sql`task_id IS NOT NULL`),
 	index("page_views_user_id").on(table.userId),
 	index("page_views_expires_at").on(table.expiresAt),
+]);
+
+/**
+ * A task's decisions and updates, as its page shows them (shared/task.ts): each with where it came from and when
+ * ("Namecheap asked to verify domain contacts by Dec 10 · Gmail, Dec 9"). Written when Impulse suggests a task and as
+ * its work goes on (task.ts postProgress). Removed with its task (the account erase), and those read from an account
+ * by "Delete imported data". Retention: none beyond its task's.
+ */
+export const taskUpdates = pgTable("task_updates", {
+	id: text().primaryKey().notNull().$defaultFn(() => randomUUID()),
+	taskId: text("task_id").notNull(),
+	userId: text("user_id").notNull(),
+	text: text().notNull(),
+	sourceLabel: text("source_label"),
+	sourceKind: text("source_kind"),
+	at: timestamp({ precision: 3, mode: 'date' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => [
+	foreignKey({
+			columns: [table.taskId],
+			foreignColumns: [tasks.id],
+			name: "task_updates_task_id_fkey"
+		}).onUpdate("cascade").onDelete("cascade"),
+	// A task's page reads its updates in order; a person's are removed by "Delete imported data".
+	index("task_updates_task_at").on(table.taskId, table.at),
+	index("task_updates_user_id").on(table.userId),
 ]);
 
 export const vaultItems = pgTable("vault_items", {

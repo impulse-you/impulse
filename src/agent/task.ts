@@ -1202,6 +1202,8 @@ export async function postProgress(task: Task, user: User, p: Posted, now = Date
   })
   if (!out.line.trim()) return false
   await sendToUser(user, { kind: 'text', text: out.line.trim() }, { origin: 'task', taskId: task.id, notice: 'progress', ...(task.channel ? { channel: task.channel } : {}) })
+  // The task's page carries what the chat said (shared/task.ts, "Decisions and updates").
+  await tasks.addUpdate(task.id, user.id, out.line.trim()).catch((err) => console.warn('[task] could not keep an update', String(err).slice(0, 160)))
   return true
 }
 

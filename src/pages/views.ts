@@ -5,7 +5,7 @@
 // leads to /p/<id>, which asks them to sign in. A chat app's link reader is shown nothing of the page.
 import { and, eq, gt, inArray, sql } from 'drizzle-orm'
 import { orm } from '../db/pool.ts'
-import { pageViews, pages as pagesTable } from '../db/schema.ts'
+import { pageViews, pages as pagesTable, tasks as tasksTable } from '../db/schema.ts'
 import { hashToken, newToken } from '../web/tokens.ts'
 import { appLink } from '../agent/outbox.ts'
 import { filesBase } from '../web/hosts.ts'
@@ -41,12 +41,24 @@ export async function revokeViews(pageId: string): Promise<void> {
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+/** Each link to one of their own tasks (/t/<id>) as a view link of its own. */
+async function withTaskLinks(userId: string, text: string, app: string, now: Date): Promise<string> {
+  const found = new RegExp(`${app}/t/([\\w-]{8,64})(?![\\w-])`, 'g')
+  const ids = [...new Set([...text.matchAll(found)].map((m) => m[1]!))]
+  if (!ids.length) return text
+  const mine = new Set((await orm().select({ id: tasksTable.id }).from(tasksTable).where(and(eq(tasksTable.userId, userId), inArray(tasksTable.id, ids)))).map((r) => r.id))
+  const links = new Map<string, string>()
+  for (const id of mine) links.set(id, await viewLink(userId, { taskId: id }, now))
+  return text.replace(found, (whole, id: string) => links.get(id) ?? whole)
+}
+
 /**
  * The text of a message to go out on a channel other than the app, with each link to one of this person's own pages
- * made unasked (and still private) turned into a view link. Any other link is left as it is.
+ * made unasked (and still private), and to their own tasks, turned into a view link. Any other link is left as it is.
  */
 export async function withViewLinks(userId: string, text: string, now = new Date()): Promise<string> {
   const app = esc(appLink('/').replace(/\/$/, ''))
+  text = await withTaskLinks(userId, text, app, now)
   const files = filesBase()
   const found = new RegExp(`${app}/p/([\\w-]{8})(?![\\w-])${files ? `|${esc(files.replace(/\/$/, ''))}/([\\w-]{8})(?:-[a-z0-9-]*)?(?![\\w-])` : ''}`, 'g')
   const hits = [...text.matchAll(found)]

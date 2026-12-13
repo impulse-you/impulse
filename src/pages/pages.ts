@@ -241,6 +241,19 @@ function shell(page: PageRow, body: string, about: string, o: RenderOptions, ext
 }
 
 /**
+ * A page in Impulse's look that is not one of the pages table's: a task's read-only page, opened from a link in a chat
+ * app (pages/views.ts). The same header and type as every page, with no Share and no card tags.
+ */
+export function lookPage(title: string, body: string): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(title)}</title><meta name="robots" content="noindex"><link rel="icon" href="${appLink('/brand/impulse-tab.svg')}" type="image/svg+xml">
+<style>${CSS(appLink('/fonts'))}${DOC_CSS}</style></head><body>
+<header class="top"><div><a href="${config.siteUrl}"><img src="${appLink('/brand/impulse-logotype-ink.svg')}" alt="Impulse"></a><span></span></div></header>
+<main>${body}</main>
+<footer>Made by <a href="${config.siteUrl}">Impulse</a>.</footer></body></html>`
+}
+
+/**
  * Where the owner talks to Impulse, for a guide's Book links: the app they chose, else the one they use most,
  * else the one they signed up on. Worked out when the page is opened, since they may have moved since it was made.
  */

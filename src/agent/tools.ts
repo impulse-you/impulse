@@ -23,7 +23,8 @@ import { featureAccess } from '../db/schema.ts'
 import { isOwnPhoto, ownPhotoOn, PAGE_GUIDE, pages } from '../pages/pages.ts'
 import { pageDataTool } from '../pages/store.ts'
 import { docTools } from '../pages/doctools.ts'
-import { identifying, notForLockScreen } from '../memory/sensitive.ts'
+import { healthDetail, identifying, notForLockScreen } from '../memory/sensitive.ts'
+import { taskLink } from './taskview.ts'
 import { pagePdf } from '../pages/pdf.ts'
 import { createLink } from './links.ts'
 import { mediaUrl } from '../storage/media.ts'
@@ -355,6 +356,67 @@ export function mainTools(user: User, state: TurnState): Tool[] {
         await jobs.add('task_run', user.id, { taskId: t.id })
         // 👀 on the message that asked for it, where one can go: they see at once that it is under way.
         return `Task ${t.id} started.${await thumbsUp(str(i.reply_to), '👀')}`
+      },
+    },
+    {
+      name: 'suggest_task',
+      description: `Suggest a task for them to start, without starting it: something you noticed they will want done (a renewal to compare, a reply to draft, a page to prepare for a review). It shows on their task page with why it matters, the steps you suggest, what you will do once they start it, and the facts it rests on, each with where it came from; it runs only when they start it (start_suggested, or Start on its page). Returns its link: say it in one line, with what you will do once they start it. doc_id is a doc you made for it (make_doc). instructions are what the task does once started, as for start_task. Never a number that identifies or pays. ${'Suggested when you started the conversation yourself, its title must be plain enough for a locked screen.'}`,
+      input_schema: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: 'Short and plain, e.g. "Compare car insurance renewal options"' },
+          why: { type: 'string', description: 'One or two sentences: what you noticed and why it matters now.' },
+          steps: { type: 'array', items: { type: 'string' }, description: 'The steps you suggest, 2 to 5, each a short line.' },
+          once_started: { type: 'string', description: 'What you will do once they start it: "I\'ll draft the homepage text and report back."' },
+          facts: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, label: { type: 'string', description: 'Where it came from: "Gmail, 9 Dec", "Calendar", "Leap\'s mail".' }, kind: { type: 'string', enum: ['said', 'mail', 'calendar', 'drive', 'web', 'inferred'] } }, required: ['text', 'label', 'kind'], additionalProperties: false } },
+          instructions: { type: 'string' },
+          doc_id: { type: 'string' },
+          fast: { type: 'boolean', description: 'As for start_task: true only for finding, reading, comparing or drafting.' },
+        },
+        required: ['title', 'why', 'steps', 'once_started', 'instructions'],
+        additionalProperties: false,
+      },
+      async run(i) {
+        const title = String(i.title ?? '').trim().slice(0, 120)
+        const facts = (Array.isArray(i.facts) ? i.facts : []) as Array<{ text: string; label: string; kind: string }>
+        const steps = (Array.isArray(i.steps) ? i.steps : []).map(String).filter((x) => x.trim()).slice(0, 8)
+        const words = [title, String(i.why ?? ''), String(i.once_started ?? ''), ...steps, ...facts.flatMap((f) => [f.text, f.label])]
+        const id = words.map((w) => identifying(w)).find(Boolean)
+        if (id) return `Not suggested: it holds ${id}. Leave it out.`
+        if (facts.some((f) => ['mail', 'calendar', 'drive'].includes(f.kind) && healthDetail(f.text)) || (state.speaksFirst && words.some((w) => healthDetail(w)))) return 'Not suggested: it holds a health detail they did not tell you themselves. Leave it out.'
+        if (state.speaksFirst) {
+          const lock = notForLockScreen(title)
+          if (lock) return `Not suggested: you started this yourself, so its title may show on their locked screen, and it names ${lock.why}${lock.word ? ` ("${lock.word}")` : ''}. Give it a plain title ("Check a notice that came by mail").`
+        }
+        const docId = str(i.doc_id)
+        if (docId) {
+          const d = await pages.byId(docId)
+          if (!d || d.userId !== user.id) return `There is no doc ${docId} of theirs.`
+        }
+        const t = await tasks.suggest(user.id, {
+          title,
+          why: String(i.why).trim(),
+          instructions: String(i.instructions),
+          steps: steps.map((text) => ({ text })),
+          offer: String(i.once_started).trim(),
+          ...(docId ? { docPageId: docId } : {}),
+          fromAccount: facts.some((f) => ['mail', 'calendar', 'drive'].includes(f.kind)),
+          channel: state.channel ?? null,
+          careful: i.fast !== true,
+          updates: facts.map((f) => ({ text: f.text, sourceLabel: f.label, sourceKind: f.kind })),
+        })
+        return `Suggested task ${t.id}: ${taskLink(t.id)}`
+      },
+    },
+    {
+      name: 'start_suggested',
+      description: 'Start a task you suggested, when they say to ("start", "go ahead", "yes, do it" about it). It then runs like any task and reports back.',
+      input_schema: { type: 'object', properties: { task_id: { type: 'string' } }, required: ['task_id'], additionalProperties: false },
+      async run(i) {
+        const t = await tasks.byId(String(i.task_id))
+        if (!t || t.userId !== user.id) throw new Error('No such task.')
+        if (!(await tasks.startSuggested(user.id, t.id))) return `Not started: it is ${t.status === 'suggested' ? 'not theirs' : `already ${t.status === 'running' ? 'under way' : t.status}`}.`
+        return `Task ${t.id} started.`
       },
     },
     {
