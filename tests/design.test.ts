@@ -29,7 +29,16 @@ test('the count sees what is off the scales and lets through what is on them', (
   // Off them: Tailwind's own sizes, other numbers, and a variable that is not a scale's.
   assert.deepEqual(scanWeb(`"rounded-lg rounded rounded-t-xl rounded-[10px] text-sm text-[15px] shadow-md shadow-[0_1px_3px_rgb(0_0_0/0.2)] px-[13px] duration-[160ms] duration-240 rounded-[var(--chat-r)]"`), { radius: 5, text: 2, shadow: 2, space: 1, motion: 2 })
   assert.deepEqual(scanWeb(`style={{ borderRadius: 14, fontSize: 15, transition: 'opacity 260ms' }}`), { text: 1, motion: 1 })
+  assert.deepEqual(scanWeb(`// as rounded-lg would\n/* text-sm here */ {/* shadow-md */} 'rounded-card'`), {}, 'a class named in a comment is not counted')
   assert.deepEqual(scanCss(`.a { border-radius: 22px; font-size: 13px; box-shadow: var(--elevation-flat); transition: opacity 0.18s; } /* border-radius: 3px */ .b { --radius-card: 14px; --chat-shadow: 0 1px 2px black; box-shadow: 0 0 0 1px red; }`), { text: 1, motion: 1, shadow: 2 })
   assert.deepEqual(scanApp(`{ borderRadius: 22, fontSize: 30, padding: 16, gap: 10, marginTop: -6, duration: 200 }`), { space: 2 })
   assert.deepEqual(scanApp(`{ borderRadius: 13, fontSize: 25, duration: 260, borderRadius: size / 2 }`), { radius: 1, text: 1, motion: 1 })
+})
+
+test("the web's class merge knows the scales' names, so a size is never dropped as if it were a colour", async () => {
+  const { cn } = await import('../web/src/lib/utils.ts')
+  assert.equal(cn('text-small', 'text-[var(--chat-quote-ink)]'), 'text-small text-[var(--chat-quote-ink)]')
+  assert.equal(cn('text-small', 'text-fine'), 'text-fine')
+  assert.equal(cn('rounded-surface', 'rounded-card'), 'rounded-card')
+  assert.equal(cn('text-body', 'text-ink'), 'text-body text-ink')
 })

@@ -31,8 +31,12 @@ function fromScale(value: string): boolean {
 const px = (v: string) => (/^-?\d+(\.\d+)?px$/.test(v) ? Math.abs(parseFloat(v)) : /^-?\d+(\.\d+)?rem$/.test(v) ? Math.abs(parseFloat(v)) * 16 : NaN)
 const ms = (v: string) => (/^\d+(\.\d+)?ms$/.test(v) ? parseFloat(v) : /^\d+(\.\d+)?s$/.test(v) ? parseFloat(v) * 1000 : NaN)
 
+/** A file's code without its comments: a class named in a sentence is not a class used. */
+const code = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+
 /** Counts in one web component: Tailwind's classes and inline style objects. */
-export function scanWeb(src: string): Partial<Record<Kind, number>> {
+export function scanWeb(text: string): Partial<Record<Kind, number>> {
+  const src = code(text)
   const n: Partial<Record<Kind, number>> = {}
   const add = (k: Kind) => (n[k] = (n[k] ?? 0) + 1)
   // Corners: Tailwind's own sizes (rounded, rounded-lg, rounded-t-xl) and bracketed values off the scale.
@@ -106,7 +110,8 @@ export function scanCss(css: string): Partial<Record<Kind, number>> {
 }
 
 /** Counts in one of the app's files: numbers for corners, text, spacing and times in its styles. */
-export function scanApp(src: string): Partial<Record<Kind, number>> {
+export function scanApp(text: string): Partial<Record<Kind, number>> {
+  const src = code(text)
   const n: Partial<Record<Kind, number>> = {}
   const add = (k: Kind) => (n[k] = (n[k] ?? 0) + 1)
   for (const m of src.matchAll(/\b(?:border(?:Top|Bottom)?(?:Left|Right)?Radius):\s*(-?\d+(?:\.\d+)?)\b/g)) if (!RADII.has(Number(m[1])) && Number(m[1]) !== 0) add('radius')
