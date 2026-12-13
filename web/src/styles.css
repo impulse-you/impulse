@@ -520,7 +520,8 @@ html:active-view-transition-type(chat-out)::view-transition-new(root) { animatio
   --chat-meta-out: var(--mine-soft);
   --chat-link: var(--color-ink);
   --chat-link-out: var(--mine-fg);
-  --chat-card-panel-out: color-mix(in srgb, var(--color-paper) 12%, var(--color-ink));
+  /* A panel in one's own message (a call, a quote, a file): a step off that message, from its own two colours. */
+  --chat-card-panel-out: color-mix(in srgb, var(--mine-fg) 12%, var(--mine-bg));
   --chat-tick: var(--mine-soft);
   /* A read tick, on your own bubble: light enough for the ink in light, dark enough for the light bubble in dark. */
   --chat-tick-read: #6ab7e6;
