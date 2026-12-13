@@ -276,7 +276,7 @@ export function Composer(p: {
     placeholder={habits() === 'android' ? 'Message' : habits() === 'web' ? 'Type a message' : ''}
     aria-label="Message"
     data-own-size
-    className={cn('max-h-36 min-w-0 flex-1 resize-none bg-transparent leading-[22px] caret-[var(--chat-caret,var(--chat-mic))] outline-none placeholder:text-[var(--chat-meta)] [@media(pointer:fine)]:text-body', habits() === 'ios' ? 'py-1 pl-2 pr-0.5 text-body leading-[23px]' : habits() === 'android' ? 'py-3 pl-2 pr-1 text-body leading-[24px] placeholder:text-[var(--chat-icon)]' : habits() === 'web' ? 'py-4 pl-1 pr-3 text-body' : 'px-3 py-2 text-body')}
+    className={cn('max-h-36 min-w-0 flex-1 resize-none bg-transparent leading-[22px] caret-[var(--chat-caret,var(--chat-mic))] outline-none placeholder:text-[var(--chat-meta)] [@media(pointer:fine)]:text-body', habits() === 'ios' ? 'py-1 pl-2 pr-0.5 text-body leading-[23px]' : habits() === 'android' ? 'py-3 pl-2 pr-1 text-body leading-[24px] placeholder:text-[var(--chat-icon)]' : habits() === 'web' ? 'py-4 pl-1 pr-3 text-body/[inherit]' : 'px-3 py-2 text-body/[inherit]')}
   />
   )
   return (
@@ -312,7 +312,7 @@ export function Composer(p: {
               <span className="block truncate text-fine leading-[18px] text-[var(--chat-meta)]">{hostOf(shown.url)}</span>
             </span>
           ) : (
-            <span className="min-w-0 flex-1 truncate text-small text-[var(--chat-meta)]">{typing}</span>
+            <span className="min-w-0 flex-1 truncate text-small/[inherit] text-[var(--chat-meta)]">{typing}</span>
           )}
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setDismissed(true)} className="relative flex size-[23px] shrink-0 items-center justify-center rounded-full text-[var(--chat-ink)] after:absolute after:-inset-3" aria-label="Remove link preview">
             <svg viewBox="0 0 23 23" width="23" height="23" aria-hidden className="shrink-0"><circle cx="11.5" cy="11.5" r="10.75" fill="none" stroke="currentColor" strokeWidth="1.45" /><path d="M7.5 7.5L15.5 15.5M15.5 7.5L7.5 15.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
@@ -477,7 +477,7 @@ export function Composer(p: {
                 <div className="mx-auto mb-3 h-[5px] w-9 rounded-full bg-[var(--chat-line)]" aria-hidden />
                 <div className="grid grid-cols-4 gap-y-4">
                   {OPTIONS.map((a) => (
-                    <button key={a.label} ref={hapticTap} type="button" role="menuitem" onClick={a.on} className="flex flex-col items-center gap-1.5 text-fine text-[var(--chat-ink)] active:opacity-60">
+                    <button key={a.label} ref={hapticTap} type="button" role="menuitem" onClick={a.on} className="flex flex-col items-center gap-1.5 text-fine/[inherit] text-[var(--chat-ink)] active:opacity-60">
                       <span className="flex size-14 items-center justify-center rounded-card bg-[var(--chat-surface)] text-[var(--chat-ink)] ring-1 ring-[var(--chat-line)]">
                         <a.icon className="size-6" strokeWidth={1.75} aria-hidden />
                       </span>
@@ -496,7 +496,7 @@ export function Composer(p: {
           {attach ? (
             <div role="menu" aria-label="Attach" className="absolute bottom-full left-4 mb-2 w-56 overflow-hidden rounded-card bg-[var(--chat-surface)] p-1.5 elevation-floating ring-1 ring-[var(--chat-line)]" style={{ animation: 'chat-grow 150ms ease-out both', transformOrigin: 'bottom left' }}>
               {OPTIONS.filter((a) => a.label !== 'Camera').map((a) => (
-                <button key={a.label} type="button" role="menuitem" onClick={a.on} className="flex w-full items-center gap-3 rounded-small px-3 py-2 text-left text-small hover:bg-[var(--chat-press)]">
+                <button key={a.label} type="button" role="menuitem" onClick={a.on} className="flex w-full items-center gap-3 rounded-small px-3 py-2 text-left text-small/[inherit] hover:bg-[var(--chat-press)]">
                   <a.icon className="size-[18px] text-[var(--chat-ink-soft)]" aria-hidden /> {a.label === 'Photos' ? 'Photos and videos' : a.label}
                 </button>
               ))}

@@ -100,7 +100,7 @@ export function SendMedia({ files, document: asDocument, to, onSend, onClose }: 
           <button type="button" onClick={onClose} className="flex size-10 items-center justify-center rounded-full hover:bg-white/10 active:bg-white/10" aria-label="Cancel">
             <X className="size-[26px]" strokeWidth={1.75} />
           </button>
-          <span className="min-w-0 flex-1 truncate text-center text-body text-white/80">{list.length > 1 ? `${index + 1} of ${list.length}` : asDocument ? f.name : ''}</span>
+          <span className="min-w-0 flex-1 truncate text-center text-body/[inherit] text-white/80">{list.length > 1 ? `${index + 1} of ${list.length}` : asDocument ? f.name : ''}</span>
           {list.length > 1 ? (
             <button type="button" onClick={() => (setList((l) => l.filter((_, k) => k !== index)), setAt((n) => Math.max(0, n - 1)))} className="flex size-10 items-center justify-center rounded-full hover:bg-white/10 active:bg-white/10" aria-label="Remove this one">
               <Trash2 className="size-[22px]" strokeWidth={1.75} />
@@ -120,7 +120,7 @@ export function SendMedia({ files, document: asDocument, to, onSend, onClose }: 
           </div>
         </div>
         {big.length ? (
-          <p role="alert" className="px-4 pt-2 text-center text-small text-red-300">
+          <p role="alert" className="px-4 pt-2 text-center text-small/[inherit] text-red-300">
             {big.length === 1 ? `"${big[0]!.name}" is ${size(big[0]!.size)}.` : `${big.length} of these are too big.`} Impulse takes files up to {MAX_MB} MB. Remove {big.length === 1 ? 'it' : 'them'} to send the rest.
           </p>
         ) : null}
@@ -144,7 +144,7 @@ export function SendMedia({ files, document: asDocument, to, onSend, onClose }: 
           <input value={caption} onChange={(e) => setCaption(e.target.value)} placeholder="Add a caption" aria-label="Caption" enterKeyHint="send" className="h-11 min-w-0 flex-1 rounded-full bg-white/[0.14] px-4 text-[17px] text-white outline-none placeholder:text-white/50" onKeyDown={(e) => e.key === 'Enter' && send()} />
           <button ref={hapticTap} type="button" disabled={!!big.length} onClick={send} className="relative flex size-11 shrink-0 items-center justify-center rounded-full bg-[var(--chat-mic)] text-[var(--chat-mic-ink)] transition-[filter] enabled:hover:brightness-[1.08] disabled:opacity-40" aria-label={`Send ${list.length > 1 ? `${list.length} items ` : ''}to ${to}`}>
             <MaterialSend className="size-6 translate-x-px" />
-            {list.length > 1 ? <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[var(--chat-mic)] px-1 text-fine font-semibold text-white ring-2 ring-black">{list.length}</span> : null}
+            {list.length > 1 ? <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[var(--chat-mic)] px-1 text-fine/[inherit] font-semibold text-white ring-2 ring-black">{list.length}</span> : null}
           </button>
         </div>
       </div>

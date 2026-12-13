@@ -288,7 +288,7 @@ export function Settings() {
                 <ul className="divide-y divide-line/70 border-t border-line/70">
                   {connectors.data.connectors.filter((c) => !ready(c)).map((c) => (
                     <li key={c.id} className="px-4 py-3">
-                      <div className="text-body font-medium">{c.name}<Tag>{soonLabel(c)}</Tag></div>
+                      <div className="text-body/[inherit] font-medium">{c.name}<Tag>{soonLabel(c)}</Tag></div>
                       <div className="text-small leading-relaxed text-ink-soft">{c.description}</div>
                     </li>
                   ))}

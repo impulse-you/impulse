@@ -288,7 +288,7 @@ function Gallery({ files, onOpen, meta, sending, top, bottom, flush }: { files: 
                 <Play className="size-7 translate-x-0.5 fill-current" strokeWidth={0} aria-hidden />
               </span>
               {f.seconds ? (
-                <span className="absolute inset-x-0 bottom-0 flex items-end bg-gradient-to-t from-black/45 to-transparent px-2 pb-1.5 pt-6 text-fine font-medium text-white">
+                <span className="absolute inset-x-0 bottom-0 flex items-end bg-gradient-to-t from-black/45 to-transparent px-2 pb-1.5 pt-6 text-fine/[inherit] font-medium text-white">
                   <Video className="mr-1 size-4 fill-current" strokeWidth={0} aria-hidden />
                   {Math.floor(f.seconds / 60)}:{String(f.seconds % 60).padStart(2, '0')}
                 </span>
@@ -399,7 +399,7 @@ function LinkCard({ p, mine, bleed }: { p: NonNullable<ChatItem['preview']>; min
           // Its own shape, never taller than square nor wider than a link card's usual 1.91 to 1.
           style={{ aspectRatio: String(Math.min(1.91, Math.max(1, ratio ?? (shape === 'wide' ? 1.91 : 1)))) }}
         />
-        <span className={cn('block pb-3 pl-3 pr-3 pt-3 text-small', panel)}>
+        <span className={cn('block pb-3 pl-3 pr-3 pt-3 text-small/[inherit]', panel)}>
           <span className={cn('line-clamp-2 font-semibold leading-[18px]', ink)}>{p.title}</span>
           {p.description ? <span className={cn('mt-1 line-clamp-4 leading-[19px]', soft)}>{p.description}</span> : null}
           <span className="mt-3 block">{site(true)}</span>
@@ -412,7 +412,7 @@ function LinkCard({ p, mine, bleed }: { p: NonNullable<ChatItem['preview']>; min
     // 2026-12-13). The card's tint is the words' side alone, and the picture fills its whole side.
     <a {...open} className={cn('-mx-[calc(var(--bx)_-_var(--qi))] mb-1 flex overflow-hidden', cardCorners(bleed), bleed ? '-mt-[calc(var(--by)_-_var(--qi))]' : 'mt-0.5', p.image ? '' : panel)}>
       {p.image ? <img src={p.image} alt="" {...drawn(p.image)} draggable={false} className="block min-h-[107px] w-[107px] shrink-0 self-stretch object-cover" /> : null}
-      <span className={cn('block min-h-[107px] min-w-0 flex-1 pb-3 pl-2 pr-2.5 pt-2 text-small', p.image ? panel : '')}>
+      <span className={cn('block min-h-[107px] min-w-0 flex-1 pb-3 pl-2 pr-2.5 pt-2 text-small/[inherit]', p.image ? panel : '')}>
         <span className={cn('line-clamp-2 text-fine font-semibold leading-[17px]', ink)}>{p.title}</span>
         {p.description ? <span className={cn('mt-0.5 line-clamp-2 leading-[18.5px]', soft)}>{p.description}</span> : null}
         <span className="mt-3 block">{site(false)}</span>
@@ -459,7 +459,7 @@ function senderSlot(from: string): number {
 export function MyFace() {
   const name = useQueryClient().getQueryData<Me>(['me'])?.user?.name?.trim() || 'You'
   return (
-    <span className="flex size-full items-center justify-center rounded-full text-body font-semibold" style={{ color: 'var(--chat-sender-ink-1)', background: 'var(--chat-sender-bg-1)' }}>
+    <span className="flex size-full items-center justify-center rounded-full text-body/[inherit] font-semibold" style={{ color: 'var(--chat-sender-ink-1)', background: 'var(--chat-sender-bg-1)' }}>
       {name.slice(0, 1).toUpperCase()}
     </span>
   )
@@ -467,7 +467,7 @@ export function MyFace() {
 export function SenderPicture({ from, name, n }: { from: string; name: string; n: number }) {
   if (from === 'impulse') return <ImpulseAvatar className="size-full" />
   return (
-    <span className="flex size-full items-center justify-center rounded-full text-body font-medium" style={{ color: `var(--chat-sender-ink-${n})`, background: `var(--chat-sender-bg-${n})` }}>
+    <span className="flex size-full items-center justify-center rounded-full text-body/[inherit] font-medium" style={{ color: `var(--chat-sender-ink-${n})`, background: `var(--chat-sender-bg-${n})` }}>
       {name.slice(0, 1).toUpperCase()}
     </span>
   )
@@ -561,7 +561,7 @@ function CallRow({ item, onOpen, first, group }: { item: ChatItem; onOpen?: (i: 
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-body font-semibold leading-tight">{l.title}</span>
-            <span className={cn('mt-0.5 block text-small', mine ? 'text-[var(--chat-meta-out)]' : 'text-[var(--chat-meta)]')}>{l.detail}</span>
+            <span className={cn('mt-0.5 block text-small/[inherit]', mine ? 'text-[var(--chat-meta-out)]' : 'text-[var(--chat-meta)]')}>{l.detail}</span>
           </span>
           <span className={cn('self-end whitespace-nowrap text-[length:var(--chat-time)]', mine ? 'text-[var(--chat-meta-out)]' : 'text-[var(--chat-meta)]')}>{timeLabel(item.at)}</span>
         </span>
@@ -620,12 +620,12 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
     </>
   ) : null
   // A member's name over their first message: WhatsApp Web sets it a step lighter (500) than the phones.
-  const who = p.group && !mine && first ? <span className={cn('truncate', web ? 'font-medium' : 'font-semibold', ios ? 'text-body' : 'text-fine')} style={{ color: `var(--chat-sender-${slotOf(item.from)})` }}>{p.names(item.from)}</span> : null
+  const who = p.group && !mine && first ? <span className={cn('truncate', web ? 'font-medium' : 'font-semibold', ios ? 'text-body/[inherit]' : 'text-fine/[inherit]')} style={{ color: `var(--chat-sender-${slotOf(item.from)})` }}>{p.names(item.from)}</span> : null
   const name = who || item.forwarded ? (
     <span className={cn('mb-0.5 flex min-w-0 items-center gap-1.5', ios ? 'leading-[20px]' : 'leading-[1.5]', desk ? 'pr-6' : '')}>
       {who}
       {item.forwarded ? (
-        <span className="flex items-center gap-1 text-fine italic text-[var(--chat-meta)]">
+        <span className="flex items-center gap-1 text-fine/[inherit] italic text-[var(--chat-meta)]">
           <Forward className="size-3" aria-hidden /> Forwarded
         </span>
       ) : null}
@@ -650,7 +650,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       <div className="w-[18rem] max-w-full">
         {name}
         {item.reply ? <Quote r={item.reply} onJump={p.onJump} names={p.names} group={p.group} slot={slotOf} mine={mine} top={!name} /> : null}
-        {item.audio ? <VoicePlayer meta={meta} face={mine ? <MyFace /> : <SenderPicture from={item.from} name={p.names(item.from)} n={slotOf(item.from)} />} src={item.audio.url} mine={mine} waveform={item.audio.waveform} seconds={item.audio.seconds} {...(item.id.startsWith('p:') ? {} : { id: item.id })} thread={p.thread} from={p.names(item.from)} /> : <div className="py-1 text-small italic text-[var(--chat-meta)]">Voice note</div>}
+        {item.audio ? <VoicePlayer meta={meta} face={mine ? <MyFace /> : <SenderPicture from={item.from} name={p.names(item.from)} n={slotOf(item.from)} />} src={item.audio.url} mine={mine} waveform={item.audio.waveform} seconds={item.audio.seconds} {...(item.id.startsWith('p:') ? {} : { id: item.id })} thread={p.thread} from={p.names(item.from)} /> : <div className="py-1 text-small/[inherit] italic text-[var(--chat-meta)]">Voice note</div>}
         {item.audio ? null : metaRow}
         {item.text ? <p className="mt-1 whitespace-pre-wrap break-words border-t border-[color-mix(in_srgb,var(--chat-meta)_30%,transparent)] pt-1 text-small leading-snug text-[var(--chat-meta)]">{item.text}</p> : null}
       </div>
@@ -683,14 +683,14 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
     body = (
       <div className="w-[20rem] max-w-full">
         {name}
-        <div className="mb-1 flex items-center gap-1.5 text-fine text-[var(--chat-meta)]">
+        <div className="mb-1 flex items-center gap-1.5 text-fine/[inherit] text-[var(--chat-meta)]">
           <Mail className="size-3.5" aria-hidden /> {item.email?.who ? (mine ? `From you to Impulse` : `To ${item.email.who}`) : 'Email'}
         </div>
         <div className="text-[length:var(--chat-text)] font-medium">{item.email?.subject}</div>
         <p className={cn('mt-0.5 whitespace-pre-wrap break-words text-small leading-snug', !open && long ? 'line-clamp-4' : '')}>{item.text}</p>
         {docs.map((f) => <div key={f.url} className="mt-1"><Doc f={f} mine={mine} /></div>)}
         {long ? (
-          <button type="button" className="mt-1 text-small font-medium text-[var(--chat-link)]" onClick={(e) => (e.stopPropagation(), setOpen((o) => !o))}>
+          <button type="button" className="mt-1 text-small/[inherit] font-medium text-[var(--chat-link)]" onClick={(e) => (e.stopPropagation(), setOpen((o) => !o))}>
             {open ? 'Show less' : 'Read more'}
           </button>
         ) : null}
@@ -747,9 +747,9 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       aria-label={`Reactions: ${reactions.map((r) => r.emoji).join(' ')}. See who reacted`}
     >
       {counted.map(([emoji]) => (
-        <span key={emoji} className={cn('leading-none text-[var(--chat-ink)]', APPLE_EMOJI ? (ios ? '-translate-y-px text-small' : '-translate-y-px text-small') : 'text-body')}>{emoji}</span>
+        <span key={emoji} className={cn('leading-none text-[var(--chat-ink)]', APPLE_EMOJI ? (ios ? '-translate-y-px text-small/[inherit]' : '-translate-y-px text-small/[inherit]') : 'text-body/[inherit]')}>{emoji}</span>
       ))}
-      {reactions.length > 1 ? <span className={cn('leading-none tabular-nums text-[var(--chat-meta)]', ios ? 'ml-0.5 text-body' : 'ml-0.5 text-fine')}>{reactions.length}</span> : null}
+      {reactions.length > 1 ? <span className={cn('leading-none tabular-nums text-[var(--chat-meta)]', ios ? 'ml-0.5 text-body/[inherit]' : 'ml-0.5 text-fine/[inherit]')}>{reactions.length}</span> : null}
     </button>
   ) : null
   // Theirs get a picture beside their run, on the side each platform puts it: at its foot on an iPhone, at its top
@@ -783,7 +783,7 @@ export const Bubble = memo(function Bubble(p: BubbleProps) {
       {/* WhatsApp's width: about 79% of the row with no picture beside it, 85% with one. */}
       {/* A photo or video on an iPhone takes 80% of the row, 289 across as WhatsApp's (the owner's screenshot). */}
       <div data-bubble onClick={p.onInfo ? (e) => (e.target as HTMLElement).closest('[data-meta]') && (e.stopPropagation(), p.onInfo!(item)) : undefined} className={cn('relative min-w-0', p.onInfo ? '[&_[data-meta]]:cursor-pointer' : '', web ? 'max-w-[65%]' : picture ? 'max-w-[min(80ch,85%)]' : ios && media.length ? 'max-w-[min(80ch,80.1%)]' : 'max-w-[min(80ch,79%)]')}>
-        {label ? <div data-chan className={cn('mb-0.5 px-1 text-fine font-medium text-[var(--chat-meta)]', mine ? 'text-right' : '')}>{label === 'Email' ? 'Email' : `On ${label}`}</div> : null}
+        {label ? <div data-chan className={cn('mb-0.5 px-1 text-fine/[inherit] font-medium text-[var(--chat-meta)]', mine ? 'text-right' : '')}>{label === 'Email' ? 'Email' : `On ${label}`}</div> : null}
         {emojiOnly ? (
           <>
             {body}

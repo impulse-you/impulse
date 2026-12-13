@@ -237,12 +237,12 @@ export function Viewer({ all, start, onClose, names, onForward, onStar, onDelete
           <ArrowLeft className="size-6" />
         </button>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-body font-medium">{names(s.from)}</div>
-          <div className="text-fine text-white/70">
+          <div className="truncate text-body/[inherit] font-medium">{names(s.from)}</div>
+          <div className="text-fine/[inherit] text-white/70">
             {dayLabel(s.at)}, {timeLabel(s.at)}
           </div>
         </div>
-        {all.length > 1 ? <span className="pr-2 text-small text-white/70">{i + 1} of {all.length}</span> : null}
+        {all.length > 1 ? <span className="pr-2 text-small/[inherit] text-white/70">{i + 1} of {all.length}</span> : null}
       </div>
       <div className={cn('absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-8 transition-opacity duration-200', chrome ? 'opacity-100' : 'pointer-events-none opacity-0')}>
         {s.caption ? <p className="mb-2 line-clamp-4 whitespace-pre-wrap px-1 text-center text-body leading-snug">{s.caption}</p> : null}

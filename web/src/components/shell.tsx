@@ -135,7 +135,7 @@ function useLiveChats(on: boolean) {
 
 function TabBar({ unread }: { unread: number }) {
   // The same bar under every page, the Chats list included: Chat is part of Impulse (issue #242).
-  const tab = 'relative flex h-full flex-1 flex-col items-center justify-center gap-1 text-fine text-ink-soft'
+  const tab = 'relative flex h-full flex-1 flex-col items-center justify-center gap-1 text-fine/[inherit] text-ink-soft'
   return (
     <nav data-bottom-nav data-edge-bar className={cn('fixed inset-x-0 bottom-0 z-30 flex h-[calc(var(--tab-h)+var(--tab-under))] border-t pb-[calc(var(--tab-under)-var(--tab-lift))] backdrop-blur sm:hidden', 'border-line bg-paper/95')} aria-label="Sections">
       {nav(true).map((n) => (
@@ -143,7 +143,7 @@ function TabBar({ unread }: { unread: number }) {
           <n.icon className="size-5" aria-hidden />
           {n.label}
           {n.label === 'Chats' && unread ? (
-            <span className="absolute left-1/2 top-1.5 ml-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-ink px-1 text-fine font-semibold text-paper" aria-label={`${unread} unread`}>
+            <span className="absolute left-1/2 top-1.5 ml-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-ink px-1 text-fine/[inherit] font-semibold text-paper" aria-label={`${unread} unread`}>
               {unread > 99 ? '99+' : unread}
             </span>
           ) : null}

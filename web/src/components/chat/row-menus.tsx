@@ -72,7 +72,7 @@ export function SelectionBar({ chats, onClose, onAct, onInfo, onLeave }: { chats
       <button type="button" onClick={onClose} className={btn} aria-label="Cancel selection">
         <MaterialBack className="size-6" />
       </button>
-      <span className="ml-3 flex-1 text-heading text-[var(--chat-ink)]">{chats.length}</span>
+      <span className="ml-3 flex-1 text-heading/[inherit] text-[var(--chat-ink)]">{chats.length}</span>
       <button type="button" onClick={() => onAct(allPinned ? 'unpin' : 'pin')} className={btn} aria-label={allPinned ? 'Unpin' : 'Pin'}>
         <MaterialPin className={cn('size-6', allPinned ? 'opacity-50' : '')} />
       </button>

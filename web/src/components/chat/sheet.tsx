@@ -40,7 +40,7 @@ export function Sheet({ title, label, onClose, children, className, closeButton 
         <div className="flex justify-center pb-1 pt-2 sm:hidden" aria-hidden>
           <span className="h-1 w-9 rounded-full bg-black/15" />
         </div>
-        {title ? <h2 className="truncate px-5 pb-2 pt-1 text-center text-body font-semibold text-[var(--chat-ink)] sm:px-12 sm:pt-2.5">{title}</h2> : null}
+        {title ? <h2 className="truncate px-5 pb-2 pt-1 text-center text-body/[inherit] font-semibold text-[var(--chat-ink)] sm:px-12 sm:pt-2.5">{title}</h2> : null}
         {/* On a computer, where there is no swipe down: a close button in the top right corner, 8 in with corners of
             12, so it shares the dialog's curve, and lit under the mouse. */}
         {closeButton ? (

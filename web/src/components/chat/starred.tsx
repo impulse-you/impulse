@@ -32,7 +32,7 @@ export function StarredPanel({ onClose }: { onClose: () => void }) {
           {q.data.items.map((i) => (
             <li key={i.id}>
               <button type="button" onClick={() => open(i)} className="block w-full px-4 py-3 text-left active:bg-[var(--chat-press)]">
-                <span className="flex items-baseline justify-between gap-2 text-small text-[var(--chat-meta)]">
+                <span className="flex items-baseline justify-between gap-2 text-small/[inherit] text-[var(--chat-meta)]">
                   <span className="truncate">
                     {i.from === 'me' ? 'You' : i.from === 'impulse' ? 'Impulse' : 'Member'} · {i.chat}
                   </span>
@@ -53,7 +53,7 @@ export function StarredPanel({ onClose }: { onClose: () => void }) {
           <span className="flex size-20 items-center justify-center rounded-full bg-[var(--chat-surface)] text-[var(--chat-ink)]">
             <Star className="size-9" aria-hidden />
           </span>
-          <p className="mt-4 text-body text-[var(--chat-meta)]">{q.isLoading ? 'Loading…' : 'Press and hold a message and tap Star, and it is kept here so you can find it again.'}</p>
+          <p className="mt-4 text-body/[inherit] text-[var(--chat-meta)]">{q.isLoading ? 'Loading…' : 'Press and hold a message and tap Star, and it is kept here so you can find it again.'}</p>
         </div>
       )}
     </Panel>

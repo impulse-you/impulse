@@ -131,7 +131,7 @@ export function Connections() {
               <button type="button" onClick={() => setPicked(c)} className="flex min-h-14 min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-2 text-left" aria-label={`${c.name}, ${formatPhone(c.phone)}`}>
                 <Initials name={c.name} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-body font-medium">{c.name}</span>
+                  <span className="block truncate text-body/[inherit] font-medium">{c.name}</span>
                   <span className="block truncate text-small text-ink-soft">{formatPhone(c.phone)}</span>
                 </span>
               </button>

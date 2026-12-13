@@ -54,7 +54,7 @@ export function Panel({ title, onClose, children, headClass, className }: { titl
           {dock ? <Close className="size-5" /> : <ArrowLeft className="size-6" strokeWidth={1.75} />}
         </button>
         {/* WhatsApp's own title text in the conversation's panels (the owner's recordings): 22 on Android, 16 on a computer. */}
-        <h2 className={habits() === 'web' ? 'text-body' : habits() === 'ios' ? 'text-[17px] font-semibold' : 'text-heading'}>{title}</h2>
+        <h2 className={habits() === 'web' ? 'text-body/[inherit]' : habits() === 'ios' ? 'text-[17px] font-semibold' : 'text-heading/[inherit]'}>{title}</h2>
       </div>
       )}
       <div className="flex-1 overflow-y-auto">{children}</div>
@@ -71,7 +71,7 @@ export function CallDetails({ item, onClose, onCall }: { item: ChatItem; onClose
         <div className="text-small text-[var(--chat-meta)]">{dayLabel(item.at)}</div>
         <div className="mt-2 flex items-center justify-between">
           <div>
-            <div className={cn('text-body', l.missed ? 'text-bad' : '')}>{c.theyCalled ? 'Outgoing' : 'Incoming'} · {l.title}</div>
+            <div className={cn('text-body/[inherit]', l.missed ? 'text-bad' : '')}>{c.theyCalled ? 'Outgoing' : 'Incoming'} · {l.title}</div>
             <div className="text-small text-[var(--chat-meta)]">{timeLabel(item.at)} · {l.detail}</div>
           </div>
           {onCall ? (
@@ -125,7 +125,7 @@ export function MessageInfo({ item, read, readAt, bubble, onClose }: { item: Cha
     return (
       <Panel title="Message info" onClose={onClose} headClass="bg-[var(--chat-info-page-ios)]" className="bg-[var(--chat-info-page-ios)]">
         <div className="chat-wallpaper bg-[var(--chat-wall)] px-1 pb-4 pt-3">
-          <div className="mb-3 flex justify-center"><span className="rounded-full bg-[var(--chat-bg)] px-3 py-1 text-fine font-semibold uppercase tracking-[0.06em] text-[var(--chat-ink-soft)] ring-1 ring-[var(--chat-line)]">{dayLabel(item.at)}</span></div>
+          <div className="mb-3 flex justify-center"><span className="rounded-full bg-[var(--chat-bg)] px-3 py-1 text-fine/[inherit] font-semibold uppercase tracking-[0.06em] text-[var(--chat-ink-soft)] ring-1 ring-[var(--chat-line)]">{dayLabel(item.at)}</span></div>
           {bubble}
         </div>
         <div className="mx-4 mt-4 overflow-hidden rounded-surface bg-[var(--chat-info-card-ios)]">
@@ -137,15 +137,15 @@ export function MessageInfo({ item, read, readAt, bubble, onClose }: { item: Cha
                   // One row of two lines: where it came, then when (the owner, 2026-12-05).
                   <span className="min-w-0">
                     <span className="block text-[17px] leading-snug text-[var(--chat-ink)]">{r.label}</span>
-                    <span className="mt-0.5 block text-body text-[var(--chat-meta)]">{when(r.at)}</span>
+                    <span className="mt-0.5 block text-body/[inherit] text-[var(--chat-meta)]">{when(r.at)}</span>
                   </span>
                 ) : (
                   <>
                 <span className="text-[17px] text-[var(--chat-ink)]">{r.label}</span>
                 {r.kind === 'via' ? (
-                  <span className="text-body text-[var(--chat-meta)]">{via}</span>
+                  <span className="text-body/[inherit] text-[var(--chat-meta)]">{via}</span>
                 ) : r.at ? (
-                  <span className="text-body text-[var(--chat-ink)]"><span className="mr-1.5 text-[var(--chat-meta)]">{dayLabel(r.at).toLowerCase()}</span>{timeLabel(r.at)}</span>
+                  <span className="text-body/[inherit] text-[var(--chat-ink)]"><span className="mr-1.5 text-[var(--chat-meta)]">{dayLabel(r.at).toLowerCase()}</span>{timeLabel(r.at)}</span>
                 ) : (
                   <span className="flex gap-1" aria-label="Not yet"><span className="size-[7px] rounded-full border border-[var(--chat-meta)]" /><span className="size-[7px] rounded-full border border-[var(--chat-meta)]" /><span className="size-[7px] rounded-full border border-[var(--chat-meta)]" /></span>
                 )}
@@ -164,8 +164,8 @@ export function MessageInfo({ item, read, readAt, bubble, onClose }: { item: Cha
         <div className="pt-14">
           {rows.map((r) => (
             <div key={r.label} className="h-[72px] pl-12">
-              <div className="flex items-center gap-2 text-body text-[var(--chat-ink)]">{icon(r.kind, 'size-4', '', 'text-[var(--chat-meta)]')}{r.label}</div>
-              <div className="mt-0.5 text-small text-[var(--chat-meta)]">{r.kind === 'via' ? via : when(r.at)}</div>
+              <div className="flex items-center gap-2 text-body/[inherit] text-[var(--chat-ink)]">{icon(r.kind, 'size-4', '', 'text-[var(--chat-meta)]')}{r.label}</div>
+              <div className="mt-0.5 text-small/[inherit] text-[var(--chat-meta)]">{r.kind === 'via' ? via : when(r.at)}</div>
             </div>
           ))}
         </div>
@@ -173,8 +173,8 @@ export function MessageInfo({ item, read, readAt, bubble, onClose }: { item: Cha
         <div className="mx-3 mt-3 rounded-[4px] bg-[var(--chat-info-card)] px-3 elevation-flat">
           {rows.map((r, n) => (
             <div key={r.label} className={cn('py-3', n ? 'border-t border-[var(--chat-info-line)]' : '')}>
-              <div className="flex items-center gap-2 text-body text-[var(--chat-ink)]">{icon(r.kind, 'size-[18px]', 'scale-[1.3]', 'text-[var(--chat-info-time)]')}<span className="ml-1">{r.label}</span></div>
-              <div className="mt-1 text-body text-[var(--chat-info-time)]">{r.kind === 'via' ? via : when(r.at)}</div>
+              <div className="flex items-center gap-2 text-body/[inherit] text-[var(--chat-ink)]">{icon(r.kind, 'size-[18px]', 'scale-[1.3]', 'text-[var(--chat-info-time)]')}<span className="ml-1">{r.label}</span></div>
+              <div className="mt-1 text-body/[inherit] text-[var(--chat-info-time)]">{r.kind === 'via' ? via : when(r.at)}</div>
             </div>
           ))}
         </div>
@@ -218,7 +218,7 @@ export function MediaPanel({ items, onClose, onOpen }: { items: ChatItem[]; onCl
               <a key={f.url} href={f.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 px-4 py-3">
                 <span className="flex h-10 w-8 items-center justify-center rounded-[4px] border border-[var(--chat-line)] text-[9px] font-bold text-[var(--chat-ink-soft)]">{fileType(f)}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-body">{f.name ?? 'Document'}</span>
+                  <span className="block truncate text-body/[inherit]">{f.name ?? 'Document'}</span>
                   <span className="text-fine text-[var(--chat-meta)]">{dayLabel(at)}</span>
                 </span>
               </a>
@@ -231,7 +231,7 @@ export function MediaPanel({ items, onClose, onOpen }: { items: ChatItem[]; onCl
         <div className="divide-y divide-[var(--chat-line)] bg-[var(--chat-surface)]">
           {links.map(({ link, at }, n) => (
             <a key={n} href={href(link)} target="_blank" rel="noopener noreferrer" className="block px-4 py-3">
-              <span className="block break-all text-small text-[var(--chat-link)]">{link}</span>
+              <span className="block break-all text-small/[inherit] text-[var(--chat-link)]">{link}</span>
               <span className="text-fine text-[var(--chat-meta)]">{dayLabel(at)}</span>
             </a>
           ))}
@@ -265,22 +265,22 @@ export function AboutPanel(p: { thread: string; title: string; picture?: string;
     void api('/chat/leave', { thread: p.thread })
       .then(() => (void qc.invalidateQueries({ queryKey: ['chats'] }), p.onLeft()))
       .catch(() => toast('That did not work. Try again.', 'bad'))
-  const row = 'flex w-full items-center gap-4 px-4 py-3.5 text-left text-body active:bg-[var(--chat-press)]'
+  const row = 'flex w-full items-center gap-4 px-4 py-3.5 text-left text-body/[inherit] active:bg-[var(--chat-press)]'
   return (
     <Panel title={p.isGroup ? 'Group info' : 'Contact info'} onClose={p.onClose}>
       <div className="flex flex-col items-center bg-[var(--chat-surface)] px-4 pb-5 pt-6">
         <span className={cn('size-24 overflow-hidden rounded-full', p.isGroup ? 'bg-ink' : '')}>
           {p.isGroup ? <GroupFace picture={p.picture} size="xl" /> : <ImpulseAvatar className="size-full" />}
         </span>
-        <div className="mt-3 text-heading font-semibold">{p.title}</div>
-        <div className="text-center text-small text-[var(--chat-meta)]">{p.isGroup ? `Group · ${(p.members?.length ?? 0) + 1} members` : p.subtitle}</div>
+        <div className="mt-3 text-heading/[inherit] font-semibold">{p.title}</div>
+        <div className="text-center text-small/[inherit] text-[var(--chat-meta)]">{p.isGroup ? `Group · ${(p.members?.length ?? 0) + 1} members` : p.subtitle}</div>
         <div className="mt-4 flex gap-3">
           {p.onCall ? (
-            <button type="button" onClick={p.onCall} className="flex w-24 flex-col items-center gap-1 rounded-card bg-[var(--chat-sheet)] py-2.5 text-small text-[var(--chat-ink)] transition-colors hover:bg-[color-mix(in_srgb,var(--chat-ink)_7%,var(--chat-sheet))]">
+            <button type="button" onClick={p.onCall} className="flex w-24 flex-col items-center gap-1 rounded-card bg-[var(--chat-sheet)] py-2.5 text-small/[inherit] text-[var(--chat-ink)] transition-colors hover:bg-[color-mix(in_srgb,var(--chat-ink)_7%,var(--chat-sheet))]">
               <Phone className="size-5" aria-hidden /> Voice
             </button>
           ) : null}
-          <button type="button" onClick={p.onSearch} className="flex w-24 flex-col items-center gap-1 rounded-card bg-[var(--chat-sheet)] py-2.5 text-small text-[var(--chat-ink)] transition-colors hover:bg-[color-mix(in_srgb,var(--chat-ink)_7%,var(--chat-sheet))]">
+          <button type="button" onClick={p.onSearch} className="flex w-24 flex-col items-center gap-1 rounded-card bg-[var(--chat-sheet)] py-2.5 text-small/[inherit] text-[var(--chat-ink)] transition-colors hover:bg-[color-mix(in_srgb,var(--chat-ink)_7%,var(--chat-sheet))]">
             <Search className="size-5" aria-hidden /> Search
           </button>
         </div>
@@ -301,15 +301,15 @@ export function AboutPanel(p: { thread: string; title: string; picture?: string;
       </div>
       {p.isGroup ? (
         <div className="mt-2 bg-[var(--chat-surface)]">
-          <div className="px-4 pb-1 pt-3 text-small text-[var(--chat-meta)]">{(p.members?.length ?? 0) + 1} members</div>
+          <div className="px-4 pb-1 pt-3 text-small/[inherit] text-[var(--chat-meta)]">{(p.members?.length ?? 0) + 1} members</div>
           <ul className="divide-y divide-[var(--chat-line)]">
             {[...(p.members ?? []).map((m) => ({ ...m, note: '' })), { id: 'impulse', name: 'Impulse', note: 'Assistant' }].map((m) => (
               <li key={m.id} className="flex items-center gap-3.5 px-4 py-2.5">
-                <span className={cn('flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full text-body font-medium text-paper', m.id === 'impulse' ? '' : 'bg-ink')}>
+                <span className={cn('flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full text-body/[inherit] font-medium text-paper', m.id === 'impulse' ? '' : 'bg-ink')}>
                   {m.id === 'impulse' ? <ImpulseAvatar className="size-full" /> : m.name.slice(0, 1).toUpperCase()}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-body">{m.name}</span>
-                {m.note ? <span className="text-small text-[var(--chat-meta)]">{m.note}</span> : null}
+                <span className="min-w-0 flex-1 truncate text-body/[inherit]">{m.name}</span>
+                {m.note ? <span className="text-small/[inherit] text-[var(--chat-meta)]">{m.note}</span> : null}
               </li>
             ))}
           </ul>
@@ -340,11 +340,11 @@ export function AboutPanel(p: { thread: string; title: string; picture?: string;
       </div>
       {leaving ? (
         <Sheet title={exitWords(p.title, p.members?.length === 1).title} onClose={() => setLeaving(false)}>
-          <p className="px-6 pb-3 text-center text-small text-[var(--chat-meta)]">{exitWords(p.title, p.members?.length === 1).text}</p>
-          <button type="button" onClick={leave} className="flex w-full items-center justify-center px-5 py-3.5 text-body font-medium text-bad active:bg-[var(--chat-press)]">
+          <p className="px-6 pb-3 text-center text-small/[inherit] text-[var(--chat-meta)]">{exitWords(p.title, p.members?.length === 1).text}</p>
+          <button type="button" onClick={leave} className="flex w-full items-center justify-center px-5 py-3.5 text-body/[inherit] font-medium text-bad active:bg-[var(--chat-press)]">
             {exitWords(p.title, p.members?.length === 1).button}
           </button>
-          <button type="button" onClick={() => setLeaving(false)} className="flex w-full items-center justify-center border-t border-[var(--chat-line)] px-5 py-3.5 text-body active:bg-[var(--chat-press)]">
+          <button type="button" onClick={() => setLeaving(false)} className="flex w-full items-center justify-center border-t border-[var(--chat-line)] px-5 py-3.5 text-body/[inherit] active:bg-[var(--chat-press)]">
             Cancel
           </button>
         </Sheet>

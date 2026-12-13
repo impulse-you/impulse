@@ -241,7 +241,7 @@ export function AccountManagementPage() {
       <Card className="divide-y divide-line/70">
         <DeleteImportedRow />
         <details className="group px-4 py-3">
-          <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 text-body [&::-webkit-details-marker]:hidden">
+          <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 text-body/[inherit] [&::-webkit-details-marker]:hidden">
             <ChevronRight className="size-4 shrink-0 text-ink-soft transition-transform group-open:rotate-90" aria-hidden />
             Google data deletion status
           </summary>

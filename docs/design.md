@@ -40,7 +40,8 @@ Something nested inside another keeps the outer curve less the gap between them,
 | small | 14 on 20 | sans |
 | fine | 12 on 18 | sans |
 
-A message's own words are 17 on an iPhone and 16 elsewhere (`CHAT_TEXT`), as each phone's own chat apps are.
+A message's own words are 17 on an iPhone and 16 elsewhere (`CHAT_TEXT`), as each phone's own chat apps are. A size class also sets its
+line height. Text that should keep the line height of the row it sits in takes `/[inherit]` (`text-fine/[inherit]`).
 
 **Spacing** (`SPACE`): 4, 8, 12, 16, 20, 24, 32, 40 and 48, with 2 for a hairline nudge. On the web these are
 Tailwind's own steps (`p-4` is 16).

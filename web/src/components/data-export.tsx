@@ -71,7 +71,7 @@ export function DataExport() {
           <div role="status" className="flex items-start gap-3 p-4">
             <Spinner />
             <div>
-              <div className="text-body font-medium">Preparing your export.</div>
+              <div className="text-body/[inherit] font-medium">Preparing your export.</div>
               <div className="text-small text-ink-soft">We'll message you when it's ready. You can leave this page.</div>
             </div>
           </div>

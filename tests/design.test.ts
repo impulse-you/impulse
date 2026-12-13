@@ -91,3 +91,12 @@ test("the app's switch keeps its knob in the middle of its track", () => {
   assert.ok(track > knob)
   assert.match(rows, /height: TRACK, borderRadius: RADIUS\.round, padding: \(TRACK - KNOB\) \/ 2/)
 })
+
+test("text inside a row with its own line height keeps that line height", async () => {
+  // The review of #401: a scale size sets its own line height, so a group sender's name in a row of 20 came out 23.
+  // Where a bracketed size became a scale size, it keeps the line height it inherited (`text-fine/[inherit]`).
+  const bubble = readFileSync(new URL('../web/src/components/chat/bubble.tsx', import.meta.url), 'utf8')
+  assert.ok((bubble.match(/text-(fine|small|body)\/\[inherit\]/g) ?? []).length >= 5)
+  const { cn } = await import('../web/src/lib/utils.ts')
+  assert.equal(cn('text-fine/[inherit]', 'text-[var(--chat-meta)]'), 'text-fine/[inherit] text-[var(--chat-meta)]')
+})

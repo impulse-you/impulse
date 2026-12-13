@@ -20,7 +20,7 @@ export function CountryPicker({ value, onChange }: { value: CountryCode; onChang
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
         aria-label={`Country: ${names.of(value) ?? value}, +${getCountryCallingCode(value)}`}
-        className="flex h-11 w-[7.5rem] shrink-0 items-center gap-2 rounded-card border border-field bg-surface pl-3 pr-2.5 text-body hover:border-ink/60 data-[state=open]:border-ink/40"
+        className="flex h-11 w-[7.5rem] shrink-0 items-center gap-2 rounded-card border border-field bg-surface pl-3 pr-2.5 text-body/[inherit] hover:border-ink/60 data-[state=open]:border-ink/40"
       >
         <span className="text-body leading-none" aria-hidden>{flag(value)}</span>
         <span className="tabular-nums">+{getCountryCallingCode(value)}</span>

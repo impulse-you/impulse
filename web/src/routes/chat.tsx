@@ -732,7 +732,7 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
             <button type="button" onClick={() => (setFind(undefined), setFindAt(0))} className="flex size-10 items-center justify-center rounded-full hover:bg-[var(--chat-press)]" aria-label="Close search">
               <ArrowLeft className="size-6" strokeWidth={1.75} />
             </button>
-            <input autoFocus value={find} onChange={(e) => (setFind(e.target.value), setFindAt(0))} placeholder="Search…" aria-label="Search the conversation" className="h-10 min-w-0 flex-1 bg-transparent text-body outline-none" />
+            <input autoFocus value={find} onChange={(e) => (setFind(e.target.value), setFindAt(0))} placeholder="Search…" aria-label="Search the conversation" className="h-10 min-w-0 flex-1 bg-transparent text-body/[inherit] outline-none" />
             <span className="px-1 text-fine text-[var(--chat-meta)]">{find.length > 1 ? `${matches.length ? findAt + 1 : 0}/${matches.length}` : ''}</span>
             <button type="button" disabled={findAt >= matches.length - 1} onClick={() => setFindAt((n) => n + 1)} className="flex size-10 items-center justify-center rounded-full disabled:opacity-30" aria-label="Earlier match">
               <ChevronDown className="size-5 rotate-180" />
@@ -818,7 +818,7 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
                 Impulse's own: the owner did not want WhatsApp's chip here (2026-12-04). */}
             <div data-day className={cn('pointer-events-none sticky z-10 my-3 flex items-center gap-3 px-4', ios && find === undefined ? 'top-1' : 'top-2')}>
               <span className="chat-day-line h-px flex-1 bg-[var(--chat-line)]" aria-hidden />
-              <span className="rounded-full bg-[var(--chat-bg)] px-3 py-1 text-fine font-semibold uppercase tracking-[0.06em] text-[var(--chat-ink-soft)] ring-1 ring-[var(--chat-line)]">{dayLabel(d.at)}</span>
+              <span className="rounded-full bg-[var(--chat-bg)] px-3 py-1 text-fine/[inherit] font-semibold uppercase tracking-[0.06em] text-[var(--chat-ink-soft)] ring-1 ring-[var(--chat-line)]">{dayLabel(d.at)}</span>
               <span className="chat-day-line h-px flex-1 bg-[var(--chat-line)]" aria-hidden />
             </div>
             {d.rows.map(({ item, first, last, label }) => (
@@ -827,7 +827,7 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
                   // Neutral ink, like the day's chip above (the owner did not want red, 2026-12-08).
                   <div id={`unread-${thread}`} className="my-3 flex items-center gap-3 px-4 text-[var(--chat-ink-soft)]">
                     <span className="h-px flex-1 bg-current opacity-50" aria-hidden />
-                    <span className="text-fine font-semibold uppercase tracking-[0.06em]">{unreadCount} new message{unreadCount > 1 ? 's' : ''}</span>
+                    <span className="text-fine/[inherit] font-semibold uppercase tracking-[0.06em]">{unreadCount} new message{unreadCount > 1 ? 's' : ''}</span>
                     <span className="h-px flex-1 bg-current opacity-50" aria-hidden />
                   </div>
                 ) : null}
@@ -878,7 +878,7 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
                     // The line under a run of a thread's messages: its name or size, and a tap opens the thread. It sits in
                     // the messages' own side room and lines up with their words (--bx), on whichever side the message is.
                     <div className={cn('flex', ios ? 'px-4' : habits() === 'web' ? 'px-3 sm:px-4 lg:px-16' : 'px-3 sm:px-4', item.from === 'me' ? 'justify-end' : '')}>
-                      <Link to="/chat/topic/$id" params={{ id: runs.get(item.id)!.id }} className="mb-1 mt-1 flex items-center gap-0.5 px-[var(--bx)] text-small font-semibold text-[var(--chat-ink-soft)] hover:underline">
+                      <Link to="/chat/topic/$id" params={{ id: runs.get(item.id)!.id }} className="mb-1 mt-1 flex items-center gap-0.5 px-[var(--bx)] text-small/[inherit] font-semibold text-[var(--chat-ink-soft)] hover:underline">
                         {runs.get(item.id)!.words} <ChevronRight className="size-3.5" aria-hidden />
                       </Link>
                     </div>
@@ -896,7 +896,7 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
             <button
               type="button"
               onClick={() => void (typeof navigator.share === 'function' ? navigator.share({ title, url: chat.info!.invite! }).catch(() => {}) : navigator.clipboard?.writeText(chat.info!.invite!).then(() => toast('Invite link copied')))}
-              className="chat-hover-ring flex items-center gap-2 rounded-full bg-[var(--chat-float)] px-4 py-2 text-body font-medium text-[var(--chat-ink)] ring-1 ring-[var(--chat-line)] active:opacity-70"
+              className="chat-hover-ring flex items-center gap-2 rounded-full bg-[var(--chat-float)] px-4 py-2 text-body/[inherit] font-medium text-[var(--chat-ink)] ring-1 ring-[var(--chat-line)] active:opacity-70"
             >
               <UserPlus className="size-[18px]" aria-hidden /> Invite people
             </button>
@@ -992,11 +992,11 @@ export function Conversation({ thread, topic }: { thread: string; topic?: string
       {forwarding ? <ForwardPicker ids={forwarding} items={forwarding.flatMap((id) => all.filter((i) => i.id === id))} onClose={() => setForwarding(undefined)} onSent={() => (setSelecting(undefined), void chat.refresh())} /> : null}
       {deleting ? (
         <Sheet title={deleting.length > 1 ? `Delete ${deleting.length} messages?` : 'Delete message?'} onClose={() => setDeleting(undefined)}>
-          <p className="px-6 pb-3 text-center text-small text-[var(--chat-meta)]">It is removed from your Chat. What Impulse has already read, it has read.</p>
-          <button type="button" onClick={() => deleteNow(deleting)} className="flex w-full items-center justify-center px-5 py-3.5 text-body font-medium text-bad active:bg-[var(--chat-press)]">
+          <p className="px-6 pb-3 text-center text-small/[inherit] text-[var(--chat-meta)]">It is removed from your Chat. What Impulse has already read, it has read.</p>
+          <button type="button" onClick={() => deleteNow(deleting)} className="flex w-full items-center justify-center px-5 py-3.5 text-body/[inherit] font-medium text-bad active:bg-[var(--chat-press)]">
             Delete for me
           </button>
-          <button type="button" onClick={() => setDeleting(undefined)} className="flex w-full items-center justify-center border-t border-[var(--chat-line)] px-5 py-3.5 text-body active:bg-[var(--chat-press)]">
+          <button type="button" onClick={() => setDeleting(undefined)} className="flex w-full items-center justify-center border-t border-[var(--chat-line)] px-5 py-3.5 text-body/[inherit] active:bg-[var(--chat-press)]">
             Cancel
           </button>
         </Sheet>

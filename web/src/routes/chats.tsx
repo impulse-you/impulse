@@ -189,7 +189,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
             <button type="button" onClick={() => setArchived(false)} className={cn(round, '-ml-2')} aria-label="Back to chats">
               <ArrowLeft className="size-6" />
             </button>
-            <h1 className="text-heading font-semibold text-[var(--chat-ink)]">Archived</h1>
+            <h1 className="text-heading/[inherit] font-semibold text-[var(--chat-ink)]">Archived</h1>
           </div>
         ) : ios ? (
           <>
@@ -203,7 +203,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
           </>
         ) : (
           <div className="flex h-12 items-center justify-between">
-            <h1 className="font-serif text-title text-[var(--chat-ink)]">Chats</h1>
+            <h1 className="font-serif text-title/[inherit] text-[var(--chat-ink)]">Chats</h1>
             <div className="flex items-center gap-1 sm:gap-2">
               {menu}
               {/* On a computer the new chat is a round button at the top, where WhatsApp Web has it and its size (40,
@@ -221,7 +221,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
                 until something is typed (the owner, 2026-12-05: a ring pushed it out of line and the list jumped up). */}
             <label className={cn('mt-2 flex h-10 items-center gap-2 rounded-full bg-[var(--chat-search)] px-3.5 text-[var(--chat-meta)]', habits() === 'web' ? '' : 'focus-within:ring-3 focus-within:ring-[var(--chat-ring)]')}>
               <Search className="size-[18px] shrink-0" aria-hidden />
-              <input value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => setSearching(true)} onBlur={() => setSearching(false)} placeholder="Search" aria-label="Search chats and messages" enterKeyHint="search" className="h-full min-w-0 flex-1 bg-transparent text-body text-[var(--chat-ink)] outline-none placeholder:text-[var(--chat-meta)]" />
+              <input value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => setSearching(true)} onBlur={() => setSearching(false)} placeholder="Search" aria-label="Search chats and messages" enterKeyHint="search" className="h-full min-w-0 flex-1 bg-transparent text-body/[inherit] text-[var(--chat-ink)] outline-none placeholder:text-[var(--chat-meta)]" />
               {q ? (
                 <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setQ('')} aria-label="Clear search" className="flex size-5 items-center justify-center rounded-full bg-[var(--color-ink-faint)] text-[var(--chat-bg)]">
                   <X className="size-3" strokeWidth={3} />
@@ -233,7 +233,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
             ) : (
               <div className="mt-2.5 flex gap-2 pb-1" role="tablist" aria-label="Filter chats">
                 {(['all', 'unread', 'groups', 'conversations'] as const).map((f) => (
-                  <button key={f} type="button" role="tab" aria-selected={filter === f} onClick={() => setFilter(f)} className={cn('rounded-full px-3.5 py-1.5 text-small font-medium capitalize transition-colors', filter === f ? 'bg-[var(--chat-chip-on)] text-[var(--chat-chip-on-ink)] hover:bg-[color-mix(in_srgb,var(--chat-chip-on)_90%,transparent)]' : 'bg-[var(--chat-chip)] text-[var(--chat-ink-soft)] hover:bg-[color-mix(in_srgb,var(--chat-ink)_8%,var(--chat-chip))] hover:text-[var(--chat-ink)]')}>
+                  <button key={f} type="button" role="tab" aria-selected={filter === f} onClick={() => setFilter(f)} className={cn('rounded-full px-3.5 py-1.5 text-small/[inherit] font-medium capitalize transition-colors', filter === f ? 'bg-[var(--chat-chip-on)] text-[var(--chat-chip-on-ink)] hover:bg-[color-mix(in_srgb,var(--chat-chip-on)_90%,transparent)]' : 'bg-[var(--chat-chip)] text-[var(--chat-ink-soft)] hover:bg-[color-mix(in_srgb,var(--chat-ink)_8%,var(--chat-chip))] hover:text-[var(--chat-ink)]')}>
                     {f}
                   </button>
                 ))}
@@ -250,8 +250,8 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
             <span className="flex w-[52px] justify-center text-[var(--chat-ink-soft)]">
               <Archive className="size-5" aria-hidden />
             </span>
-            <span className="flex-1 text-body font-medium text-[var(--chat-ink)]">Archived</span>
-            <span className="text-small text-[var(--chat-meta)]">{archivedCount}</span>
+            <span className="flex-1 text-body/[inherit] font-medium text-[var(--chat-ink)]">Archived</span>
+            <span className="text-small/[inherit] text-[var(--chat-meta)]">{archivedCount}</span>
           </button>
         ) : null}
         {/* On a computer the rows are 2px apart (Campfire's sidebar), so a hovered row never runs into the open one. */}
@@ -277,7 +277,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
                   <Link to="/chat/topic/$id" params={{ id: t.id }} className="flex items-center gap-3 px-4 py-3.5 active:bg-[var(--chat-press)] sm:mx-2 sm:rounded-card sm:px-2 sm:hover:bg-[var(--chat-press)]">
                     {/* As Instinct's app lists conversations: a speech bubble and the thread's name. */}
                     <MessageSquare className="size-[18px] shrink-0 text-[var(--chat-ink-soft)]" aria-hidden />
-                    <span className="min-w-0 flex-1 truncate text-body text-[var(--chat-ink)]">{t.name}</span>
+                    <span className="min-w-0 flex-1 truncate text-body/[inherit] text-[var(--chat-ink)]">{t.name}</span>
                   </Link>
                 </li>
               ))}
@@ -285,18 +285,18 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
           ) : null
         ) : null}
         {filter === 'conversations' && !term && !archived && !topics.isLoading ? (
-          <p className="px-4 py-3 text-small text-[var(--chat-meta)] sm:px-4">{TOPIC_WORDS.noneMore}</p>
+          <p className="px-4 py-3 text-small/[inherit] text-[var(--chat-meta)] sm:px-4">{TOPIC_WORDS.noneMore}</p>
         ) : null}
-        {!shown.length && !term && filter !== 'conversations' ? <p className="px-8 py-10 text-center text-body text-[var(--chat-meta)]">{archived ? 'No archived chats' : filter === 'unread' ? 'No unread chats' : filter === 'groups' ? 'No groups yet. Tap + to start one.' : ''}</p> : null}
+        {!shown.length && !term && filter !== 'conversations' ? <p className="px-8 py-10 text-center text-body/[inherit] text-[var(--chat-meta)]">{archived ? 'No archived chats' : filter === 'unread' ? 'No unread chats' : filter === 'groups' ? 'No groups yet. Tap + to start one.' : ''}</p> : null}
         {term.length > 1 ? (
           <div>
-            <h2 className="bg-[var(--chat-sheet)] px-4 py-1.5 text-small font-semibold uppercase tracking-wide text-[var(--chat-meta)]">Messages</h2>
+            <h2 className="bg-[var(--chat-sheet)] px-4 py-1.5 text-small/[inherit] font-semibold uppercase tracking-wide text-[var(--chat-meta)]">Messages</h2>
             {found.data?.items.length ? (
               found.data.items.map((f) => (
                 <button key={f.id} type="button" onClick={() => openFound(f)} className="block w-full border-b border-[var(--chat-line)] px-4 py-2.5 text-left active:bg-[var(--chat-sheet)]">
                   <span className="flex items-baseline justify-between gap-2">
-                    <span className="truncate text-body font-medium text-[var(--chat-ink)]">{f.chat}</span>
-                    <span className="shrink-0 text-fine text-[var(--chat-meta)]">{dayLabel(f.at)}</span>
+                    <span className="truncate text-body/[inherit] font-medium text-[var(--chat-ink)]">{f.chat}</span>
+                    <span className="shrink-0 text-fine/[inherit] text-[var(--chat-meta)]">{dayLabel(f.at)}</span>
                   </span>
                   <span className="line-clamp-2 text-small leading-snug text-[var(--chat-meta)]">
                     {f.from === 'me' ? 'You: ' : ''}
@@ -305,7 +305,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
                 </button>
               ))
             ) : (
-              <p className="px-4 py-6 text-center text-body text-[var(--chat-meta)]">{found.isFetching ? 'Searching…' : 'No messages found'}</p>
+              <p className="px-4 py-6 text-center text-body/[inherit] text-[var(--chat-meta)]">{found.isFetching ? 'Searching…' : 'No messages found'}</p>
             )}
           </div>
         ) : null}
@@ -322,7 +322,7 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
       {leaving ? (
         // The same question the info screen asks.
         <Sheet title={exitWords(leaving.name, !!leaving.alone).title} onClose={() => setLeaving(undefined)}>
-          <p className="px-6 pb-3 text-center text-small text-[var(--chat-meta)]">{exitWords(leaving.name, !!leaving.alone).text}</p>
+          <p className="px-6 pb-3 text-center text-small/[inherit] text-[var(--chat-meta)]">{exitWords(leaving.name, !!leaving.alone).text}</p>
           <button
             type="button"
             onClick={() => {
@@ -332,11 +332,11 @@ export function ChatList({ active, page }: { active?: string; page?: boolean }) 
                 .then(() => qc.invalidateQueries({ queryKey: ['chats'] }))
                 .catch(() => toast('That did not work. Try again.', 'bad'))
             }}
-            className="flex w-full items-center justify-center px-5 py-3.5 text-body font-medium text-bad active:bg-[var(--chat-press)]"
+            className="flex w-full items-center justify-center px-5 py-3.5 text-body/[inherit] font-medium text-bad active:bg-[var(--chat-press)]"
           >
             {exitWords(leaving.name, !!leaving.alone).button}
           </button>
-          <button type="button" onClick={() => setLeaving(undefined)} className="flex w-full items-center justify-center border-t border-[var(--chat-line)] px-5 py-3.5 text-body active:bg-[var(--chat-press)]">
+          <button type="button" onClick={() => setLeaving(undefined)} className="flex w-full items-center justify-center border-t border-[var(--chat-line)] px-5 py-3.5 text-body/[inherit] active:bg-[var(--chat-press)]">
             Cancel
           </button>
         </Sheet>

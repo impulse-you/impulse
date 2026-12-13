@@ -144,7 +144,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
     }
     onClose()
   }
-  const row = 'flex w-full items-center justify-between gap-6 px-4 py-3 text-left text-body active:bg-[var(--chat-press)]'
+  const row = 'flex w-full items-center justify-between gap-6 px-4 py-3 text-left text-body/[inherit] active:bg-[var(--chat-press)]'
   // On a narrower phone the pill narrows and its emoji close up, still all clear of the "+".
   const andBar = Math.min(AND.bar, window.innerWidth - 16)
   const andCell = (andBar - AND.pad - (AND.plusEnd + AND.plus + AND.clear)) / 7
@@ -152,7 +152,7 @@ export function MessageMenu({ target, mine, onReact, onReply, onForward, onStar,
   if (target.mode) return <DeskCard target={target} mine={mine} more={more} setMore={setMore} current={current} file={file} share={share} onReact={onReact} onReply={onReply} onForward={onForward} onStar={onStar} onDelete={onDelete} onInfo={onInfo} onSelect={onSelect} onClose={onClose} />
   if (ios) {
     const edge = mine ? { right: Math.max(8, window.innerWidth - (place ? place.left + place.width : 0)) } : { left: Math.max(8, place?.left ?? 8) }
-    const line = 'flex h-[40.33px] w-full items-center gap-3 pl-6 pr-4 text-left text-body text-[var(--chat-ink)] active:bg-[var(--chat-press)]'
+    const line = 'flex h-[40.33px] w-full items-center gap-3 pl-6 pr-4 text-left text-body/[inherit] text-[var(--chat-ink)] active:bg-[var(--chat-press)]'
     const icon = 'flex w-6 shrink-0 justify-center [&>svg]:size-[22px]'
     return (
       <div className="fixed inset-0 z-50 select-none [-webkit-touch-callout:none]" role="dialog" aria-modal="true" aria-label="Message actions" onClick={() => (performance.now() - opened.current > 450 ? onClose() : undefined)} onContextMenu={(e) => e.preventDefault()}>
@@ -384,7 +384,7 @@ function DeskCard(p: {
     const left = Math.min(vw - w - 8, Math.max(8, mine ? a.right - w : a.left))
     setAt({ top, left })
   }, [target, mine, p.more])
-  const row = 'flex w-full items-center gap-3 rounded-small px-3 py-2 text-left text-small hover:bg-[var(--chat-press)]'
+  const row = 'flex w-full items-center gap-3 rounded-small px-3 py-2 text-left text-small/[inherit] hover:bg-[var(--chat-press)]'
   const icon = 'size-[18px] shrink-0 text-[var(--chat-ink-soft)]'
   return (
     <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={target.mode === 'react' ? 'React' : 'Message actions'} onMouseDown={p.onClose} onContextMenu={(e) => (e.preventDefault(), p.onClose())}>
@@ -406,7 +406,7 @@ function DeskCard(p: {
           p.more ? (
           <div className="flex w-[17.5rem] flex-wrap items-center gap-0.5">
             {[...QUICK, ...MORE].map((e) => (
-              <button key={e} type="button" onClick={() => p.onReact(p.current === e ? '' : e)} className={cn('flex size-9 items-center justify-center rounded-full text-heading transition-transform hover:scale-110', p.current === e ? 'bg-[var(--chat-press-strong)]' : 'hover:bg-[var(--chat-press)]')} aria-label={p.current === e ? `Remove ${e}` : `React ${e}`}>
+              <button key={e} type="button" onClick={() => p.onReact(p.current === e ? '' : e)} className={cn('flex size-9 items-center justify-center rounded-full text-heading/[inherit] transition-transform hover:scale-110', p.current === e ? 'bg-[var(--chat-press-strong)]' : 'hover:bg-[var(--chat-press)]')} aria-label={p.current === e ? `Remove ${e}` : `React ${e}`}>
                 {e}
               </button>
             ))}

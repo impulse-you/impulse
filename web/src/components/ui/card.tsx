@@ -44,7 +44,7 @@ export function Row({ title, detail, children, clip, stack, wide, icon }: { titl
     return (
       <div className="grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-3">
         {icon ? <div className="grid size-9 shrink-0 place-items-center rounded-card bg-mist text-ink sm:row-span-2 [&_svg]:size-[18px]" aria-hidden>{icon}</div> : <div className="sm:row-span-2" />}
-        <div className="min-w-0 text-body font-medium sm:self-end">{title}</div>
+        <div className="min-w-0 text-body/[inherit] font-medium sm:self-end">{title}</div>
         {children ? <div className="col-start-3 row-start-1 flex shrink-0 items-center gap-2 sm:row-span-2">{children}</div> : null}
         {detail ? <div className={cn('col-span-2 col-start-2 mt-1 text-small leading-relaxed text-ink-soft sm:col-span-1 sm:mt-0 sm:self-start', clip ? 'truncate' : 'break-words')}>{detail}</div> : null}
       </div>
@@ -55,7 +55,7 @@ export function Row({ title, detail, children, clip, stack, wide, icon }: { titl
       <div className="flex min-w-0 flex-1 items-center gap-3">
         {icon ? <div className="grid size-9 shrink-0 place-items-center rounded-card bg-mist text-ink [&_svg]:size-[18px]" aria-hidden>{icon}</div> : null}
         <div className="min-w-0 flex-1">
-          <div className="text-body font-medium">{title}</div>
+          <div className="text-body/[inherit] font-medium">{title}</div>
           {detail ? <div className={cn('text-small leading-relaxed text-ink-soft', clip ? 'truncate' : 'break-words')}>{detail}</div> : null}
         </div>
       </div>
@@ -75,7 +75,7 @@ export function LinkRow({ icon, title, detail, className, ...link }: { icon?: Re
     <Link {...link} className={cn('flex min-h-14 items-center gap-3 px-4 py-3 transition-colors hover:bg-mist/60 focus-visible:-outline-offset-2 active:bg-mist/60', className)}>
       {icon ? <div className="grid size-9 shrink-0 place-items-center rounded-card bg-mist text-ink [&_svg]:size-[18px]" aria-hidden>{icon}</div> : null}
       <div className="min-w-0 flex-1">
-        <div className="text-body font-medium">{title}</div>
+        <div className="text-body/[inherit] font-medium">{title}</div>
         {detail ? <div className="truncate text-small text-ink-soft">{detail}</div> : null}
       </div>
       <ChevronRight className="size-5 shrink-0 text-ink-faint" aria-hidden />
