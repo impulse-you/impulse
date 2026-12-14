@@ -159,3 +159,25 @@ test('until it knows their name, Impulse listens for it before answering, so the
   expect((await profile.get())?.name).toBe('Priya')
   expect(model.asked[2]?.prompt).toContain('Their name is Priya.')
 })
+
+describe('the morning brief', () => {
+  test('is due once a day, from the brief hour until the evening', async () => {
+    const { briefDue } = require('@/local/brief') as typeof import('@/local/brief')
+    const at = (h: number) => new Date(2026, 11, 16, h)
+    expect(briefDue(at(7), 8, undefined)).toBe(false)
+    expect(briefDue(at(9), 8, undefined)).toBe(true)
+    expect(briefDue(at(9), 8, '2026-12-16')).toBe(false)
+    expect(briefDue(at(19), 8, undefined)).toBe(false)
+  })
+
+  test('is written from what is true today, in the work lane, once', async () => {
+    const { maybeBrief } = require('@/local/brief') as typeof import('@/local/brief')
+    const nine = new Date(2026, 11, 16, 9)
+    await tasks.add({ title: 'Order groceries', goal: 'x', kind: 'browse', status: 'waiting_on_user' })
+    model.more('Good morning Asha! Your grocery order is waiting for you to sign in to the store.')
+    expect(await maybeBrief(model, nine)).toBe(true)
+    expect(model.asked.at(-1)?.prompt).toContain('Order groceries, waiting for them')
+    expect(model.asked.at(-1)?.lane).toBe('work')
+    expect(await maybeBrief(model, nine)).toBe(false)
+  })
+})
