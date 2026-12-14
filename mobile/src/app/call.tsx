@@ -16,8 +16,8 @@ const LINES = {
   listening: 'Listening',
   thinking: 'Thinking',
   speaking: 'Speaking',
-  muted: 'Muted',
-  cannot: 'Talking to Impulse needs the microphone and the app’s own build. You can still send voice notes in the chat.',
+  cannot: 'Talking to Impulse needs the app’s own build, which can hear speech on this phone. You can type to Impulse in the chat.',
+  denied: 'Impulse needs the microphone to hear you. You can allow it in your phone’s settings for Impulse.',
 } as const
 
 export default function Call() {
@@ -42,13 +42,13 @@ export default function Call() {
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 24, paddingHorizontal: 32 }}>
         <Mark size={96} />
         <T accessibilityRole="header" style={{ fontFamily: F.serif, fontSize: TYPE.heading.size, lineHeight: 32 }}>Impulse</T>
-        <T tone="soft" accessibilityLiveRegion="polite" style={{ textAlign: 'center' }}>{LINES[talk.at]}</T>
+        <T tone="soft" accessibilityLiveRegion="polite" style={{ textAlign: 'center' }}>{talk.muted && talk.at === 'listening' ? 'Muted' : LINES[talk.at]}</T>
         {talk.heard ? <T v="small" tone="faint" style={{ textAlign: 'center' }} numberOfLines={4}>{talk.heard}</T> : null}
       </View>
       <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 40, paddingBottom: 48 }}>
-        {talk.at !== 'cannot' ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={talk.at === 'muted' ? 'Unmute' : 'Mute'} onPress={() => muteTalk(talk.at !== 'muted')} style={{ width: 72, height: 72, borderRadius: RADIUS.round, backgroundColor: c.mist, alignItems: 'center', justifyContent: 'center' }}>
-            {talk.at === 'muted' ? <MicOff size={28} color={c.ink} /> : <Mic size={28} color={c.ink} />}
+        {talk.at !== 'cannot' && talk.at !== 'denied' ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={talk.muted ? 'Unmute' : 'Mute'} onPress={() => muteTalk(!talk.muted)} style={{ width: 72, height: 72, borderRadius: RADIUS.round, backgroundColor: c.mist, alignItems: 'center', justifyContent: 'center' }}>
+            {talk.muted ? <MicOff size={28} color={c.ink} /> : <Mic size={28} color={c.ink} />}
           </Pressable>
         ) : null}
         <Pressable accessibilityRole="button" accessibilityLabel="End call" onPress={leave} style={{ width: 72, height: 72, borderRadius: RADIUS.round, backgroundColor: c.danger, alignItems: 'center', justifyContent: 'center' }}>

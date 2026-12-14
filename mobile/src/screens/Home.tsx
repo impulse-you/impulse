@@ -13,12 +13,15 @@ import { INCOMING } from '@/lib/links'
 import { Round } from '@/ui/kit'
 import { useTheme } from '@/theme'
 
-/** A code from someone's Impulse that arrived by a tapped link goes into the chat, as if it had been pasted. */
+/**
+ * A code from someone's Impulse that arrived by a tapped link goes into the chat, as if it had been pasted. Opening
+ * and coming back can both look at once, so the message's id is made from the code: the chat keeps one message per id.
+ */
 async function takeIncoming() {
   const code = await kept.get<string>(INCOMING)
   if (!code) return
+  await api('/chat/send', { id: `link-${code.slice(-48)}`, text: code })
   await kept.remove(INCOMING)
-  await api('/chat/send', { id: `link-${Date.now()}`, text: code })
 }
 
 export default function Home() {

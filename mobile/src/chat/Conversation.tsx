@@ -29,6 +29,7 @@ import { SwipeReply } from './SwipeReply'
 import { keepRoot, rootOf } from './roots'
 import { Dots } from './Working'
 import { RADIUS } from '@shared/tokens'
+import { canListen } from '../local/voice/recorder'
 
 /** The line under the person's newest message. A message that failed says so on the bubble itself. */
 export function StatusLine({ status }: { status: Status }) {
@@ -250,7 +251,7 @@ export function Conversation({ thread, topic, top, topHeight }: ConversationProp
           thread={topic ? `${thread}:topic:${topic.id ?? `new:${topic.on}`}` : thread}
           focus={focusTick}
           onSend={send}
-          onVoice={sendVoice}
+          onVoice={canListen() ? sendVoice : undefined}
           above={
             topic ? (
               // Inside a thread: its name, or how many messages it has, and the way back to the chat.

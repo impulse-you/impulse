@@ -1,6 +1,9 @@
 // Calling Impulse inside the app: the person speaks, the phone's own recognition turns it into words, Impulse
 // answers in the chat as it does to any message, and the phone's own voice reads the answer out. Then it listens
 // again. Everything said is in the conversation afterwards, as a call there is. Nothing leaves the phone.
+//
+// Muting stops the listening only: an answer already coming is still read out, and the call then waits, muted,
+// until the person unmutes.
 import { useSyncExternalStore } from 'react'
 import * as Speech from 'expo-speech'
 import { getLocales } from 'expo-localization'
@@ -9,40 +12,46 @@ import { messages } from '../db/repo'
 import { handle } from '../routes'
 import { recognition } from './recorder'
 
-export type TalkAt = 'off' | 'listening' | 'thinking' | 'speaking' | 'muted' | 'cannot'
-let at: TalkAt = 'off'
-let heard = ''
+/** Where a call is. `cannot`: this build has no speech recognition (Expo Go). `denied`: the microphone was refused. */
+export type TalkAt = 'off' | 'listening' | 'thinking' | 'speaking' | 'cannot' | 'denied'
+export interface Talk { at: TalkAt; heard: string; muted: boolean }
+
+/** How long a call waits for Impulse's answer before it says the answer will be in the chat, and listens again. */
+export const ANSWER_WAIT_MS = 90_000
+/** Said aloud when the answer takes longer than that. */
+export const STILL_THINKING = 'This is taking me a while. My answer will be in the chat.'
+
+let now: Talk = { at: 'off', heard: '', muted: false }
 const watching = new Set<() => void>()
-function set(next: TalkAt, words = heard) {
-  at = next
-  heard = words
+function set(next: Partial<Talk>) {
+  now = { ...now, ...next }
   for (const f of [...watching]) f()
 }
-// The same object for the same state, so the screen draws only when something changed.
-let last: { at: TalkAt; heard: string } = { at, heard }
-const snapshot = () => (last.at === at && last.heard === heard ? last : (last = { at, heard }))
-export const useTalkState = () => useSyncExternalStore((f) => (watching.add(f), () => void watching.delete(f)), snapshot, snapshot)
+export const talkNow = () => now
+export const useTalkState = () => useSyncExternalStore((f) => (watching.add(f), () => void watching.delete(f)), talkNow, talkNow)
 
 const lang = () => getLocales()[0]?.languageTag ?? 'en-US'
 let subs: Array<{ remove(): void }> = []
-let offLive: (() => void) | undefined
+let stopWaiting: (() => void) | undefined
 
 /** Starts the call: asks for the microphone, then listens. */
 export async function startTalk(): Promise<void> {
   const r = recognition()
-  if (!r) return set('cannot')
-  const p = await r.ExpoSpeechRecognitionModule.requestPermissionsAsync()
-  if (!p.granted) return set('cannot')
+  if (!r) return set({ at: 'cannot' })
   const m = r.ExpoSpeechRecognitionModule
+  const p = await m.requestPermissionsAsync()
+  if (!p.granted) return set({ at: 'denied' })
+  set({ at: 'listening', heard: '', muted: false })
   subs = [
     m.addListener('result', (e: { isFinal: boolean; results: Array<{ transcript: string }> }) => {
+      if (now.at !== 'listening') return
       const t = e.results[0]?.transcript ?? ''
-      if (at === 'listening') set('listening', t)
-      if (e.isFinal && t.trim() && at === 'listening') void send(t.trim())
+      set({ heard: t })
+      if (e.isFinal && t.trim()) void send(t.trim()).catch(() => listen())
     }),
     m.addListener('end', () => {
       // A pause with nothing said ends the recognizer on some phones: it listens again.
-      if (at === 'listening') listen()
+      if (now.at === 'listening' && !now.muted) listen()
     }),
   ]
   listen()
@@ -50,46 +59,63 @@ export async function startTalk(): Promise<void> {
 
 function listen() {
   const m = recognition()?.ExpoSpeechRecognitionModule
-  if (!m) return
-  set('listening', '')
+  if (!m || now.at === 'off') return
+  set({ at: 'listening', heard: '' })
+  if (now.muted) return
   m.start({ lang: lang(), interimResults: true, continuous: false, requiresOnDeviceRecognition: m.supportsOnDeviceRecognition(), addsPunctuation: true })
+}
+
+/** Impulse's next answer after `since`, or nothing if none comes within the wait or the call ends. */
+function answerAfter(since: string): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    let done = false
+    let off = () => undefined as void
+    const finish = (text: string | undefined) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      off()
+      stopWaiting = undefined
+      resolve(text)
+    }
+    const look = async () => {
+      const reply = (await messages.recent(4)).find((x) => x.sender === 'impulse' && x.at > since)
+      if (reply) finish(reply.text)
+    }
+    off = onLive((e) => void ((e.t === 'thread' || e.t === 'ready') && look().catch(() => undefined)))
+    const timer = setTimeout(() => finish(undefined), ANSWER_WAIT_MS)
+    stopWaiting = () => finish(undefined)
+    void look().catch(() => undefined)
+  })
 }
 
 /** Sends what was said as a message, waits for Impulse's answer, and reads it out. */
 async function send(words: string) {
   recognition()?.ExpoSpeechRecognitionModule.stop()
-  set('thinking', words)
-  const before = new Date().toISOString()
-  await handle('POST', '/chat/send', { id: `call-${Date.now()}`, text: words })
-  const answer = await new Promise<string>((resolve) => {
-    const look = async () => {
-      const recent = await messages.recent(4)
-      const reply = recent.find((x) => x.sender === 'impulse' && x.at > before)
-      if (reply) {
-        offLive?.()
-        resolve(reply.text)
-      }
-    }
-    offLive = onLive((e) => void ((e.t === 'thread' || e.t === 'ready') && look()))
-  })
-  if ((at as TalkAt) === 'off') return
-  set('speaking', words)
-  Speech.speak(answer.replace(/https?:\/\/\S+/g, 'the link in the chat'), { language: lang(), onDone: () => (at === 'speaking' ? listen() : undefined), onStopped: () => undefined })
+  set({ at: 'thinking', heard: words })
+  const since = new Date().toISOString()
+  await handle('POST', '/chat/send', { id: `call-${Date.now()}`, text: words }, undefined)
+  const answer = await answerAfter(since)
+  if (now.at === 'off') return
+  set({ at: 'speaking' })
+  const out = answer === undefined ? STILL_THINKING : answer.replace(/https?:\/\/\S+/g, 'the link in the chat')
+  Speech.speak(out, { language: lang(), onDone: () => (now.at === 'speaking' ? listen() : undefined) })
 }
 
-/** Stops listening for a moment, or listens again. */
+/** Stops listening, or listens again. An answer on its way is still read out. */
 export function muteTalk(muted: boolean) {
+  if (now.at === 'off' || now.at === 'cannot' || now.at === 'denied') return
+  set({ muted })
   if (muted) {
     recognition()?.ExpoSpeechRecognitionModule.abort()
-    Speech.stop()
-    set('muted', '')
-  } else listen()
+    if (now.at === 'listening') set({ heard: '' })
+  } else if (now.at === 'listening') listen()
 }
 
 /** Ends the call. */
 export function endTalk() {
-  set('off', '')
-  offLive?.()
+  set({ at: 'off', heard: '', muted: false })
+  stopWaiting?.()
   Speech.stop()
   recognition()?.ExpoSpeechRecognitionModule.abort()
   subs.forEach((s) => s.remove())

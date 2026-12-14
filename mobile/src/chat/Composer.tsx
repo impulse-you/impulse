@@ -11,7 +11,7 @@
 // person's own Send sends it (voice-steps.ts is the rule). A note shorter than a breath is not sent.
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import { AppState, BackHandler, Dimensions, Keyboard, Linking, Pressable, ScrollView, TextInput, View } from 'react-native'
-import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus, useAudioRecorder, useAudioRecorderState } from 'expo-audio'
+import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
 import * as Haptics from 'expo-haptics'
 import { Image } from 'expo-image'
 import { ArrowUp, FileText, Mic, Pause, Play, Plus, Square, X } from 'lucide-react-native'
@@ -24,14 +24,12 @@ import { T } from '../ui/kit'
 import { AttachMenu, type Attach } from './AttachMenu'
 import { bars } from './bars'
 import { level, MAX_SECONDS, shape, worthKeeping } from './voice-shape'
-import { askToListen, canListen, useSpeechRecorder } from '@/local/voice/recorder'
+import { askToListen, useSpeechRecorder } from '@/local/voice/recorder'
 import { voiceStep, type VoiceAt, type VoiceDo, type VoiceEvent } from './voice-steps'
 import { RADIUS } from '@shared/tokens'
 
-/** The longest message the server takes (src/web/chat.ts). */
+/** The longest message one send takes. */
 export const MAX_TEXT = 4000
-/** Speech, not music: one channel at a rate and size that keep a ten minute note small. */
-const VOICE = { ...RecordingPresets.HIGH_QUALITY, sampleRate: 22050, numberOfChannels: 1, bitRate: 32000, isMeteringEnabled: true }
 /** How a line ends when a tap on it opens the phone's settings for Impulse. */
 const TO_SETTINGS = 'Tap here to allow it in Settings.'
 /** How many moments of loudness the bar draws while a note is being spoken. */
@@ -66,14 +64,9 @@ export function Composer({ thread, onSend, onVoice, above, focus = 0 }: { /** Ea
   }, [key, text])
 
   // ---- A voice note ---------------------------------------------------------------------------------------
-  // Where the phone can, a note is recorded through its own speech recognition, which also gives the words Impulse
-  // reads (local/voice/recorder.ts). Expo Go has none: there expo-audio records it, with no words.
-  const audio = useAudioRecorder(VOICE)
-  const audioState = useAudioRecorderState(audio, 100)
-  const speech = useSpeechRecorder()
-  const listens = canListen()
-  const recorder = listens ? speech.recorder : audio
-  const state = listens ? speech.state : audioState
+  // A note is recorded through the phone's own speech recognition, which also gives the words Impulse reads
+  // (local/voice/recorder.ts). Expo Go has none, so there the chat takes no voice notes (Conversation.tsx).
+  const { recorder, state } = useSpeechRecorder()
   const [at, setAt] = useState<VoiceAt>('idle')
   const atRef = useRef<VoiceAt>('idle')
   /** The note that was stopped and is waiting to be played, sent or thrown away. */
@@ -115,7 +108,7 @@ export function Composer({ thread, onSend, onVoice, above, focus = 0 }: { /** Ea
     await recorder.stop().catch(() => undefined)
     await setAudioModeAsync({ allowsRecording: false }).catch(() => undefined)
     const uri = recorder.uri
-    const got = uri ? { uri, seconds: Math.round(seconds * 10) / 10, waveform: shape(levels.current), ...(listens ? { transcript: speech.recorder.transcript } : {}) } : undefined
+    const got = uri ? { uri, seconds: Math.round(seconds * 10) / 10, waveform: shape(levels.current), transcript: recorder.transcript } : undefined
     levels.current = []
     length.current = 0
     return got
@@ -155,7 +148,7 @@ export function Composer({ thread, onSend, onVoice, above, focus = 0 }: { /** Ea
     starting.current = true
     wanted.current = undefined
     try {
-      const p = listens ? await askToListen() : await AudioModule.requestRecordingPermissionsAsync()
+      const p = await askToListen()
       if (!p.granted) {
         starting.current = false
         on('refused')

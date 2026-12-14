@@ -7,7 +7,8 @@ import { kept } from '@/lib/store'
 
 export async function redirectSystemPath({ path }: { path: string; initial: boolean }): Promise<string> {
   try {
-    const code = path.match(/^\/?(?:impulse:\/\/)?([cm])\/([A-Za-z0-9\-_.]+)/)
+    // A code is long (a key, or a sealed message): a short path like /c/1 is one of the web's pages, never a code.
+    const code = path.match(/^\/?(?:impulse:\/\/)?([cm])\/([A-Za-z0-9\-_.]{40,})$/)
     if (code) {
       await kept.set(INCOMING, `impulse://${code[1]}/${code[2]}`)
       return '/'
