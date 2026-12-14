@@ -152,11 +152,10 @@ test('messages are stored with the right sender, and a turn is never answered tw
   expect((await messages.page()).items.find((m) => m.cid === id)?.readAt).toBeTruthy()
 })
 
-test('until it knows their name, Impulse listens for it, in the work lane, after answering', async () => {
+test('until it knows their name, Impulse listens for it before answering, so the answer knows it', async () => {
   await profile.set({ name: null })
-  model.more('{"kind":"talk"}', 'Lovely to meet you, Priya!', '{"name":"Priya"}')
+  model.more('{"name":"Priya"}', '{"kind":"talk"}', 'Lovely to meet you, Priya!')
   await say("I'm Priya")
-  await new Promise((r) => setTimeout(r, 10))
   expect((await profile.get())?.name).toBe('Priya')
-  expect(model.asked.at(-1)?.lane).toBe('work')
+  expect(model.asked[2]?.prompt).toContain('Their name is Priya.')
 })

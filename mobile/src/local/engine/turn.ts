@@ -59,6 +59,7 @@ export async function answer(messageId: string): Promise<void> {
     }
     const recent = (await messages.recent(5, m.topicId)).filter((x) => x.id !== messageId).map((x) => `${x.sender === 'me' ? 'Them' : 'You'}: ${cut(x.text, 300)}`).join('\n')
     const text = m.text || (m.files.length ? `(they sent ${m.files.map((f) => f.name ?? 'a file').join(', ')})` : '')
+    await listenForName(model, text).catch(() => undefined)
     const r = await withRetry(() => route(model, text, recent))
     const said = await withRetry(() => skillFor(r.kind)({ model, text, messageId, topicId: m.topicId, route: r }))
     await say(said, m.topicId)
@@ -86,13 +87,18 @@ async function withRetry<T>(f: () => Promise<T>, tries = 3): Promise<T> {
 }
 
 /** After an answer, in the work lane: notes, the summary, a thread's name. */
+/**
+ * Until Impulse knows the person's name (there is no account to read it from), it listens for it, before it answers,
+ * so the answer already knows it. Asked only while the name is unknown, so it costs one short call, once.
+ */
+export async function listenForName(model: LocalModel, text: string): Promise<void> {
+  if ((await profile.get())?.name || text.trim().length > 200) return
+  const r = await askJson<{ name: string }>(model, { system: 'If the person says what their name is or what to call them in this message, give that name, as they wrote it. Otherwise give an empty name. Answer in JSON.', prompt: `They wrote: ${text}`, schema: { type: 'object', properties: { name: { type: 'string', maxLength: 60 } }, required: ['name'], additionalProperties: false }, maxTokens: 30, lane: 'chat' })
+  const name = r.name.trim()
+  if (name && name.length <= 60 && !/\d/.test(name)) await profile.set({ name })
+}
+
 export async function afterTurn(model: LocalModel, text: string, learn = true): Promise<void> {
-  // Until Impulse knows the person's name (it has no account to read it from), it listens for it.
-  if (!(await profile.get())?.name && text.trim().length <= 200) {
-    const r = await askJson<{ name: string }>(model, { system: 'If the person says what their name is or what to call them in this message, give that name, as they wrote it. Otherwise give an empty name. Answer in JSON.', prompt: `They wrote: ${text}`, schema: { type: 'object', properties: { name: { type: 'string', maxLength: 60 } }, required: ['name'], additionalProperties: false }, maxTokens: 30, lane: 'work' })
-    const name = r.name.trim()
-    if (name && name.length <= 60 && !/\d/.test(name)) await profile.set({ name })
-  }
   if (learn && text.trim().length >= 15) {
     const r = await askJson<{ notes: Array<{ kind: string; subject?: string; text: string; basis: 'said' | 'inferred' }> }>(model, { system: LEARN_RULE, prompt: `They wrote: ${cut(text, 2000)}`, schema: LEARN_SCHEMA, maxTokens: 300, lane: 'work' })
     for (const n of r.notes) await notes.keep({ kind: n.kind, subject: n.subject ?? null, text: n.text, basis: n.basis })

@@ -33,7 +33,7 @@ Kinds:
 For a task, give a short title (three to six words) and the goal: everything they asked for, in full, in their words.`
 
 /** Writing a reply in the conversation. */
-export const TALK_RULE = 'Reply to the message they just sent, as Impulse, using what you know about them below when it helps. Write only the reply.'
+export const TALK_RULE = 'Reply to the message they just sent, as Impulse, using what you know about them below when it helps. Never repeat what you already said in the last messages, and never ask for something they have already told you. Write only the reply.'
 
 /** Keeping what they asked you to remember. */
 export const REMEMBER_RULE = `They asked you to keep something about them. Write each thing as a short note in the third person ("Likes oat milk in coffee"), with its kind: preference, fact, person (someone in their life), goal, or rule (how they want you to work). Then a short reply saying you will remember it. Answer in JSON.`
