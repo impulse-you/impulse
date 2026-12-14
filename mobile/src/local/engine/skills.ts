@@ -3,12 +3,13 @@
 // answers at once; anything that deletes asks first (rules/gate.ts).
 import type { ChatCard } from '@shared/chat'
 import { nextRun } from '@shared/cron'
-import { cancelNotify, notifyAt } from '@/lib/notify'
+import { cancelNotify } from '@/lib/notify'
 import { notes, profile, schedules, type StoredNote } from '../db/repo'
 import { askJson } from '../model/ask'
 import type { LocalModel } from '../model/types'
 import { askYes, onYes } from '../rules/gate'
 import { startTask } from '../work/runner'
+import { armReminders } from '../reminders'
 import { fit, roomFor } from './budget'
 import { gather } from './context'
 import { REMEMBER_RULE, REMEMBER_SCHEMA, TALK_RULE, VOICE } from './prompts'
@@ -89,8 +90,8 @@ const remind: SkillFn = async (t) => {
   const first = timeOf(r.when, now) ?? timeOf(t.text, now)
   if (!first) return [{ text: 'When should I remind you?' }]
   const cron = cronOf(first, r.repeat)
-  const id = await schedules.add({ what: 'reminder', words: r.what, setBy: 'person', at: first.toISOString(), cron: cron ?? null, nextAt: first.toISOString() })
-  await schedules.setNotification(id, (await notifyAt({ body: r.what, at: first, theirs: true })) ?? null)
+  await schedules.add({ what: 'reminder', words: r.what, setBy: 'person', at: first.toISOString(), cron: cron ?? null, nextAt: first.toISOString() })
+  await armReminders(now)
   return [{ text: `Sure, I'll remind you ${whenLabel(first, now, r.repeat)}.` }]
 }
 

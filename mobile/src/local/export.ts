@@ -4,6 +4,9 @@
 import { Directory, File, Paths } from 'expo-file-system'
 import * as Sharing from 'expo-sharing'
 import { db } from './db/sql'
+import { cancelNotify } from '@/lib/notify'
+import { schedules } from './db/repo'
+import { armReminders } from './reminders'
 import { route } from './routes'
 
 /** The tables a copy carries, and the columns it may restore into each. */
@@ -26,11 +29,19 @@ export async function makeCopy(): Promise<Copy> {
   return { impulse: 'copy', version: COPY_VERSION, at: new Date().toISOString(), tables }
 }
 
-/** Takes a copy back in place of what is here. Checks its shape first, and changes nothing unless all of it fits. */
+/** What a task that was under way on the other phone came to: its place there does not travel in a copy. */
+export const MOVED = 'This was under way on your other phone. Ask me again here and I will carry on.'
+
+/**
+ * Takes a copy back in place of what is here. Checks its shape first, and changes nothing unless all of it fits.
+ * This phone's reminders are taken back from its notifications and the copy's are handed to them, and work that was
+ * under way on the other phone is ended with a line saying so, since where it had got to stayed there.
+ */
 export async function restoreCopy(c: unknown): Promise<number> {
   const copy = c as Partial<Copy>
   if (copy?.impulse !== 'copy' || copy.version !== COPY_VERSION || !copy.tables || typeof copy.tables !== 'object') throw new Error('That file is not a copy of Impulse from this version of the app.')
   let rows = 0
+  const before = await schedules.active()
   await db().tx(async () => {
     for (const [t, cols] of Object.entries(TABLES)) {
       const list = copy.tables![t]
@@ -42,7 +53,10 @@ export async function restoreCopy(c: unknown): Promise<number> {
         rows++
       }
     }
+    await db().run("update tasks set status = 'failed', result = ?, waiting_for = null where status in ('running', 'waiting_on_user')", [MOVED])
   })
+  for (const s of before) await cancelNotify(s.notification)
+  await armReminders()
   return rows
 }
 

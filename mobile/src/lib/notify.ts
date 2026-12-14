@@ -90,8 +90,9 @@ export async function notifyAt(o: { title?: string; body: string; at?: Date; the
   })
 }
 
+/** Cancels one notification, or several kept as one value joined by commas (a repeating reminder's next few). */
 export async function cancelNotify(id: string | null | undefined): Promise<void> {
-  if (id) await notifications()?.cancelScheduledNotificationAsync(id).catch(() => undefined)
+  for (const one of (id ?? '').split(',').filter(Boolean)) await notifications()?.cancelScheduledNotificationAsync(one).catch(() => undefined)
 }
 
 export async function cancelAllNotify(): Promise<void> {

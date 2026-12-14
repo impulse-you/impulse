@@ -66,6 +66,8 @@ export function resume() {
     const { theModel } = await import('./model')
     const { learnFromMail } = await import('./connect/sync')
     const { maybeBrief, scheduleBriefNotice } = await import('./brief')
+    const { armReminders } = await import('./reminders')
+    await armReminders().catch(() => undefined)
     const m = await theModel()
     await scheduleBriefNotice().catch(() => undefined)
     if (m) await maybeBrief(m).catch(() => undefined)
