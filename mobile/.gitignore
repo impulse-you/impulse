@@ -42,3 +42,6 @@ example
 /ios
 /android
 dist-web/
+
+# Build output of the app's own native modules.
+modules/*/android/build/
