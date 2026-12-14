@@ -17,6 +17,13 @@ export function setModel(m: LocalModel | undefined) {
   current = m
 }
 
+/** Lets go of the model in memory (erasing everything deletes its file next). */
+export async function releaseModel(): Promise<void> {
+  const m = current
+  current = undefined
+  await m?.release?.().catch(() => undefined)
+}
+
 /** Where the model runs on this build. */
 export function engine(): Engine {
   return engineFor({ os: Platform.OS, expoGo: isRunningInExpoGo(), dev: __DEV__, devUrl: process.env.EXPO_PUBLIC_DEV_MODEL_URL })

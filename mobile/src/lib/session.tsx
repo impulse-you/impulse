@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { Me } from '@shared/me'
 import { api } from './api'
 import { erase } from '@/local/erase'
+import { check } from '@/local/setup'
 
 export interface Session {
   /** 'loading' until what the phone keeps has been opened. */
@@ -39,6 +40,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       await erase()
       qc.clear()
       setMe(undefined)
+      // The model went with everything else: the app opens on the setup screen again.
+      await check()
       await load().catch(() => undefined)
     },
     refresh: load,

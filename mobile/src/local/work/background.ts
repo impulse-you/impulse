@@ -14,6 +14,7 @@ interface Native {
   update(text: string, done: number, total: number): Promise<void>
   stop(): Promise<void>
   sleep(ms: number): Promise<void>
+  forgetBrowser?(): Promise<void>
   addListener?(event: 'expired', f: () => void): { remove(): void }
 }
 
@@ -52,4 +53,10 @@ export function wait(ms: number): Promise<void> {
   const n = native()
   if (n) return n.sleep(ms)
   return new Promise((r) => setTimeout(r, ms))
+}
+
+/** Every site's cookies and stored data in the browser Impulse works in, forgotten (erasing everything). Expo Go's
+ * browser belongs to Expo Go, which keeps it. */
+export async function forgetBrowser(): Promise<void> {
+  await native()?.forgetBrowser?.()
 }

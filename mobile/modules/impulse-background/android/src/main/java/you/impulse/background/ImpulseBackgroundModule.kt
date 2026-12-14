@@ -3,6 +3,8 @@ package you.impulse.background
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.webkit.CookieManager
+import android.webkit.WebStorage
 import androidx.core.content.ContextCompat
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
@@ -50,6 +52,15 @@ class ImpulseBackgroundModule : Module() {
 
     AsyncFunction("sleep") { ms: Double, promise: Promise ->
       main.postDelayed({ promise.resolve(null) }, ms.toLong().coerceAtLeast(0))
+    }
+
+    // Erasing everything: the browser Impulse works in forgets every site's cookies and stored data, so no login is
+    // left behind. Done on the main thread, where Android's web view keeps them.
+    AsyncFunction("forgetBrowser") { promise: Promise ->
+      main.post {
+        WebStorage.getInstance().deleteAllData()
+        CookieManager.getInstance().removeAllCookies { CookieManager.getInstance().flush(); promise.resolve(null) }
+      }
     }
   }
 }

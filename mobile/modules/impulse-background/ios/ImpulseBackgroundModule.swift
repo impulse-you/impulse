@@ -1,5 +1,6 @@
 import BackgroundTasks
 import ExpoModulesCore
+import WebKit
 
 // Keeps Impulse's work going after the person leaves the app, as far as iOS allows: a continued processing task
 // (iOS 26 and later) that the person's own request started. iOS shows its progress in the system's own view, may slow
@@ -36,6 +37,17 @@ public class ImpulseBackgroundModule: Module {
     AsyncFunction("sleep") { (ms: Double, promise: Promise) in
       DispatchQueue.main.asyncAfter(deadline: .now() + max(ms, 0) / 1000) {
         promise.resolve(nil)
+      }
+    }
+
+    // Erasing everything: the browser Impulse works in forgets every site's cookies and stored data, so no login is
+    // left behind.
+    AsyncFunction("forgetBrowser") { (promise: Promise) in
+      DispatchQueue.main.async {
+        let store = WKWebsiteDataStore.default()
+        store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {
+          promise.resolve(nil)
+        }
       }
     }
   }
