@@ -121,7 +121,10 @@ export async function nextOf(cron: string, after: Date): Promise<Date | undefine
 
 /** Real work: a task that runs in the background. The chat answers at once with its card. */
 const task: SkillFn = async (t) => {
-  const goal = t.route.goal?.trim() || t.text
+  // The model writes the goal in its own words, which may leave out a link they gave: the links go with it.
+  const said = t.route.goal?.trim() || t.text
+  const lost = (t.text.match(/https?:\/\/\S+/g) ?? []).filter((u) => !said.includes(u))
+  const goal = lost.length ? `${said} ${lost.join(' ')}` : said
   const title = t.route.title?.trim() || goal.split(/\s+/).slice(0, 6).join(' ')
   const kind = /\b(email|mail|message|text|send|reply|write to)\b/i.test(goal) ? 'mail' : /\b(order|buy|book|reserve|purchase|sign up|fill|apply|cancel my|website|site|cart|checkout)\b/i.test(goal) ? 'browse' : /\b(plan|itinerary|trip|schedule)\b/i.test(goal) ? 'plan' : 'research'
   const id = await startTask({ title, goal, kind, messageId: t.messageId })

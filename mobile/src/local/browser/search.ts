@@ -51,7 +51,29 @@ export function passages(text: string, question: string, max: number): string {
 export interface Found { question: string; sources: Array<{ title: string; url: string; text: string }>; captcha?: boolean }
 
 /** Searches and reads: the query, the results, up to three pages' passages on the question. */
+/** The web addresses a request names, at most three: those pages are read, not searched for. */
+export const linksIn = (text: string) => [...new Set(text.match(/https?:\/\/[^\s<>"')\]]+/g) ?? [])].map((u) => u.replace(/[.,;:!?]+$/, '')).slice(0, 3)
+
+/** Reads the pages a request links to, keeping what matches it. */
+async function readLinks(model: LocalModel, question: string, links: string[], signal?: AbortSignal): Promise<Found> {
+  const sources: Found['sources'] = []
+  const each = Math.floor((roomFor(model.window, 600) - 2000) / links.length)
+  for (const url of links) {
+    if (signal?.aborted) throw new ModelError('stopped', 'Paused.')
+    try {
+      await open(url)
+      const page = await run<{ title: string; text: string }>(PAGE_TEXT)
+      sources.push({ title: page.title || new URL(url).host, url, text: passages(page.text, question, each) })
+    } catch {
+      sources.push({ title: url, url, text: '(This page could not be read.)' })
+    }
+  }
+  return { question, sources }
+}
+
 export async function findOut(model: LocalModel, question: string, signal?: AbortSignal): Promise<Found> {
+  const links = linksIn(question)
+  if (links.length) return readLinks(model, question, links, signal)
   const q = await askJson<{ query: string }>(model, {
     system: 'Write the web search query that best finds the answer, in a few words, the way a person types it into a search box. Answer in JSON.',
     prompt: `It is ${new Date().toDateString()}.\n\nWhat they want: ${cut(question, 1500)}`,
@@ -105,7 +127,7 @@ export async function answerFrom(model: LocalModel, found: Found, rule: string, 
   const read = found.sources.map((s, i) => `[${i + 1}] ${s.title} (${s.url})\n${s.text}`).join('\n\n')
   const prompt = fit([g.parts[0]!, g.parts[2]!, { title: 'What you found on the web', text: read || '(nothing found)', max: 20000 }, { title: 'What they asked', text: found.question, max: 2000, keep: true }, { text: rule, max: 600, keep: true }], roomFor(model.window, maxTokens) - VOICE.length)
   const text = tidy(await model.ask({ system: VOICE, prompt, maxTokens, temperature: 0.3, lane: 'work' }))
-  const links = found.sources.map((s) => s.url)
+  const links = found.sources.map((s) => s.url).filter(Boolean)
   return links.length ? `${text}\n\n${links.slice(0, 3).join('\n')}` : text
 }
 

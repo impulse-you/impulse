@@ -4,7 +4,9 @@
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dirname, join } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { ACT, PAGE_TEXT, READ_PAGE, READ_RESULTS, SETTLE } from '../src/local/browser/scripts.ts'
+import { PDFJS, pdfSteps } from '../src/local/files/pdf.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const require = createRequire(join(here, '../../package.json'))
@@ -72,6 +74,18 @@ for (const [name, engine, device] of [['iPhone', webkit, devices['iPhone 15']], 
     await p.waitForTimeout(2000)
     found = await p.evaluate(READ_RESULTS)
     say(`${name}: a live search on Bing reads results with real addresses`, found.results.length >= 3 && found.results.every((x) => /^https?:\/\//.test(x.url) && !x.url.includes('bing.com/ck')))
+
+    // A PDF read as the phone reads one: pdf.js loaded from its pinned address and checked against its hash, the
+    // file handed over in parts, and each page's text read back.
+    await p.goto(PDFJS.home)
+    const steps = pdfSteps(readFileSync(join(here, 'fixtures', 'bill.pdf')).toString('base64'))
+    for (const step of steps.slice(0, -1)) await p.evaluate(step)
+    const pdf = await p.evaluate(steps.at(-1))
+    say(`${name}: a PDF's pages are read in the page with pdf.js`, pdf.total === 2 && pdf.pages[1].includes('Amount due 42.50 EUR by 1 March 2027'))
+    // pdf.js altered on its way is refused: the browser runs nothing whose hash is not the pinned one.
+    await p.goto(PDFJS.home)
+    const tampered = steps[0].replace(PDFJS.lib.integrity, 'sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')
+    say(`${name}: pdf.js that does not match its hash is not run`, await p.evaluate(tampered).then(() => false, () => true))
   }
   await browser.close()
 }
