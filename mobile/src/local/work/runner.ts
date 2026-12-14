@@ -93,7 +93,9 @@ async function runOne(t: Task): Promise<boolean> {
 /** Ends a task and says what it came to, in the chat and, when the app is not in front, as a notification. */
 export async function finish(t: Task, out: WorkerResult): Promise<void> {
   await tasks.set(t.id, { status: out.failed ? 'failed' : 'done', result: out.result, waitingFor: null })
-  await messages.add({ sender: 'impulse', text: out.result, card: { kind: 'task', task: t.id } })
+  // What it came to is said in words. The task's card is already in the chat where it was asked for, and a card is
+  // drawn in place of its message's words, so a second one here would hide them.
+  await messages.add({ sender: 'impulse', text: out.result })
   emitLive({ t: 'thread', id: 'impulse' })
   emitLive({ t: 'list' })
   if (AppState.currentState !== 'active') {
