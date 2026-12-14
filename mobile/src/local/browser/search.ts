@@ -1,8 +1,10 @@
 // Searching the web from the phone, as a fixed procedure that code runs and the model helps with three small jobs:
-// it writes the query, picks up to three results, and answers from the passages code took from those pages. The
-// results page is DuckDuckGo's plain one, which needs no key; one reader knows its layout, and a general one ranks any
-// page's outbound links, so a change of layout weakens the search without breaking it. A page with a human check is
-// handed to the person, like any other.
+// it writes the query, picks up to three results, and answers from the passages code took from those pages. No key
+// is needed: the person's own browser opens a results page as they would. Google comes first, then Bing, Brave and
+// DuckDuckGo, each tried when the one before shows a human check or nothing. Google and DuckDuckGo refuse many
+// browsers that are not a person's own (2026-12-15), so a page that showed a check is skipped for the rest of the day.
+// The reader knows Google's, Bing's and DuckDuckGo's layouts, and falls back to any page's outbound links, so a change
+// of layout weakens the search without breaking it.
 import { queryWords } from '@shared/terms'
 import { askJson } from '../model/ask'
 import { theModel } from '../model'
@@ -13,30 +15,18 @@ import { VOICE } from '../engine/prompts'
 import { tidy } from '../engine/skills'
 import { fit } from '../engine/budget'
 import { claim, open, release, run } from './driver'
-import { PAGE_TEXT } from './scripts'
-import type { Task } from '../db/repo'
+import { PAGE_TEXT, READ_RESULTS } from './scripts'
+import { settings, type Task } from '../db/repo'
 import type { WorkerResult } from '../work/runner'
 
 export interface Result { title: string; url: string; snippet: string }
 
-export const SEARCH_URL = (q: string) => `https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`
-
-/** Reads a results page: DuckDuckGo's own layout first, else any page's links that lead elsewhere. */
-export const READ_RESULTS = `(() => {
-  const clean = (t) => String(t || '').replace(/\\s+/g, ' ').trim();
-  const real = (href) => { try { const u = new URL(href, location.href); const to = u.searchParams.get('uddg'); return to ? decodeURIComponent(to) : u.href; } catch (e) { return ''; } };
-  let out = Array.from(document.querySelectorAll('.result')).map((r) => {
-    const a = r.querySelector('a.result__a');
-    return a ? { title: clean(a.innerText), url: real(a.getAttribute('href')), snippet: clean(r.querySelector('.result__snippet')?.innerText) } : null;
-  }).filter((x) => x && x.url && !/duckduckgo\\.com\\/y\\.js/.test(x.url));
-  if (!out.length) {
-    const host = location.host;
-    out = Array.from(document.querySelectorAll('a[href]')).map((a) => ({ title: clean(a.innerText), url: real(a.getAttribute('href')), snippet: clean(a.closest('li,div,article')?.innerText).slice(0, 300) }))
-      .filter((x) => x.title.length > 15 && /^https?:/.test(x.url) && !x.url.includes(host));
-  }
-  const seen = new Set();
-  return { captcha: /are you a (human|robot)|unusual traffic|anomaly/i.test(document.body ? document.body.innerText.slice(0, 2000) : ''), results: out.filter((x) => !seen.has(x.url) && seen.add(x.url)).slice(0, 10) };
-})()`
+export const SEARCH_URLS = [
+  (q: string) => `https://www.google.com/search?q=${encodeURIComponent(q)}`,
+  (q: string) => `https://www.bing.com/search?q=${encodeURIComponent(q)}`,
+  (q: string) => `https://search.brave.com/search?q=${encodeURIComponent(q)}`,
+  (q: string) => `https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`,
+]
 
 /** The paragraphs of a page most about the question, within `max` characters, in the page's order. */
 export function passages(text: string, question: string, max: number): string {
@@ -69,10 +59,21 @@ export async function findOut(model: LocalModel, question: string, signal?: Abor
     maxTokens: 60,
     lane: 'work',
   })
-  await open(SEARCH_URL(q.query))
-  const r = await run<{ captcha: boolean; results: Result[] }>(READ_RESULTS)
-  if (r.captcha) return { question, sources: [], captcha: true }
-  if (!r.results.length) return { question, sources: [] }
+  let r: { captcha: boolean; results: Result[] } = { captcha: false, results: [] }
+  let checked = false
+  const today = new Date().toISOString().slice(0, 10)
+  for (const url of SEARCH_URLS) {
+    const host = new URL(url('x')).host
+    if ((await settings.get(`search:checked:${host}`)) === today) continue
+    await open(url(q.query))
+    r = await run<{ captcha: boolean; results: Result[] }>(READ_RESULTS).catch(() => ({ captcha: false, results: [] }))
+    if (r.results.length) break
+    if (r.captcha) {
+      checked = true
+      await settings.set(`search:checked:${host}`, today)
+    }
+  }
+  if (!r.results.length) return { question, sources: [], ...(checked ? { captcha: true } : {}) }
   const list = r.results.map((x, i) => `${i + 1}. ${x.title} (${new URL(x.url).host})\n${cut(x.snippet, 200)}`).join('\n')
   const picked = await askJson<{ picks: number[] }>(model, {
     system: 'Pick the search results most likely to answer the question, best first, at most three. Prefer official and well known sources. Answer in JSON with their numbers.',

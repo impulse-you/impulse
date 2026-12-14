@@ -188,3 +188,34 @@ export function wrapForWebView(id: string, body: string): string {
   catch (e) { send({ error: String(e && e.message || e) }); }
 })(); true;`
 }
+
+/** Reads a results page: DuckDuckGo's own layout first, else any page's links that lead elsewhere. */
+export const READ_RESULTS = `(() => {
+  const clean = (t) => String(t || '').replace(/\\s+/g, ' ').trim();
+  const real = (href) => {
+    try {
+      const u = new URL(href, location.href);
+      const ddg = u.searchParams.get('uddg');
+      if (ddg) return decodeURIComponent(ddg);
+      const google = u.pathname === '/url' && (u.searchParams.get('q') || u.searchParams.get('url'));
+      if (google && /^https?:/.test(google)) return google;
+      const bing = u.host.endsWith('bing.com') && u.searchParams.get('u');
+      if (bing && bing.startsWith('a1')) return atob(bing.slice(2).replace(/-/g, '+').replace(/_/g, '/'));
+      return u.href;
+    } catch (e) { return ''; }
+  };
+  const pick = (sel, title, snippet) => Array.from(document.querySelectorAll(sel)).map((r) => {
+    const a = r.querySelector(title);
+    return a ? { title: clean(a.innerText), url: real(a.getAttribute('href')), snippet: clean(r.querySelector(snippet)?.innerText) } : null;
+  }).filter((x) => x && /^https?:/.test(x.url) && !/duckduckgo\\.com\\/y\\.js|bing\\.com\\/aclick/.test(x.url));
+  let out = Array.from(document.querySelectorAll('#search a[href]:has(h3), #rso a[href]:has(h3)')).map((a) => ({ title: clean(a.querySelector('h3').innerText), url: real(a.getAttribute('href')), snippet: clean(a.closest('[data-hveid], .g, .MjjYud')?.innerText).slice(0, 300) })).filter((x) => /^https?:/.test(x.url) && !/google\\.com/.test(new URL(x.url).host));
+  if (!out.length) out = pick('#b_results li.b_algo', 'h2 a', '.b_caption p, p');
+  if (!out.length) out = pick('.result', 'a.result__a', '.result__snippet');
+  if (!out.length) {
+    const host = location.host;
+    out = Array.from(document.querySelectorAll('a[href]')).map((a) => ({ title: clean(a.innerText), url: real(a.getAttribute('href')), snippet: clean(a.closest('li,div,article')?.innerText).slice(0, 300) }))
+      .filter((x) => x.title.length > 15 && /^https?:/.test(x.url) && !x.url.includes(host));
+  }
+  const seen = new Set();
+  return { captcha: /\\/sorry\\//.test(location.pathname) || /are you a (human|robot)|unusual traffic|anomaly/i.test(document.body ? document.body.innerText.slice(0, 2000) : ''), results: out.filter((x) => !seen.has(x.url) && seen.add(x.url)).slice(0, 10) };
+})()`

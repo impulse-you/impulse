@@ -4,7 +4,7 @@
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dirname, join } from 'node:path'
-import { ACT, PAGE_TEXT, READ_PAGE, SETTLE } from '../src/local/browser/scripts.ts'
+import { ACT, PAGE_TEXT, READ_PAGE, READ_RESULTS, SETTLE } from '../src/local/browser/scripts.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const require = createRequire(join(here, '../../package.json'))
@@ -60,6 +60,19 @@ for (const [name, engine, device] of [['iPhone', webkit, devices['iPhone 15']], 
   r = await read()
   await act({ do: 'type', id: r.items.find((i) => i.label === 'City').id, text: 'Lisbon' })
   say(`${name}: a field a page keeps its own value for hears the typing`, (await p.evaluate(PAGE_TEXT)).text.includes('You typed Lisbon'))
+  await p.goto(page('google'))
+  let found = await p.evaluate(READ_RESULTS)
+  say(`${name}: Google's results are read with their real addresses, and its own pages left out`, JSON.stringify(found.results.map((x) => x.url)) === JSON.stringify(['https://www.moma.org/visit', 'https://en.wikipedia.org/wiki/Museum_of_Modern_Art']))
+  await p.goto(page('sorry'))
+  found = await p.evaluate(READ_RESULTS)
+  say(`${name}: a results page that checks for a person is noticed`, found.captcha === true && found.results.length === 0)
+  // A real search, only with IMPULSE_LIVE=1 (it reaches Bing): the first results page Impulse tries answers results.
+  if (process.env.IMPULSE_LIVE === '1') {
+    await p.goto('https://www.bing.com/search?q=museum%20of%20modern%20art%20opening%20hours', { waitUntil: 'domcontentloaded' })
+    await p.waitForTimeout(2000)
+    found = await p.evaluate(READ_RESULTS)
+    say(`${name}: a live search on Bing reads results with real addresses`, found.results.length >= 3 && found.results.every((x) => /^https?:\/\//.test(x.url) && !x.url.includes('bing.com/ck')))
+  }
   await browser.close()
 }
 process.exit(failed ? 1 : 0)
