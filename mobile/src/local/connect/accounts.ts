@@ -4,7 +4,7 @@
 // not offered.
 import * as SecureStore from 'expo-secure-store'
 import { accounts, notes, type Account } from '../db/repo'
-import { onErase } from '../erase'
+import { onErase } from '../erasers'
 import { route } from '../routes'
 
 export interface Tokens { access: string; refresh?: string | undefined; expiresAt?: number | undefined }

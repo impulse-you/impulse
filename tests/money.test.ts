@@ -2,7 +2,7 @@
 // it is clearly in the limit's own currency, so a dollar of one country is never taken for another's.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { currencyInfo, currencyOfCountry, limitCurrency, moneyIn, priceOf } from '../src/money.ts'
+import { ISO_CURRENCIES, currencyInfo, currencyOfCountry, limitCurrency, moneyIn, priceOf } from '../src/money.ts'
 
 test('a total is read in its own currency, by symbol or code, and anything unclear reads as nothing', () => {
   assert.deepEqual(priceOf('₹412 incl. delivery', 'INR'), { currency: 'INR', amount: 412 })
@@ -45,4 +45,8 @@ test('the limit is kept in the currency of the person’s country, with a cap th
   assert.equal(limitCurrency({ country: 'IN', autopayCurrency: null }), 'INR')
   assert.equal(limitCurrency({ country: 'DE', autopayCurrency: null }), 'USD')
   assert.equal(limitCurrency({ country: 'IN', autopayCurrency: 'EUR' }), 'EUR')
+})
+
+test('the phone keeps its own list of currency codes, the same as the engine’s where the engine has one', () => {
+  assert.deepEqual(ISO_CURRENCIES.split(' ').sort(), [...Intl.supportedValuesOf('currency')].sort())
 })

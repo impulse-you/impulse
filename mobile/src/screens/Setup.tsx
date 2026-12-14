@@ -5,6 +5,7 @@ import { AppState, View } from 'react-native'
 import { gb, SETUP } from '@shared/ondevice'
 import { RADIUS, TYPE } from '@shared/tokens'
 import { check, pauseDownload, startDownload, useSetup } from '@/local/setup'
+import { SPARE_BYTES, smallest } from '@/local/model/pick'
 import { Mark } from '@/ui/Mark'
 import { Button, Screen, T } from '@/ui/kit'
 import { F, useTheme } from '@/theme'
@@ -26,7 +27,7 @@ export default function Setup() {
         <T tone="soft" style={{ textAlign: 'center' }}>{SETUP.line}</T>
         {s.at === 'checking' || s.at === 'ready' ? <T v="small" tone="faint">{SETUP.checking}</T> : null}
         {s.at === 'none' ? <T v="small" tone="soft" style={{ textAlign: 'center' }}>{SETUP.none}</T> : null}
-        {s.at === 'cannot' ? <T tone="soft" style={{ textAlign: 'center' }}>{s.why === 'memory' ? SETUP.memory : SETUP.space('6')}</T> : null}
+        {s.at === 'cannot' ? <T tone="soft" style={{ textAlign: 'center' }}>{s.why === 'memory' ? SETUP.memory : SETUP.space(gb(smallest().bytes + SPARE_BYTES))}</T> : null}
         {s.at === 'download' || s.at === 'failed' ? (
           <View style={{ alignSelf: 'stretch', gap: 16 }}>
             <T v="small" tone="soft" style={{ textAlign: 'center' }}>{SETUP.download(gb(s.model.bytes), s.model.name)}</T>

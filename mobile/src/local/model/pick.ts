@@ -10,6 +10,9 @@ import file from './file.json'
 export type Engine = 'phone' | 'computer' | 'none'
 export type ModelFile = (typeof file.models)[number]
 
+/** The smallest model there is: what a phone needs room for at the least. */
+export const smallest = (): ModelFile => [...file.models].sort((a, b) => a.bytes - b.bytes)[0]!
+
 /** Room kept free on the phone beside the model, so the phone itself never runs out of space. */
 export const SPARE_BYTES = 1_000_000_000
 

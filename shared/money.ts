@@ -72,7 +72,10 @@ const MARKS: Array<[string, string]> = [
   ['₪', 'ILS'], ['₺', 'TRY'], ['₫', 'VND'], ['zł', 'PLN'], ['円', 'JPY'], ['元', 'CNY'], ['$', '$'], ['¥', '¥'],
 ]
 const NAMED = new Map(MARKS)
-const CODES = new Set(Intl.supportedValuesOf('currency'))
+// The engine's own list where it has one. The phone's JavaScript engine (Hermes) has no Intl.supportedValuesOf, so it
+// takes this copy of ISO 4217 as Node lists it (2026-12-15); the test holds the two equal where both exist.
+export const ISO_CURRENCIES = 'AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTN BWP BYN BZD CAD CDF CHF CLP CNY COP CRC CUC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HRK HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SLL SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VES VND VUV WST XAF XCD XCG XDR XOF XPF XSU YER ZAR ZMW ZWG ZWL'
+const CODES: ReadonlySet<string> = new Set(typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('currency') : ISO_CURRENCIES.split(' '))
 const DOLLARS = new Set(['USD', 'AUD', 'CAD', 'NZD', 'SGD', 'HKD', 'MXN'])
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 // A sign is never the end of a word ("pairs" holds no rupees), and a code is three capitals standing alone.

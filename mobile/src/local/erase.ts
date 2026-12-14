@@ -4,16 +4,14 @@
 // what they forget with onErase, so nothing of the person's is left behind.
 import { cancelAllNotify } from '@/lib/notify'
 import { kept } from '@/lib/store'
+import { erasers } from './erasers'
 import { closeLocal } from './start'
 
-const more: Array<() => Promise<void>> = []
-export function onErase(f: () => Promise<void>) {
-  more.push(f)
-}
+export { onErase } from './erasers'
 
 export async function erase(): Promise<void> {
   await cancelAllNotify()
-  for (const f of more) await f().catch(() => undefined)
+  for (const f of erasers()) await f().catch(() => undefined)
   closeLocal()
   const { deletePhoneDb } = await import('./db/expo')
   await deletePhoneDb()

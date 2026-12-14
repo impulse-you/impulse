@@ -17,7 +17,7 @@ import { Newsreader_400Regular } from '@expo-google-fonts/newsreader/400Regular'
 import { Newsreader_500Medium } from '@expo-google-fonts/newsreader/500Medium'
 import { ApiError } from '@/lib/api'
 import { SessionProvider, useSession } from '@/lib/session'
-import { useSetup } from '@/local/setup'
+import { check, useSetup } from '@/local/setup'
 import { BrowserWindow } from '@/local/browser/BrowserWindow'
 import { ThemeProvider, useTheme } from '@/theme'
 
@@ -27,6 +27,8 @@ function Screens({ fonts }: { fonts: boolean }) {
   const { c, dark } = useTheme()
   const { status } = useSession()
   const setup = useSetup()
+  // Where the model stands is worked out as the app opens; the setup screen draws from it once it is known.
+  useEffect(() => void check(), [])
   const ready = fonts && status !== 'loading' && setup.at !== 'checking'
   useEffect(() => {
     if (ready) void SplashScreen.hideAsync().catch(() => undefined)

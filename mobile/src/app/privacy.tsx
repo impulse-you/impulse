@@ -67,7 +67,6 @@ export default function Privacy() {
         <Heading>Your data</Heading>
         <Card>
           <Row icon={<Download size={20} color={c.ink} />} label="Download my data" sub="Everything Impulse keeps for you, in one file." onPress={() => router.push('/export')} />
-          <Row icon={<FileUp size={20} color={c.ink} />} label="Import from Instinct" onPress={() => router.push({ pathname: '/web', params: { to: '/settings/privacy' } })} />
           <Row icon={<Trash2 size={20} color={c.bad} />} label="Delete imported data" sub="What Impulse learned from your connected accounts." danger onPress={() => setAsking('imported')} />
         </Card>
         <T v="fine" tone="faint" style={{ paddingHorizontal: 8 }}>To delete your account and everything with it, go to Your account.</T>
