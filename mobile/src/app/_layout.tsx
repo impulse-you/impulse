@@ -43,14 +43,12 @@ function Screens({ fonts }: { fonts: boolean }) {
         {/* The design system's catalog, in a development build only (docs/design.md). */}
         <Stack.Screen name="design" />
         <Stack.Protected guard={open}>
-          <Stack.Screen name="group/[id]" />
           <Stack.Screen name="topic/[id]" />
           <Stack.Screen name="search" options={{ animation: 'slide_from_left' }} />
           <Stack.Screen name="settings" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="people" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="call" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="web" options={{ animation: 'slide_from_bottom' }} />
-          <Stack.Screen name="join/[code]" options={{ animation: 'fade' }} />
           <Stack.Screen name="contacts" />
           <Stack.Screen name="help" />
           <Stack.Screen name="account" />
