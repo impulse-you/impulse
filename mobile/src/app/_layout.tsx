@@ -3,6 +3,7 @@
 // it can, so none can be reached by a link or by Back before then.
 import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { useEffect, useState } from 'react'
+import { LogBox } from 'react-native'
 import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import * as SplashScreen from 'expo-splash-screen'
@@ -20,6 +21,11 @@ import { SessionProvider, useSession } from '@/lib/session'
 import { check, useSetup } from '@/local/setup'
 import { BrowserWindow } from '@/local/browser/BrowserWindow'
 import { ThemeProvider, useTheme } from '@/theme'
+
+// The app answers to its own scheme and to Google's sign-in return schemes, and Expo warns that it picked one of
+// them: it picks `impulse`, the right one. In a development build the warning's toast sat over the message field
+// and took the first tap after every launch.
+LogBox.ignoreLogs(['Linking found multiple possible URI schemes'])
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined)
 
