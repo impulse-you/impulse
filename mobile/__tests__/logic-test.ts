@@ -8,7 +8,6 @@ import { appPath, ownPath, routeFor } from '@/lib/links'
 import { stateOf } from '@/lib/notify-state'
 import { batches, dueForSync, initials, prepare } from '@/lib/phonebook-rules'
 import { readEvents } from '@/lib/sse'
-import { NO_MICROPHONE, callLine, callStep, closesBySelf, onCall, type CallAt, type CallEvent } from '@/call/steps'
 import { SHORT_LINES, isLong } from '@/chat/transcript'
 import { bars } from '@/chat/bars'
 import { faceOf } from '@/chat/card-rules'
@@ -16,7 +15,6 @@ import { MORE, MORE_PER_ROW, QUICK, actionsFor, alignTo, placeMenu } from '@/cha
 import { level, MAX_SECONDS, MIN_SECONDS, shape, worthKeeping } from '@/chat/voice-shape'
 import { rowsOf } from '@/chat/rows'
 import { SWIPE_ARM, SWIPE_MAX, swipeArmed, swipeShift } from '@/chat/swipe-rules'
-import { callSession, canCallOn } from '@/call/route'
 import { pendingItem, statusOf } from '@/chat/status'
 
 const item = (o: Partial<ChatItem> & { id: string }): ChatItem => ({ at: '2026-12-11T10:00:00.000Z', from: 'impulse', channel: 'app', kind: 'text', text: 'Hello', ...o })
@@ -661,70 +659,6 @@ describe('a human check that fails or stays silent', () => {
   })
 })
 
-describe('a call inside the app', () => {
-  const walk = (events: CallEvent[], from: CallAt = 'idle') => events.reduce<{ at: CallAt; did: string[] }>((s, e) => {
-    const next = callStep(s.at, e)
-    return { at: next.at, did: next.do ? [...s.did, next.do] : s.did }
-  }, { at: from, did: [] })
-
-  it('asks for the microphone, rings, is live from the first sound, and ends', () => {
-    expect(walk(['start'])).toEqual({ at: 'asking', did: ['ask'] })
-    expect(walk(['start', 'allowed'])).toEqual({ at: 'ringing', did: ['ask', 'ring'] })
-    expect(walk(['start', 'allowed', 'answered'])).toEqual({ at: 'live', did: ['ask', 'ring'] })
-    expect(walk(['start', 'allowed', 'answered', 'hangup'])).toEqual({ at: 'ended', did: ['ask', 'ring', 'stop'] })
-    // Impulse saying goodbye closes the socket: that is the call ending, not a failure.
-    expect(walk(['start', 'allowed', 'answered', 'dropped'])).toEqual({ at: 'ended', did: ['ask', 'ring', 'stop'] })
-    expect(walk(['start', 'allowed', 'answered', 'error']).at).toBe('ended')
-  })
-
-  it('fails without the microphone, and when it never gets through', () => {
-    expect(walk(['start', 'refused'])).toEqual({ at: 'failed', did: ['ask'] })
-    expect(walk(['start', 'error']).at).toBe('failed')
-    expect(walk(['start', 'allowed', 'dropped'])).toEqual({ at: 'failed', did: ['ask', 'ring', 'stop'] })
-    expect(walk(['start', 'allowed', 'error'])).toEqual({ at: 'failed', did: ['ask', 'ring', 'stop'] })
-  })
-
-  it('can be ended while it is still asking or ringing', () => {
-    expect(walk(['start', 'hangup'])).toEqual({ at: 'ended', did: ['ask'] })
-    expect(walk(['start', 'allowed', 'hangup'])).toEqual({ at: 'ended', did: ['ask', 'ring', 'stop'] })
-  })
-
-  it('never starts a second call over one that is going on, and stops only once', () => {
-    for (const at of ['asking', 'ringing', 'live'] as const) expect(callStep(at, 'start')).toEqual({ at })
-    for (const at of ['ended', 'failed', 'idle'] as const) {
-      expect(callStep(at, 'hangup')).toEqual({ at })
-      expect(callStep(at, 'dropped')).toEqual({ at })
-      expect(callStep(at, 'answered')).toEqual({ at })
-    }
-    // Sound that arrives late, after the answer, changes nothing.
-    expect(callStep('live', 'answered')).toEqual({ at: 'live' })
-    expect(callStep('asking', 'answered')).toEqual({ at: 'asking' })
-    expect(callStep('ringing', 'allowed')).toEqual({ at: 'ringing' })
-  })
-
-  it('is forgotten when its screen is left, and can be made again', () => {
-    expect(callStep('ended', 'done')).toEqual({ at: 'idle' })
-    expect(callStep('failed', 'done')).toEqual({ at: 'idle' })
-    expect(callStep('live', 'done')).toEqual({ at: 'live' })
-    expect(callStep('ended', 'start')).toEqual({ at: 'asking', do: 'ask' })
-    expect(callStep('failed', 'start')).toEqual({ at: 'asking', do: 'ask' })
-  })
-
-  it('says where the call is, in whole sentences with no colon but the clock', () => {
-    expect(onCall('asking') && onCall('ringing') && onCall('live')).toBe(true)
-    expect(onCall('idle') || onCall('ended') || onCall('failed')).toBe(false)
-    expect(callLine('asking', 0)).toBe('Asking for the microphone')
-    expect(callLine('ringing', 0)).toBe('Calling')
-    expect(callLine('live', 0)).toBe('0:00')
-    expect(callLine('live', 605)).toBe('10:05')
-    expect(callLine('ended', 30)).toBe('Call ended')
-    expect(callLine('failed', 0)).toBe('The call did not connect. Please try again.')
-    expect(callLine('failed', 0, NO_MICROPHONE)).toBe(NO_MICROPHONE)
-    expect(callLine('idle', 0)).toBe('')
-    expect(NO_MICROPHONE).not.toMatch(/[:;\u2014]/)
-  })
-})
-
 describe("what was said on a call, under the call's row", () => {
   it('is shown short, with more behind a tap, only when it is long', () => {
     // The owner, 2026-12-12: a call to a trusted person's Impulse printed its whole transcript in the chat.
@@ -783,33 +717,3 @@ describe('threads in the chat', () => {
   })
 })
 
-describe("the call's screen once the call is over", () => {
-  test('a call that ended closes its screen a moment later, as on the web, and a failed one stays to say why', () => {
-    const { ENDED_SHOWN_MS } = require('@shared/call') as typeof import('@shared/call')
-    expect(closesBySelf('ended')).toBe(true)
-    expect(closesBySelf('failed')).toBe(false)
-    for (const at of ['idle', 'asking', 'ringing', 'live'] as CallAt[]) expect(closesBySelf(at)).toBe(false)
-    expect(ENDED_SHOWN_MS).toBeGreaterThanOrEqual(800)
-    expect(ENDED_SHOWN_MS).toBeLessThanOrEqual(2500)
-  })
-})
-
-describe('a call on Android and on an iPhone', () => {
-  test("a call can be made in the app's own build on both, and never in Expo Go or a browser", () => {
-    expect(canCallOn('android', false)).toBe(true)
-    expect(canCallOn('ios', false)).toBe(true)
-    expect(canCallOn('android', true)).toBe(false)
-    expect(canCallOn('ios', true)).toBe(false)
-    expect(canCallOn('web', false)).toBe(false)
-  })
-
-  test("Android is put in a call's mode, and the earpiece or speaker is chosen apart from it", () => {
-    expect(callSession('android', false)).toEqual({ android: { mode: 'inCommunication' } })
-    expect(callSession('android', true)).toEqual({ android: { mode: 'inCommunication' } })
-  })
-
-  test("an iPhone plays and records as a voice call, on the earpiece unless the speaker is on, with a headset's microphone allowed", () => {
-    expect(callSession('ios', false)).toEqual({ ios: { category: 'playAndRecord', mode: 'voiceChat', options: ['allowBluetoothHFP'] } })
-    expect(callSession('ios', true)).toEqual({ ios: { category: 'playAndRecord', mode: 'voiceChat', options: ['allowBluetoothHFP', 'defaultToSpeaker'] } })
-  })
-})

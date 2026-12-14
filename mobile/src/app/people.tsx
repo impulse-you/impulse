@@ -6,12 +6,12 @@ import { useState } from 'react'
 import { ActivityIndicator, ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link2, Users } from 'lucide-react-native'
+import { Link2, Phone, Users } from 'lucide-react-native'
 import { TYPE } from '@shared/tokens'
 import { api, reason } from '@/lib/api'
 import { Button, ErrorLine, Field, Round, Screen, T } from '@/ui/kit'
 import { Person, Small } from '@/ui/person'
-import { Card, Heading, SheetTop } from '@/ui/rows'
+import { Card, Heading, Row, SheetTop } from '@/ui/rows'
 import { F, useTheme } from '@/theme'
 
 interface Trusted { userId: string; name: string; phone: string; status: 'active' | 'pending_mine' | 'pending_theirs' | 'blocked'; connectionId: string; access: string }
@@ -63,6 +63,10 @@ export default function People() {
             <T v="small" tone="soft" style={{ textAlign: 'center' }}>Your Impulse and theirs can find times that suit you both and pass on messages. You send your code from your own messaging app, and they send theirs back.</T>
           </View>
         ) : null}
+
+        <Card>
+          <Row icon={<Phone size={20} color={c.ink} />} label="Call Impulse" sub="Talk to your own Impulse, out loud." onPress={() => router.push('/call')} />
+        </Card>
 
         <Card>
           <View style={{ padding: 16, gap: 12 }}>

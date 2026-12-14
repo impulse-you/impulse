@@ -59,6 +59,12 @@ export async function answer(messageId: string): Promise<void> {
     }
     const recent = (await messages.recent(5, m.topicId)).filter((x) => x.id !== messageId).map((x) => `${x.sender === 'me' ? 'Them' : 'You'}: ${cut(x.text, 300)}`).join('\n')
     const text = m.text || (m.files.length ? `(they sent ${m.files.map((f) => f.name ?? 'a file').join(', ')})` : '')
+    if (!text) {
+      // A voice note with no words: the phone could not make it out, or this build cannot listen (Expo Go).
+      await say([{ text: "I couldn't make out that voice note. Could you say it again, or type it?" }], m.topicId)
+      await turns.end(messageId)
+      return
+    }
     await listenForName(model, text).catch(() => undefined)
     const r = await withRetry(() => route(model, text, recent))
     const said = await withRetry(() => skillFor(r.kind)({ model, text, messageId, topicId: m.topicId, route: r }))

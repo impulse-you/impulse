@@ -171,6 +171,13 @@
           "remindersPermission": "Impulse adds reminders you ask for."
         }
       ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Impulse uses the microphone when you record a voice note or talk to it.",
+          "speechRecognitionPermission": "Impulse turns what you say into words on this phone, so it can answer you."
+        }
+      ],
       "./plugins/release-signing"
     ],
     "experiments": {

@@ -151,10 +151,13 @@ export function Conversation({ thread, topic, top, topHeight }: ConversationProp
   const sendVoice = (note: VoiceNote) => {
     const answering = replyTo
     setReplyTo(undefined)
-    const audio = { url: note.uri, mime: 'audio/mp4', name: 'voice.m4a', size: sizeOf(note.uri), waveform: note.waveform, seconds: note.seconds }
-    chat.sendWith({ kind: 'voice', text: '', audio, ...(answering && quoting ? { replyTo: answering } : {}) }, async () => {
-      const up = await upload(note.uri, 'audio/mp4', 'voice.m4a')
-      return { voice: { key: up.key, mime: 'audio/mp4', waveform: note.waveform, seconds: note.seconds }, ...answer(answering) }
+    const wav = /\.wav$/i.test(note.uri)
+    const mime = wav ? 'audio/wav' : 'audio/mp4'
+    const name = wav ? 'voice.wav' : 'voice.m4a'
+    const audio = { url: note.uri, mime, name, size: sizeOf(note.uri), waveform: note.waveform, seconds: note.seconds }
+    chat.sendWith({ kind: 'voice', text: note.transcript ?? '', audio, ...(answering && quoting ? { replyTo: answering } : {}) }, async () => {
+      const up = await upload(note.uri, mime, name)
+      return { voice: { key: up.key, mime, waveform: note.waveform, seconds: note.seconds }, text: note.transcript ?? '', ...answer(answering) }
     })
     toNewest()
   }

@@ -24,6 +24,7 @@ import { T } from '../ui/kit'
 import { AttachMenu, type Attach } from './AttachMenu'
 import { bars } from './bars'
 import { level, MAX_SECONDS, shape, worthKeeping } from './voice-shape'
+import { askToListen, canListen, useSpeechRecorder } from '@/local/voice/recorder'
 import { voiceStep, type VoiceAt, type VoiceDo, type VoiceEvent } from './voice-steps'
 import { RADIUS } from '@shared/tokens'
 
@@ -36,7 +37,7 @@ const TO_SETTINGS = 'Tap here to allow it in Settings.'
 /** How many moments of loudness the bar draws while a note is being spoken. */
 const LIVE_BARS = 40
 
-export interface VoiceNote { uri: string; seconds: number; waveform: number[] }
+export interface VoiceNote { uri: string; seconds: number; waveform: number[]; /** What was said, where the phone recognised it. */ transcript?: string }
 
 export function Composer({ thread, onSend, onVoice, above, focus = 0 }: { /** Each time it changes the field takes the cursor and the keyboard opens (a reply was started). */ focus?: number; thread: string; onSend: (text: string, picked: Picked[]) => void; /** Given when this chat takes voice notes. */ onVoice?: (note: VoiceNote) => void; /** A bar above the field (the message being replied to). */ above?: ReactNode }) {
   const { c, dark } = useTheme()
@@ -65,8 +66,14 @@ export function Composer({ thread, onSend, onVoice, above, focus = 0 }: { /** Ea
   }, [key, text])
 
   // ---- A voice note ---------------------------------------------------------------------------------------
-  const recorder = useAudioRecorder(VOICE)
-  const state = useAudioRecorderState(recorder, 100)
+  // Where the phone can, a note is recorded through its own speech recognition, which also gives the words Impulse
+  // reads (local/voice/recorder.ts). Expo Go has none: there expo-audio records it, with no words.
+  const audio = useAudioRecorder(VOICE)
+  const audioState = useAudioRecorderState(audio, 100)
+  const speech = useSpeechRecorder()
+  const listens = canListen()
+  const recorder = listens ? speech.recorder : audio
+  const state = listens ? speech.state : audioState
   const [at, setAt] = useState<VoiceAt>('idle')
   const atRef = useRef<VoiceAt>('idle')
   /** The note that was stopped and is waiting to be played, sent or thrown away. */
@@ -108,7 +115,7 @@ export function Composer({ thread, onSend, onVoice, above, focus = 0 }: { /** Ea
     await recorder.stop().catch(() => undefined)
     await setAudioModeAsync({ allowsRecording: false }).catch(() => undefined)
     const uri = recorder.uri
-    const got = uri ? { uri, seconds: Math.round(seconds * 10) / 10, waveform: shape(levels.current) } : undefined
+    const got = uri ? { uri, seconds: Math.round(seconds * 10) / 10, waveform: shape(levels.current), ...(listens ? { transcript: speech.recorder.transcript } : {}) } : undefined
     levels.current = []
     length.current = 0
     return got
@@ -148,7 +155,7 @@ export function Composer({ thread, onSend, onVoice, above, focus = 0 }: { /** Ea
     starting.current = true
     wanted.current = undefined
     try {
-      const p = await AudioModule.requestRecordingPermissionsAsync()
+      const p = listens ? await askToListen() : await AudioModule.requestRecordingPermissionsAsync()
       if (!p.granted) {
         starting.current = false
         on('refused')

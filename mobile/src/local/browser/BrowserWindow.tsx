@@ -99,7 +99,7 @@ export function BrowserWindow() {
           onLoadEnd={(e) => onLoaded(e.nativeEvent.url)}
         />
       </View>
-      {!full ? <Pressable accessibilityRole="button" accessibilityLabel={BROWSER_WORDS.open(view.title)} onPress={() => setView({ ...view, mode: 'full' })} style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'flex-end', justifyContent: 'flex-start', padding: 6 }}><Maximize2 size={14} color={c.inkSoft} /></Pressable> : null}
+      {!full ? <Pressable accessibilityRole="button" accessibilityLabel={BROWSER_WORDS.open(view.title)} onPress={() => setView({ ...view, mode: 'full' })} style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'flex-end', justifyContent: 'flex-start', padding: 8 }}><Maximize2 size={14} color={c.inkSoft} /></Pressable> : null}
     </View>
   )
 }

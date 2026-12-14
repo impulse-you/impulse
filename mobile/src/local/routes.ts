@@ -75,7 +75,7 @@ route('POST', /^\/chat\/send$/, async ({ body }) => {
   // A file the screen kept on the phone (lib/upload.ts) is named by its key, which is its address here.
   const files = Array.isArray(body.files) ? (body.files as Array<ChatFile & { key?: string }>).map(({ key, ...f }) => ({ ...f, url: key ?? f.url })) : undefined
   const voice = body.voice as { key?: string; mime?: string; waveform?: number[]; seconds?: number } | undefined
-  const audio: ChatFile | undefined = voice?.key ? { url: voice.key, mime: voice.mime ?? 'audio/mp4', name: 'voice.m4a', ...(voice.waveform ? { waveform: voice.waveform } : {}), ...(voice.seconds ? { seconds: voice.seconds } : {}) } : undefined
+  const audio: ChatFile | undefined = voice?.key ? { url: voice.key, mime: voice.mime ?? 'audio/mp4', name: voice.mime === 'audio/wav' ? 'voice.wav' : 'voice.m4a', ...(voice.waveform ? { waveform: voice.waveform } : {}), ...(voice.seconds ? { seconds: voice.seconds } : {}) } : undefined
   if (!text.trim() && !files?.length && !audio) return { status: 400, body: { error: 'There is nothing to send.' } }
   let topicId = typeof body.topic === 'string' ? body.topic : null
   if (!topicId && typeof body.startTopic === 'string') topicId = await topics.on(body.startTopic)
