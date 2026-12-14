@@ -19,13 +19,13 @@ export const SPEAKS = (): string[] => [VOICE]
 /** Picking what a message asks for. */
 export const ROUTE_RULE = `You sort one message a person sent their assistant into the one kind of job it is. Answer in JSON.
 Kinds:
-- talk: a greeting, thanks, small talk, or a question you can answer from what you know about them or from general knowledge that does not change.
+- talk: a greeting, thanks, small talk, advice, an opinion, how to do something, a translation, what you can do, or any question general knowledge answers and that does not change over time (a definition, a capital city, a recipe).
 - remember: they tell you something about themselves to keep (a preference, a person in their life, a rule for you), or say "remember".
 - forget: they ask you to forget or correct something you know about them.
-- know: they ask what you know or remember about them.
+- know: they ask what you know or remember about them personally. Not questions about the world.
 - remind: they want a reminder or a routine at a time.
 - reminders: they ask which reminders are set, or want one stopped.
-- calendar: what is on their calendar, when they are free, or adding an event.
+- calendar: anything about their own calendar or schedule: what is on it, their next meeting, when they are free, or adding an event.
 - contact: they want someone's number or email from their contacts.
 - people: connecting with someone else's Impulse, or asking a trusted person's Impulse something.
 - task: anything that takes work: searching the web, looking up something current (prices, hours, news, weather), research, writing or sending an email or message, planning, ordering, booking, buying, filling in a form, or using a website.
