@@ -4,7 +4,7 @@
 // never holds up the chat: what is worth keeping is noted, the conversation's summary is brought up to date, and a
 // thread that has grown is named.
 import { emitLive } from '@/lib/live'
-import { messages, summary, topics, turns } from '../db/repo'
+import { messages, profile, summary, topics, turns } from '../db/repo'
 import { askJson } from '../model/ask'
 import { theModel } from '../model'
 import { ModelError, type LocalModel } from '../model/types'
@@ -63,7 +63,7 @@ export async function answer(messageId: string): Promise<void> {
     const said = await withRetry(() => skillFor(r.kind)({ model, text, messageId, topicId: m.topicId, route: r }))
     await say(said, m.topicId)
     await turns.end(messageId)
-    if (r.kind !== 'remember' && r.kind !== 'forget') void afterTurn(model, text).catch(() => undefined)
+    if (r.kind !== 'forget') void afterTurn(model, text, r.kind !== 'remember').catch(() => undefined)
   } catch (e) {
     if (e instanceof ModelError && e.kind === 'stopped') return
     await say([{ text: e instanceof ModelError && e.kind === 'unavailable' ? e.message : TROUBLE }], m.topicId)
@@ -86,8 +86,14 @@ async function withRetry<T>(f: () => Promise<T>, tries = 3): Promise<T> {
 }
 
 /** After an answer, in the work lane: notes, the summary, a thread's name. */
-export async function afterTurn(model: LocalModel, text: string): Promise<void> {
-  if (text.trim().length >= 15) {
+export async function afterTurn(model: LocalModel, text: string, learn = true): Promise<void> {
+  // Until Impulse knows the person's name (it has no account to read it from), it listens for it.
+  if (!(await profile.get())?.name && text.trim().length <= 200) {
+    const r = await askJson<{ name: string }>(model, { system: 'If the person says what their name is or what to call them in this message, give that name, as they wrote it. Otherwise give an empty name. Answer in JSON.', prompt: `They wrote: ${text}`, schema: { type: 'object', properties: { name: { type: 'string', maxLength: 60 } }, required: ['name'], additionalProperties: false }, maxTokens: 30, lane: 'work' })
+    const name = r.name.trim()
+    if (name && name.length <= 60 && !/\d/.test(name)) await profile.set({ name })
+  }
+  if (learn && text.trim().length >= 15) {
     const r = await askJson<{ notes: Array<{ kind: string; subject?: string; text: string; basis: 'said' | 'inferred' }> }>(model, { system: LEARN_RULE, prompt: `They wrote: ${cut(text, 2000)}`, schema: LEARN_SCHEMA, maxTokens: 300, lane: 'work' })
     for (const n of r.notes) await notes.keep({ kind: n.kind, subject: n.subject ?? null, text: n.text, basis: n.basis })
   }

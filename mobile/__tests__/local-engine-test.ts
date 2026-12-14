@@ -1,7 +1,7 @@
 // The engine on the phone, end to end through the screens' own calls: a message goes in by POST /chat/send, the
 // scripted model answers each call it is asked, and the chat comes back by GET /chat. Real SQLite (Node's).
 import { DECENCY_FLOOR, TOUCHY_SUBJECTS } from '@shared/decency'
-import { messages, notes, questions, schedules, tasks } from '@/local/db/repo'
+import { messages, notes, profile, questions, schedules, tasks } from '@/local/db/repo'
 import { fit, fits, roomFor } from '@/local/engine/budget'
 import { SPEAKS } from '@/local/engine/prompts'
 import { kickChat } from '@/local/engine/turn'
@@ -21,6 +21,7 @@ beforeEach(async () => {
   model = scripted([])
   setModel(model)
   await startWith(nodeDb())
+  await profile.set({ name: 'Asha' })
 })
 
 async function say(text: string, id = `c-${Math.random()}`) {
@@ -149,4 +150,13 @@ test('messages are stored with the right sender, and a turn is never answered tw
   await kickChat()
   expect(model.asked).toHaveLength(2)
   expect((await messages.page()).items.find((m) => m.cid === id)?.readAt).toBeTruthy()
+})
+
+test('until it knows their name, Impulse listens for it, in the work lane, after answering', async () => {
+  await profile.set({ name: null })
+  model.more('{"kind":"talk"}', 'Lovely to meet you, Priya!', '{"name":"Priya"}')
+  await say("I'm Priya")
+  await new Promise((r) => setTimeout(r, 10))
+  expect((await profile.get())?.name).toBe('Priya')
+  expect(model.asked.at(-1)?.lane).toBe('work')
 })

@@ -4,7 +4,8 @@
 import { getCalendars } from 'expo-localization'
 import { applyRetention } from './db/retention'
 import { migrate } from './db/migrations'
-import { profile, settings } from './db/repo'
+import { messages, profile, settings } from './db/repo'
+import { emitLive } from '@/lib/live'
 import { setDb, type Db } from './db/sql'
 import { kickChat } from './engine/turn'
 import { kickWork, whenBusy } from './work/runner'
@@ -49,7 +50,16 @@ export function ready(): Promise<void> {
 }
 
 /** Takes up what was left: messages not answered and tasks cut off. Called once the model is there. */
+/** The first words in the chat, so it never opens empty. */
+export const WELCOME = "Hi, I'm Impulse. I live on this phone and think right here, so what you tell me stays on it. I can look things up, keep track of your plans, remind you, and take care of things on the web while you get on with your day. What should I call you?"
+
 export function resume() {
+  void (async () => {
+    if (!(await messages.page({ limit: 1 })).items.length) {
+      await messages.add({ sender: 'impulse', text: WELCOME })
+      emitLive({ t: 'thread', id: 'impulse' })
+    }
+  })().catch(() => undefined)
   void kickChat().catch(() => undefined)
   void kickWork().catch(() => undefined)
   void (async () => {
