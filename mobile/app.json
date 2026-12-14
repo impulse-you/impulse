@@ -125,7 +125,7 @@
       [
         "expo-contacts",
         {
-          "contactsPermission": "Impulse reads the names and numbers in your contacts to show who you know on Impulse."
+          "contactsPermission": "Impulse looks up the people you ask about in your contacts, on this phone only."
         }
       ],
       [
@@ -160,6 +160,13 @@
         }
       ],
       "./plugins/background-work",
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "Impulse reads and adds to your calendar when you ask about your plans, on this phone only.",
+          "remindersPermission": "Impulse adds reminders you ask for."
+        }
+      ],
       "./plugins/release-signing"
     ],
     "experiments": {

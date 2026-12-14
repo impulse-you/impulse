@@ -9,3 +9,4 @@ addWorker('research', researchWorker('research'))
 addWorker('plan', researchWorker('plan'))
 addWorker('mail', mailWorker)
 addWorker('other', researchWorker('research'))
+import '../connect/phone'
