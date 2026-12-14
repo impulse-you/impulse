@@ -1,16 +1,16 @@
 # The iPhone app
 
-The iPhone app is the same app as Android's, in `mobile/` (issue #392). One code base runs on both. The few things
-that differ by platform live where the platform matters: the sound of a call (`mobile/src/call/route.ts`, applied by
-`engine.ts`), notifications (Apple's push service on an iPhone, Firebase on Android), and the links that open the app.
-`docs/android.md` says how the app is built and run; this page says what is particular to the iPhone.
+The iPhone app is the same app as Android's, in `mobile/`, and runs on the phone alone in the same way. The few things
+that differ by platform live where the platform matters: background work (`mobile/modules/impulse-background`), the
+speech packs (`src/local/voice/recorder.ts`) and notifications. `docs/android.md` says how the app is built, run and
+checked; this page says what is particular to the iPhone.
 
 ## Run it in Expo Go
 
-Install Expo Go from the App Store, put the iPhone on the same Wi-Fi as the machine running the bundler, then in
-`mobile/` run `npx expo start` and scan the code with the iPhone's camera. Everything runs there except the three
-things Expo Go cannot carry, on an iPhone as on Android: calls, notifications from the server, and links opening the
-app. Those need the app's own build.
+Install Expo Go from the App Store, put the iPhone on the same Wi-Fi as this machine, run `npm run model` and
+`EXPO_PUBLIC_DEV_MODEL_URL=http://<this machine's address>:8080 npx expo start` in `mobile/`, and scan the code with
+the iPhone's camera. Everything runs there except what Expo Go cannot carry, on an iPhone as on Android: the model on
+the phone, voice notes and calls, work with the app left, and links opening the app.
 
 ## The app's own build
 
@@ -33,42 +33,21 @@ install through TestFlight. It needs an Expo account linked to the project (`npx
 
 ## What it needs from the Apple Developer account
 
-The account costs $99 a year and belongs to the project's owner.
+The account costs $99 a year and belongs to the project's owner. The app's id is `you.impulse.app`; Xcode or EAS
+makes it on the first signed build. The app needs no push key and no associated domain: it has no server.
 
-- **The app's id**: `you.impulse.app`, with Push Notifications and Associated Domains switched on. Xcode or EAS makes
-  it on the first signed build.
-- **A push key** (Certificates, Identifiers and Profiles, Keys, Apple Push Notifications service). Apple gives a `.p8`
-  file once, with a key id. Keep the file: it cannot be downloaded again.
-- **The team id**, shown in the account's Membership details.
+## Work in the background
 
-## What the server needs
-
-Three settings, in Railway for production (`.env.example` explains them):
-
-- `APPLE_TEAM_ID`: the team id. With it, `/.well-known/apple-app-site-association` names the app, so links to
-  `app.impulse.you/chat`, `/c/` and `/invite/` open in the iPhone app.
-- `APNS_KEY`: the `.p8` file's text, or base64 of it (`base64 -w0 AuthKey_XXXX.p8`).
-- `APNS_KEY_ID`: the key's id.
-
-Without all three, iPhones get no notifications, and the app's Settings says they are not available on this phone,
-as Android's does without Firebase. Nothing else changes.
-
-The server sends to an iPhone straight through Apple's push service (`src/web/apns.ts`), with a token it signs with
-the push key. A development build is given a token for Apple's sandbox; the server tries Apple's production address
-first and the sandbox when production does not know the token, so both kinds of build get notifications.
-
-## Calls
-
-A call on an iPhone uses the same engine and the same audio library as on Android. The phone's audio is set to play
-and record as a voice call, which uses the earpiece and Apple's echo cancelling, and Speaker switches to the
-loudspeaker. The app keeps the call's sound with the screen locked through its background audio mode (`app.json`).
-Impulse never rings a phone (a call is made from the app), so the app needs no CallKit.
+On iOS 26 and later, a task the person asked for keeps going after they leave the app through a continued processing
+task (`BGContinuedProcessingTask`), with the system's own progress view. iOS may slow it when the phone is busy and
+asks the person whether to go on during a long run. When iOS ends it, the task pauses on its saved step and carries on
+when Impulse is opened again. On older iOS, work goes on while the app is open.
 
 ## Not checked yet
 
-Written and checked on Linux (the iPhone project generates from `app.json` with every permission text, the background
-audio mode, the links' domain and the push entitlement), but not yet run on an iPhone:
+Written and checked on Linux, but not yet run on an iPhone, since no iPhone build has been made:
 
-- a call: both ways of sound, the earpiece and the speaker, and with the screen locked;
-- a notification from the server, and a tap on it opening the chat or the thread;
-- a link to `app.impulse.you/chat` opening the app (needs `APPLE_TEAM_ID` set and the app installed from a signed build).
+- the model on the phone (Gemma through `llama.rn` with Metal), and its speed;
+- whether the web view's scripts keep running in a continued processing task with the app left;
+- speech recognition on the phone for voice notes and calling Impulse;
+- Google sign-in with the iPhone client, and a trusted person's link opening the app.

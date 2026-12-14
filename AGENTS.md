@@ -7,9 +7,11 @@ Rules for anyone changing this code, people and coding agents alike. The README 
 
 - **Impulse copies Instinct and must be at par or better in every way.** There are no open product questions:
   when Instinct does something, do it as well or better.
-- **Impulse is used from messaging apps and from its own Android app:** WhatsApp, iMessage, Telegram, SMS, email,
-  and the app in `mobile/`, which is a first-class way to talk to Impulse (issue #348). The chat on the web is
-  secondary. Flows on the web lead people to say hi on their app, never into the web chat.
+- **Hosted Impulse is used from messaging apps:** WhatsApp, iMessage, Telegram, SMS and email. The chat on the web
+  is secondary. Flows on the web lead people to say hi on their app, never into the web chat.
+- **The app in `mobile/` is Impulse on the phone alone:** install it and it works, with no server, account or keys,
+  on Android and the iPhone. It is the stated exception to being at par with Instinct only where a server or another
+  party is needed (calls, groups, Impulse's own number and address), and it says so.
 - **Intelligence is the UX.** Use what Impulse knows (memory, mail, calendar, past orders) to ask less and choose
   better. State what was assumed, and follow up without being asked.
 - **Nothing is spent, sent in the person's name, booked or deleted without their recorded yes.** The yes is checked
@@ -151,23 +153,22 @@ Impulse is built for millions of people. Every change holds these:
 - **Keep the main pages uncluttered.** What people use often stays on top. The rest goes in sub-pages with
   their own addresses, opened from rows that show a short live summary.
 
-## The Android app
+## The phone app
 
-- **The app is in `mobile/`: React Native with Expo.** Its own rules are in `mobile/AGENTS.md`, and how to run and
-  release it is in `docs/android.md`.
+- **The app is in `mobile/`: React Native with Expo, for Android and the iPhone, and it runs on the phone alone.**
+  No server, account or keys: the model, the data, the browser it works in and its background work are all on the
+  phone. Its own rules are in `mobile/AGENTS.md`, and how to run and release it is in `docs/android.md` and
+  `docs/ios.md`. The server and the web app stay for the hosted product; nothing in the app may depend on them.
 - **What the server, the web client and the app all know lives in `shared/`** (the conversation's shapes, labels,
-  the palette, the wording of sign-in, the vault's forms). Never write a second copy. Where a fact must also be
-  written in a stylesheet or in markup, a test holds the two equal (`tests/tokens.test.ts`, `tests/vaultforms.test.ts`).
+  the palette, the sensitive-data check, the decency floor, the purchase rule, the Instinct reader). Never write a
+  second copy. Where a fact must also be written in a stylesheet or in markup, a test holds the two equal
+  (`tests/tokens.test.ts`, `tests/vaultforms.test.ts`).
 - **The app's chat follows Instinct's Android app, in Impulse's own look and words.** It does not copy WhatsApp.
   The web chat keeps WhatsApp's habits (where controls sit, what gestures do), and its colours and message shapes
   are Impulse's own, as the app's are: no green, no wallpaper, no tails on messages.
-- **The app's session is a bearer token.** A page it opens gets an hour-long session tied to it
-  (`src/web/applink.ts`). In the phone's own browser the link asks whose account it is before it signs anyone in.
-  Never make a link that signs a browser in without that question.
-- **A card in the chat stores only its kind.** The app draws its state from what is true when it is looked at
-  (`src/agent/cards.ts`).
-- **Expo Go must keep working.** Use only libraries it carries. What cannot work there (notifications from the
-  server, links opening the app) is left out when the app notices it is in Expo Go.
+- **A card in the chat stores only its kind.** The app draws its state from what is true when it is looked at.
+- **Expo Go must keep working, with the model on the developer's computer** (`npm run model` in `mobile/`). What
+  needs the app's own build (the model on the phone, speech, background work) is said plainly when it is missing.
 
 ## Words
 
