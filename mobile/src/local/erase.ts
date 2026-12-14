@@ -7,6 +7,7 @@ import { Directory, Paths } from 'expo-file-system'
 import { cancelAllNotify } from '@/lib/notify'
 import { kept } from '@/lib/store'
 import { sentDir } from '@/lib/upload'
+import { deletePhoneDb } from './db/expo'
 import { erasers } from './erasers'
 import { releaseModel } from './model'
 import { forgetModels } from './model/download'
@@ -19,7 +20,7 @@ export async function erase(): Promise<void> {
   await cancelAllNotify()
   for (const f of erasers()) await f().catch(() => undefined)
   await forgetBrowser().catch(() => undefined)
-  closeLocal()
+  await closeLocal()
   // The files the person sent, the copies saved for sharing, and the model itself.
   for (const dir of [sentDir(), new Directory(Paths.cache, 'copies')]) {
     try {
@@ -30,7 +31,6 @@ export async function erase(): Promise<void> {
   }
   await releaseModel()
   await forgetModels().catch(() => undefined)
-  const { deletePhoneDb } = await import('./db/expo')
   await deletePhoneDb()
   await kept.clearPerson()
 }

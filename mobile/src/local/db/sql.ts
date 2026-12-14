@@ -9,6 +9,8 @@ export interface Db {
   exec(sql: string): Promise<void>
   /** Runs `fn` as one transaction: all of it, or none if it throws. */
   tx<T>(fn: () => Promise<T>): Promise<T>
+  /** Closes the connection, so the file can be deleted (Erase everything). */
+  close?(): Promise<void>
 }
 
 let current: Db | undefined
@@ -22,6 +24,9 @@ export function db(): Db {
 export function setDb(d: Db | undefined) {
   current = d
 }
+
+/** The database if it is open, without opening it. */
+export const openDb = () => current
 
 /** A new id for a row made on this phone. */
 export function newRowId(): string {

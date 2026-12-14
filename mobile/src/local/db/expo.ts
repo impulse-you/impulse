@@ -26,11 +26,26 @@ export async function openPhoneDb(): Promise<Db> {
       line = run.catch(() => undefined)
       return run
     },
+    close: () => d.closeAsync(),
   }
   return self
 }
 
-/** Deletes the whole database file (Erase everything). */
+/**
+ * Deletes the whole database file (Erase everything). The connection must be closed first, or the phone refuses. If
+ * the file still cannot be deleted, every table in it is emptied, so nothing of the person's is left either way.
+ */
 export async function deletePhoneDb(): Promise<void> {
-  await SQLite.deleteDatabaseAsync(DB_NAME).catch(() => undefined)
+  try {
+    await SQLite.deleteDatabaseAsync(DB_NAME)
+  } catch {
+    const d = await SQLite.openDatabaseAsync(DB_NAME)
+    try {
+      const tables = await d.getAllAsync<{ name: string }>("select name from sqlite_master where type = 'table' and name not like 'sqlite_%'")
+      for (const t of tables) await d.execAsync(`DROP TABLE IF EXISTS "${t.name.replace(/"/g, '""')}"`)
+      await d.execAsync('PRAGMA user_version = 0; VACUUM;')
+    } finally {
+      await d.closeAsync()
+    }
+  }
 }

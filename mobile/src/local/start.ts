@@ -6,7 +6,7 @@ import { applyRetention } from './db/retention'
 import { migrate } from './db/migrations'
 import { messages, profile, settings } from './db/repo'
 import { emitLive } from '@/lib/live'
-import { setDb, type Db } from './db/sql'
+import { openDb, setDb, type Db } from './db/sql'
 import { kickChat } from './engine/turn'
 import { kickWork, whenBusy } from './work/runner'
 import { startBackground, stopBackground } from './work/background'
@@ -76,7 +76,10 @@ export function resume() {
 }
 
 /** For erase: the next start opens a fresh database. */
-export function closeLocal() {
+/** Closes the database, so erasing can delete its file. */
+export async function closeLocal(): Promise<void> {
   opening = undefined
+  const d = openDb()
   setDb(undefined)
+  await d?.close?.().catch(() => undefined)
 }
