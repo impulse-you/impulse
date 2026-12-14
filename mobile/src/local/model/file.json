@@ -1,0 +1,35 @@
+{
+  "models": [
+    {
+      "id": "e4b",
+      "name": "Gemma 4 E4B",
+      "file": "gemma-4-E4B_q4_0-it.gguf",
+      "url": "https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/main/gemma-4-E4B_q4_0-it.gguf",
+      "bytes": 5154941280,
+      "sha256": "676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee",
+      "minMemory": 12000000000
+    },
+    {
+      "id": "e2b",
+      "name": "Gemma 4 E2B",
+      "file": "gemma-4-E2B_q4_0-it.gguf",
+      "url": "https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/main/gemma-4-E2B_q4_0-it.gguf",
+      "bytes": 3349516256,
+      "sha256": "fa401b55b07ee70a54c6dae3903c783a6e65064312529ea57175cb5f8dec6634",
+      "minMemory": 6000000000
+    }
+  ],
+  "licence": "Apache-2.0",
+  "window": 8192,
+  "server": {
+    "build": "b13269",
+    "linux-x64": {
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13269/llama-b13269-bin-ubuntu-x64.tar.gz",
+      "sha256": "b959b714177c61bd86e0bb227c930513e592ca2d27b84b35dbc81bf879e02bd4"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13269/llama-b13269-bin-macos-arm64.tar.gz",
+      "sha256": "49f83d844a8cdeb0466e40c6abc5cc3c360c890643d8836b3b6c498f55344aaf"
+    }
+  }
+}
