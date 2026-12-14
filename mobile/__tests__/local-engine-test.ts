@@ -154,10 +154,21 @@ test('messages are stored with the right sender, and a turn is never answered tw
 
 test('until it knows their name, Impulse listens for it before answering, so the answer knows it', async () => {
   await profile.set({ name: null })
-  model.more('{"name":"Priya"}', '{"kind":"talk"}', 'Lovely to meet you, Priya!')
+  model.more('{"name":"Priya"}', 'Lovely to meet you, Priya!')
   await say("I'm Priya")
   expect((await profile.get())?.name).toBe('Priya')
-  expect(model.asked[2]?.prompt).toContain('Their name is Priya.')
+  // A message that only gives the name is answered as conversation, not routed (where it read as "what do you know
+  // about me" on the phone).
+  expect(model.asked).toHaveLength(2)
+  expect(model.asked[1]?.prompt).toContain('Their name is Priya.')
+  expect((await messages.page()).items.at(-1)?.text).toBe('Lovely to meet you, Priya!')
+})
+
+test('a longer message that also gives the name is still routed to what it asks', async () => {
+  await profile.set({ name: null })
+  model.more('{"name":"Priya"}', '{"kind":"talk"}', 'Hi Priya! Here is a joke.')
+  await say("I'm Priya, can you tell me a joke about cats please")
+  expect(model.asked[1]?.prompt).toContain('The message to sort')
 })
 
 describe('the morning brief', () => {

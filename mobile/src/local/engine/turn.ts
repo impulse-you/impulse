@@ -65,8 +65,10 @@ export async function answer(messageId: string): Promise<void> {
       await turns.end(messageId)
       return
     }
-    await listenForName(model, text).catch(() => undefined)
-    const r = await withRetry(() => route(model, text, recent))
+    const named = await listenForName(model, text).catch(() => undefined)
+    // A message that only gives their name ("I am Vivek") is answered as conversation: routed, a few words about
+    // themselves read as asking what Impulse knows about them.
+    const r = named && text.trim().split(/\s+/).length <= 6 ? { kind: 'talk' as const } : await withRetry(() => route(model, text, recent))
     const said = await withRetry(() => skillFor(r.kind)({ model, text, messageId, topicId: m.topicId, route: r }))
     await say(said, m.topicId)
     await turns.end(messageId)
@@ -97,11 +99,14 @@ async function withRetry<T>(f: () => Promise<T>, tries = 3): Promise<T> {
  * Until Impulse knows the person's name (there is no account to read it from), it listens for it, before it answers,
  * so the answer already knows it. Asked only while the name is unknown, so it costs one short call, once.
  */
-export async function listenForName(model: LocalModel, text: string): Promise<void> {
-  if ((await profile.get())?.name || text.trim().length > 200) return
+/** Learns their name from what they wrote, until it is known. Answers the name when this message gave it. */
+export async function listenForName(model: LocalModel, text: string): Promise<string | undefined> {
+  if ((await profile.get())?.name || text.trim().length > 200) return undefined
   const r = await askJson<{ name: string }>(model, { system: 'If the person says what their name is or what to call them in this message, give that name, as they wrote it. Otherwise give an empty name. Answer in JSON.', prompt: `They wrote: ${text}`, schema: { type: 'object', properties: { name: { type: 'string', maxLength: 60 } }, required: ['name'], additionalProperties: false }, maxTokens: 30, lane: 'chat' })
   const name = r.name.trim()
-  if (name && name.length <= 60 && !/\d/.test(name)) await profile.set({ name })
+  if (!name || name.length > 60 || /\d/.test(name)) return undefined
+  await profile.set({ name })
+  return name
 }
 
 export async function afterTurn(model: LocalModel, text: string, learn = true): Promise<void> {
