@@ -1,11 +1,11 @@
-// Settings, behind Impulse's picture: the lines Impulse answers on, the account's pages, notifications and the
-// look, the files Impulse has made, help, and signing out. One screen that slides up over the chat.
+// Settings, behind Impulse's picture: tasks, about you, privacy and connected accounts, notifications and the look,
+// and help. One screen that slides up over the chat. Erasing everything is in About you.
 import { Mark } from '@/ui/Mark'
 import { useEffect, useState } from 'react'
 import { AppState, Linking, Modal, Pressable, ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { Bell, Blocks, Check, ChevronDown, CircleHelp, FileText, ListChecks, LogOut, Mail, MessageCircle, MessageSquare, Palette, Phone, Send, ShieldCheck, Smartphone, UserRound } from 'lucide-react-native'
+import { Bell, Blocks, Check, ChevronDown, CircleHelp, FileText, ListChecks, Mail, MessageCircle, MessageSquare, Palette, Phone, Send, ShieldCheck, Smartphone, UserRound } from 'lucide-react-native'
 import { taskGroup, type TaskRow } from '@shared/task'
 import { formatPhone } from '@shared/phone'
 import { api } from '@/lib/api'
@@ -28,7 +28,6 @@ export default function Settings() {
   const session = useSession()
   const me = session.me
   const [looks, setLooks] = useState(false)
-  const [leaving, setLeaving] = useState(false)
 
   // Notifications: read when the screen opens and again when the app comes back from the phone's own settings.
   const [notify, setNotify] = useState<NotifyState>()
@@ -101,7 +100,7 @@ export default function Settings() {
         </Card>
 
         <Card>
-          <Row icon={<UserRound size={20} color={c.ink} />} label="Your account" onPress={() => router.push('/account')} />
+          <Row icon={<UserRound size={20} color={c.ink} />} label="About you" onPress={() => router.push('/account')} />
           <Row icon={<ShieldCheck size={20} color={c.ink} />} label="Privacy" onPress={() => router.push('/privacy')} />
           <Row icon={<Blocks size={20} color={c.ink} />} label="Connectors" value={connected ? String(connected) : undefined} onPress={() => router.push('/connectors')} />
         </Card>
@@ -135,9 +134,6 @@ export default function Settings() {
           <Row icon={<CircleHelp size={20} color={c.ink} />} label="Help" onPress={() => router.push('/help')} />
         </Card>
 
-        <Card>
-          <Row icon={<LogOut size={20} color={c.bad} />} label={leaving ? 'Signing out' : 'Sign out'} danger disabled={leaving} onPress={() => (setLeaving(true), void session.signOut())} />
-        </Card>
       </ScrollView>
 
       <Modal visible={looks} transparent animationType="fade" onRequestClose={() => setLooks(false)} statusBarTranslucent navigationBarTranslucent>

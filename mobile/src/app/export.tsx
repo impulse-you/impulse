@@ -1,134 +1,70 @@
-// Download my data: everything Impulse keeps for the person, in one file. Asking prepares it, which takes a
-// while, and Impulse says when it is ready. Downloading it takes a code sent to their phone, so only they can.
-// The file opens in the phone's browser, which keeps it in Downloads.
-import { useEffect, useState } from 'react'
-import { ActivityIndicator, Linking, ScrollView, View } from 'react-native'
+// A copy of Impulse: everything it keeps on this phone in one file, saved wherever the person likes, and restoring
+// one on a new phone (local/export.ts). With no account, this is how a person moves phones.
+import { useState } from 'react'
+import { ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft } from 'lucide-react-native'
-import { size as fileSize } from '@shared/chat'
+import * as DocumentPicker from 'expo-document-picker'
+import { ChevronLeft, Download, Upload } from 'lucide-react-native'
+import { useQueryClient } from '@tanstack/react-query'
 import { api, reason } from '@/lib/api'
-import { exportState, type ExportView } from '@/lib/export-rules'
-import { fileDate } from '@/lib/lines'
-import { onLive, startLive } from '@/lib/live'
-import { Button, ErrorLine, Field, Screen, T } from '@/ui/kit'
-import { Card, SheetTop } from '@/ui/rows'
-import { F, useTheme } from '@/theme'
-import { TYPE } from '@shared/tokens'
+import { emitLive } from '@/lib/live'
+import { useSession } from '@/lib/session'
+import { Confirm } from '@/ui/Confirm'
+import { ErrorLine, Screen, T } from '@/ui/kit'
+import { Card, Row, SheetTop } from '@/ui/rows'
+import { useTheme } from '@/theme'
 
-export default function Export() {
+export default function Copy() {
   const { c } = useTheme()
   const qc = useQueryClient()
-  const list = useQuery({ queryKey: ['exports'], queryFn: () => api<{ current: ExportView | null }>('/me/exports') })
-  // The server says when one becomes ready or fails, on the same stream that carries chat changes.
-  useEffect(() => {
-    const stop = startLive()
-    const off = onLive((e) => (e.t === 'exports' || e.t === 'ready' ? void qc.invalidateQueries({ queryKey: ['exports'] }) : undefined))
-    return () => {
-      off()
-      stop()
-    }
-  }, [qc])
-  const current = list.data?.current
-  const state = exportState(current)
-  const [busy, setBusy] = useState(false)
+  const session = useSession()
+  const [busy, setBusy] = useState<string>()
+  const [said, setSaid] = useState<string>()
   const [error, setError] = useState<string>()
-  const [via, setVia] = useState<string>()
-  const [code, setCode] = useState('')
-
-  const run = async (f: () => Promise<void>) => {
-    setBusy(true)
+  const [restoring, setRestoring] = useState<string>()
+  const save = async () => {
+    setBusy('save')
     setError(undefined)
     try {
-      await f()
+      await api('/me/copy', {})
     } catch (e) {
       setError(reason(e))
     } finally {
-      setBusy(false)
+      setBusy(undefined)
     }
   }
-  const ask = () => run(async () => {
-    await api('/me/exports', {})
-    await qc.invalidateQueries({ queryKey: ['exports'] })
-  })
-  const sendCode = () => run(async () => {
-    const r = await api<{ via: string }>(`/me/exports/${current!.id}/code`, {})
-    setVia(r.via)
-    setCode('')
-  })
-  const download = (value: string) => run(async () => {
-    const r = await api<{ url: string }>(`/me/exports/${current!.id}/download`, { code: value })
-    setVia(undefined)
-    setCode('')
-    await Linking.openURL(r.url)
-  })
-
+  const choose = async () => {
+    const r = await DocumentPicker.getDocumentAsync({ type: 'application/json', copyToCacheDirectory: true })
+    if (!r.canceled && r.assets[0]) setRestoring(r.assets[0].uri)
+  }
   return (
     <Screen edges={['top']}>
-      <SheetTop title="Download my data" onClose={() => router.back()} back={<ChevronLeft size={22} color={c.ink} />} />
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, gap: 16 }}>
-        <T v="small" tone="soft" style={{ paddingHorizontal: 8 }}>Everything Impulse keeps for you, in one file you can open on any computer. Once it is ready, you can download it for 7 days.</T>
+      <SheetTop title="A copy of Impulse" onClose={() => router.back()} back={<ChevronLeft size={22} color={c.ink} />} />
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, gap: 16 }}>
+        <View style={{ paddingHorizontal: 4 }}>
+          <T tone="soft">Everything Impulse keeps on this phone, in one file you save where you like. Open it on a new phone to carry on there. It never holds your passwords, account sign-ins or keys.</T>
+        </View>
         <Card>
-          <View style={{ padding: 20, gap: 12 }}>
-            {list.isLoading ? <ActivityIndicator color={c.inkFaint} /> : null}
-            {list.isError ? <T tone="soft">Your exports could not be loaded. Check your connection and try again.</T> : null}
-            {list.data && state === 'none' ? (
-              <>
-                <T tone="soft">You have no export waiting.</T>
-                <Button label="Request export" size="md" busy={busy} onPress={() => void ask()} />
-              </>
-            ) : null}
-            {state === 'preparing' ? (
-              <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-                <ActivityIndicator color={c.inkFaint} />
-                <View style={{ flex: 1 }}>
-                  <T style={{ fontFamily: F.medium }}>Preparing your export</T>
-                  <T v="small" tone="soft">Impulse will message you when it is ready. You can leave this screen.</T>
-                </View>
-              </View>
-            ) : null}
-            {state === 'failed' ? (
-              <>
-                <T tone="soft">Your export could not be prepared.</T>
-                <Button label="Try again" size="md" busy={busy} onPress={() => void ask()} />
-              </>
-            ) : null}
-            {state === 'ready' && current ? (
-              <>
-                <View>
-                  <T style={{ fontFamily: F.medium }}>Your export is ready</T>
-                  <T v="small" tone="soft">{[current.readyAt ? `Prepared ${fileDate(current.readyAt)}` : '', typeof current.size === 'number' ? fileSize(current.size) : '', current.expiresAt ? `here until ${fileDate(current.expiresAt)}` : ''].filter(Boolean).join(', ')}</T>
-                </View>
-                {via ? (
-                  <>
-                    <T v="small" tone="soft">{`Enter the 6-digit code Impulse sent ${via === 'whatsapp' ? 'on WhatsApp' : via === 'sms' ? 'by text message' : 'to your phone'}.`}</T>
-                    <Field
-                      value={code}
-                      onChangeText={(v) => {
-                        const digits = v.replace(/\D/g, '').slice(0, 6)
-                        setCode(digits)
-                        if (digits.length === 6 && !busy) void download(digits)
-                      }}
-                      placeholder="000000"
-                      keyboardType="number-pad"
-                      autoComplete="sms-otp"
-                      maxLength={6}
-                      autoFocus
-                      editable={!busy}
-                      accessibilityLabel="Six digit code"
-                      style={{ letterSpacing: 4, fontSize: TYPE.heading.size }}
-                    />
-                  </>
-                ) : (
-                  <Button label="Download" size="md" busy={busy} onPress={() => void sendCode()} />
-                )}
-                <Button label="Prepare a new one" kind="quiet" size="md" disabled={busy} onPress={() => void ask()} />
-              </>
-            ) : null}
-            <ErrorLine>{error}</ErrorLine>
-          </View>
+          <Row icon={<Download size={20} color={c.ink} />} label={busy === 'save' ? 'Saving a copy' : 'Save a copy'} disabled={!!busy} onPress={() => void save()} />
+          <Row icon={<Upload size={20} color={c.ink} />} label="Restore from a copy" sub="Takes the place of what is on this phone." disabled={!!busy} onPress={() => void choose()} />
         </Card>
+        <ErrorLine>{error}</ErrorLine>
+        {said ? <T v="small" tone="soft" accessibilityLiveRegion="polite" style={{ textAlign: 'center' }}>{said}</T> : null}
       </ScrollView>
+      <Confirm
+        open={!!restoring}
+        title="Restore this copy?"
+        text="What Impulse keeps on this phone now is replaced by the copy."
+        action="Restore"
+        onClose={() => setRestoring(undefined)}
+        onConfirm={async () => {
+          await api('/me/restore', { uri: restoring })
+          await qc.invalidateQueries()
+          await session.refresh()
+          emitLive({ t: 'thread', id: 'impulse' })
+          setSaid('Restored.')
+        }}
+      />
     </Screen>
   )
 }

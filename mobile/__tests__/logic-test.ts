@@ -6,7 +6,7 @@ import { exportState } from '@/lib/export-rules'
 import { fileDate, linesOf } from '@/lib/lines'
 import { appPath, ownPath, routeFor } from '@/lib/links'
 import { stateOf } from '@/lib/notify-state'
-import { batches, dueForSync, initials, prepare } from '@/lib/phonebook-rules'
+import { initials } from '@/lib/phonebook-rules'
 import { readEvents } from '@/lib/sse'
 import { SHORT_LINES, isLong } from '@/chat/transcript'
 import { bars } from '@/chat/bars'
@@ -284,51 +284,13 @@ describe('an Impulse link that opens the app', () => {
   })
 })
 
-describe("the phone's contacts, made ready to send", () => {
-
-  test('each number is read as its owner would dial it from the person’s own country, and written whole', () => {
-    const got = prepare([
-      { fullName: 'Meera Shah', phones: [{ number: '098765 43210' }, { number: '+1 (202) 555-0111' }] },
-      { fullName: 'Dev', phones: [{ number: '98765-43211' }] },
-    ], 'IN')
-    expect(got).toEqual([
-      { name: 'Meera Shah', phone: '+919876543210' },
-      { name: 'Meera Shah', phone: '+12025550111' },
-      { name: 'Dev', phone: '+919876543211' },
-    ])
-  })
-
-  test('what is not a phone number is left out, and a number kept twice is sent once, under its first name', () => {
-    const got = prepare([
-      { fullName: 'Ambulance', phones: [{ number: '102' }] },
-      { fullName: 'No number', phones: [] },
-      { fullName: 'Nothing' },
-      { fullName: 'First', phones: [{ number: '+91 98765 43210' }] },
-      { fullName: 'Second', phones: [{ number: '09876543210' }, { number: 'call me' }] },
-      { fullName: '', phones: [{ number: '+12025550112' }] },
-    ], 'IN')
-    expect(got).toEqual([{ name: 'First', phone: '+919876543210' }, { name: '', phone: '+12025550112' }])
-  })
-
-  test('a long list is cut into batches the server takes', () => {
-    const list = Array.from({ length: 1201 }, (_, i) => ({ name: `P${i}`, phone: `+1202555${String(i).padStart(4, '0')}` }))
-    expect(batches(list, 500).map((b) => b.length)).toEqual([500, 500, 201])
-    expect(batches([], 500)).toEqual([[]])
-  })
-
+describe('a person drawn with no photo', () => {
   test('a contact is drawn by one or two letters of their name', () => {
     expect(initials('Meera Shah')).toBe('MS')
     expect(initials('dev')).toBe('D')
     expect(initials('Dr. Asha K. Rao')).toBe('DA')
     expect(initials('+12025550111')).toBe('#')
     expect(initials('  ')).toBe('#')
-  })
-
-  test('contacts are sent again after a week, so the list stays the phone’s own and is not left to lapse', () => {
-    const now = new Date('2026-12-11T12:00:00Z').getTime()
-    expect(dueForSync(undefined, now)).toBe(true)
-    expect(dueForSync(now - 6 * 86_400_000, now)).toBe(false)
-    expect(dueForSync(now - 8 * 86_400_000, now)).toBe(true)
   })
 })
 

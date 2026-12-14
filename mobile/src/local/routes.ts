@@ -51,10 +51,17 @@ export function route(method: 'GET' | 'POST', path: RegExp, handle: Handler) {
 route('GET', /^\/me$/, async () => ok(await meOf()))
 route('POST', /^\/me$/, async ({ body }) => {
   if (typeof body.name === 'string' && body.name.trim()) await profile.set({ name: body.name.trim().slice(0, 80) })
+  if (typeof body.phone === 'string') await profile.set({ phone: body.phone.trim().slice(0, 30) || null })
+  if (typeof body.email === 'string') await profile.set({ email: body.email.trim().slice(0, 120) || null })
   if (typeof body.connectionsOn === 'boolean') await profile.set({ trustedOn: body.connectionsOn })
   return ok(await meOf())
 })
 route('POST', /^\/me\/delete-imported$/, async () => ok({ removed: await notes.forgetImported() }))
+route('GET', /^\/contacts$/, async () => {
+  // Contacts are read on the phone when asked, never kept: "connected" is whether the phone lets Impulse read them.
+  const { getPermissionsAsync } = await import('expo-contacts')
+  return ok({ connected: (await getPermissionsAsync()).granted, total: 0, people: [] })
+})
 route('GET', /^\/config$/, async () => ok({ turnstileSiteKey: null, country: null, siteUrl: 'https://impulse.you', filesUrl: null, numbers: {} }))
 route('GET', /^\/version$/, async () => ok({}))
 

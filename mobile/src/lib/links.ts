@@ -101,3 +101,6 @@ export function appPath(url: string): { to: string; invite?: string } {
   if (invite) return { to: '/', invite: invite[1]! }
   return { to: '/' }
 }
+
+/** Where a code from someone's Impulse that arrived by a tapped link waits for the chat (app/+native-intent.tsx). */
+export const INCOMING = 'incoming-code'

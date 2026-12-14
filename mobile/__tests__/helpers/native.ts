@@ -8,3 +8,4 @@ jest.mock('expo-secure-store', () => {
   const kept = new Map<string, string>()
   return { getItemAsync: jest.fn(async (k: string) => kept.get(k) ?? null), setItemAsync: jest.fn(async (k: string, v: string) => void kept.set(k, v)), deleteItemAsync: jest.fn(async (k: string) => void kept.delete(k)) }
 })
+jest.mock('expo-sharing', () => ({ isAvailableAsync: jest.fn(async () => false), shareAsync: jest.fn() }))
