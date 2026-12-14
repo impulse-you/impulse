@@ -52,6 +52,12 @@ export function ready(): Promise<void> {
 export function resume() {
   void kickChat().catch(() => undefined)
   void kickWork().catch(() => undefined)
+  void (async () => {
+    const { theModel } = await import('./model')
+    const { learnFromMail } = await import('./connect/sync')
+    const m = await theModel()
+    if (m) await learnFromMail(m)
+  })().catch(() => undefined)
 }
 
 /** For erase: the next start opens a fresh database. */

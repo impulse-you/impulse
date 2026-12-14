@@ -84,6 +84,9 @@
       "^@shared/(.*)$": "<rootDir>/../shared/$1",
       "^@/(.*)$": "<rootDir>/src/$1",
       "^lucide-react-native$": "<rootDir>/node_modules/lucide-react-native/dist/cjs/lucide-react-native.js"
-    }
+    },
+    "setupFiles": [
+      "<rootDir>/__tests__/helpers/native.ts"
+    ]
   }
 }

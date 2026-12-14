@@ -28,6 +28,7 @@ Kinds:
 - calendar: anything about their own calendar or schedule: what is on it, their next meeting, when they are free, or adding an event.
 - contact: they want someone's number or email from their contacts.
 - people: connecting with someone else's Impulse, or asking a trusted person's Impulse something.
+- accounts: a question about their own email inbox (who wrote, what a message said) or their GitHub (issues, pull requests, notifications).
 - task: anything that takes work: searching the web, looking up something current (prices, hours, news, weather), research, writing or sending an email or message, planning, ordering, booking, buying, filling in a form, or using a website.
 For a task, give a short title (three to six words) and the goal: everything they asked for, in full, in their words.`
 
@@ -49,7 +50,7 @@ export const TOPIC_RULE = 'Name this conversation in two to five plain words, th
 /** Thinking work through in a task that needs no browser. */
 export const WORK_RULE = `You are doing a piece of work the person asked for, in the background. Do it fully from what you know and what you are given, then write the result for them: what you found or made, and anything they must decide. Plain text, short paragraphs, no headings. If it needs something only the web or their accounts would know, say plainly what you could not check.`
 
-export const ROUTE_SKILLS = ['talk', 'remember', 'forget', 'know', 'remind', 'reminders', 'calendar', 'contact', 'people', 'task'] as const
+export const ROUTE_SKILLS = ['talk', 'remember', 'forget', 'know', 'remind', 'reminders', 'calendar', 'contact', 'people', 'accounts', 'task'] as const
 export type Skill = (typeof ROUTE_SKILLS)[number]
 
 export const ROUTE_SCHEMA = {

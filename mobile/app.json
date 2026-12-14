@@ -5,7 +5,11 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/brand/icon.png",
-    "scheme": "impulse",
+    "scheme": [
+      "impulse",
+      "com.googleusercontent.apps.748435336083-42rhl4c76cbv1v4t46h11jqmj3c7nja3",
+      "com.googleusercontent.apps.748435336083-inuqojpu786f5sb1gp016cd6m25t950j"
+    ],
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "you.impulse.app",

@@ -30,7 +30,7 @@ export function findRecipientWith(f: Find) {
 }
 
 /** How a draft is sent from a connected mail account (connect/google.ts registers it). */
-type Send = (d: { to: string; subject: string; body: string }) => Promise<string>
+type Send = { can: () => Promise<boolean>; send: (d: { to: string; subject: string; body: string }) => Promise<string> }
 let sendMail: Send | undefined
 export function sendMailWith(f: Send | undefined) {
   sendMail = f
@@ -50,7 +50,7 @@ export async function mailWorker(t: Task): Promise<WorkerResult | { waiting: str
   const body = tidy(d.body)
   const known = /@|\+?\d[\d\s-]{6,}/.test(d.to) ? undefined : await find(d.to)
   const address = d.channel === 'email' ? (d.to.includes('@') ? d.to : known?.email) : /\d{6,}/.test(d.to.replace(/\D/g, '')) ? d.to : known?.phone
-  const viaAccount = d.channel === 'email' && !!address && !!sendMail
+  const viaAccount = d.channel === 'email' && !!address && !!sendMail && (await sendMail.can())
   const text = `${d.channel === 'email' ? `To ${address ?? d.to}${d.subject ? `\nSubject: ${d.subject}` : ''}` : `To ${address ?? d.to}`}\n\n${body}`
   const q = await askYes({
     kind: viaAccount ? 'send_mail' : 'compose',
@@ -74,6 +74,6 @@ onYes('compose', async (a) => {
 })
 
 onYes('send_mail', async (a) => {
-  if (!sendMail) return 'Your mail account is no longer connected, so nothing was sent.'
-  return sendMail({ to: String(a.to), subject: String(a.subject ?? ''), body: String(a.body ?? '') })
+  if (!sendMail || !(await sendMail.can())) return 'Your mail account is no longer connected, so nothing was sent.'
+  return sendMail.send({ to: String(a.to), subject: String(a.subject ?? ''), body: String(a.body ?? '') })
 })

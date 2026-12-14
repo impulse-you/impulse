@@ -2,7 +2,7 @@
 // here from rows, so the screens, written for the server's answers, draw the phone's the same way.
 import type { ChatCard, ChatFile, ChatItem } from '@shared/chat'
 import { rank, type Note } from '@shared/notes'
-import { notKept } from '@shared/sensitive'
+import { notKept, sensitive } from '@shared/sensitive'
 import { taskCan, type TaskRow, type TaskStatus, type TaskStep, type TaskUpdate, type TaskView } from '@shared/task'
 import { db, newRowId, nowIso, type Param } from './sql'
 
@@ -243,13 +243,14 @@ export const notes = {
     return rank(await notes.all(), query, limit, only)
   },
   /**
-   * Keeps a note, unless it must never be kept (an ID, a card, a code, a health detail noticed in an account: the
-   * sensitive check), in which case it answers why and keeps nothing. The same words of the same kind again freshen
+   * Keeps a note, unless it must never be kept, in which case it answers why and keeps nothing: an ID, a card or a
+   * code never; a health detail only when the person said it, never one noticed in a connected account (`source`). The same words of the same kind again freshen
    * the one already kept, and a person saying it lifts an inference to "said".
    */
   async keep(n: { kind: string; text: string; subject?: string | null | undefined; basis?: Basis | null | undefined; source?: string | null | undefined }): Promise<{ id: string } | { refused: string }> {
     const text = n.text.trim().slice(0, 400)
-    const why = notKept(`${n.subject ?? ''} ${text}`)
+    const said = `${n.subject ?? ''} ${text}`
+    const why = n.source ? sensitive(said) : notKept(said)
     if (why) return { refused: why }
     const now = nowIso()
     const same = (await db().all<NoteRow>('select * from notes where kind = ?', [n.kind])).find((r) => sameWords(r.text) === sameWords(text))
