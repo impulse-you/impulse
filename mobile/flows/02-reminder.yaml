@@ -1,0 +1,27 @@
+# A reminder is set on the phone and said back with its time, and the phone's own notification is what fires it.
+appId: you.impulse.app
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Message"
+    timeout: 30000
+- waitForAnimationToEnd
+- tapOn: "Message"
+- inputText: "Remind me tomorrow at 9am to water the plants"
+- extendedWaitUntil:
+    visible: "Send"
+    timeout: 5000
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: ".*remind you tomorrow at 9 am.*"
+    timeout: 120000
+- waitForAnimationToEnd
+- tapOn: "Message"
+- inputText: "What reminders do I have?"
+- extendedWaitUntil:
+    visible: "Send"
+    timeout: 5000
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: ".*water the plants.*"
+    timeout: 120000

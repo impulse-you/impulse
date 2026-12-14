@@ -1,0 +1,21 @@
+# Erase everything: typed to confirm, and the app starts again with only Impulse's welcome.
+appId: you.impulse.app
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Message"
+    timeout: 30000
+- tapOn: "Settings.*"
+- tapOn: "About you"
+- scrollUntilVisible:
+    element: "Erase everything"
+    direction: DOWN
+- tapOn: "Erase everything"
+- tapOn: "Type ERASE to confirm"
+- inputText: "ERASE"
+- pressKey: Enter
+# With the dialog open, its button is the only "Erase everything" on screen (its title ends with a question mark).
+- tapOn: "Erase everything"
+- extendedWaitUntil:
+    visible: ".*What should I call you\\?"
+    timeout: 60000

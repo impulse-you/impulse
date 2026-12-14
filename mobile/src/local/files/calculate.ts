@@ -12,7 +12,7 @@ import { claim, open, release, run } from '../browser/driver'
 import { addWorker, startTask, type WorkerResult } from '../work/runner'
 import { LOAD_PYTHON, PYODIDE, RUN_MS, runPython, type PyResult } from './python'
 
-export const CODE_RULE = 'Write a short Python program that works out exactly what they asked and prints the answer, with units and the steps a person would want to see. Use only numbers from their message and plain Python (the math and datetime modules are fine). Round money to two places. Answer in JSON with the program as code.'
+export const CODE_RULE = 'Write a short Python program that works out exactly what they asked and prints the answer and the steps a person would want to see, with a currency or unit only when they gave one. Use only numbers from their message and plain Python (the math and datetime modules are fine). Round money to two places. Answer in JSON with the program as code.'
 const CODE_SCHEMA = { type: 'object', properties: { code: { type: 'string', maxLength: 3000 } }, required: ['code'], additionalProperties: false } as const
 const SAY_RULE = 'Say the answer to what they asked from what the program printed, in a sentence or two, with the numbers exactly as printed. Do not mention the program.'
 
@@ -72,7 +72,8 @@ addWorker('calculate', async (t) => {
 /** A calculation is worked out as a task, answered at once with its card. */
 beforeRouting(async (text, messageId) => {
   if (!asksToCalculate(text) || ((await messages.row(messageId))?.files.length ?? 0) > 0) return undefined
-  const title = `Work out ${text.trim().replace(/\?$/, '')}`.slice(0, 80)
+  const asked = text.trim().replace(/\?$/, '')
+  const title = (asked.charAt(0).toUpperCase() + asked.slice(1)).slice(0, 80)
   const id = await startTask({ title, goal: text.trim(), kind: 'calculate', messageId })
   return [{ text: "I'll work that out exactly and tell you here.", card: { kind: 'task', task: id } }]
 })

@@ -1,0 +1,34 @@
+# Work is a task: the chat answers at once with its card, the browser is shown working over the chat, never hidden,
+# and the answer comes in the chat while the person is elsewhere, with a notification that opens it. Needs the web.
+appId: you.impulse.app
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Message"
+    timeout: 30000
+- waitForAnimationToEnd
+- tapOn: "Message"
+- inputText: "Look up what time the Museum of Modern Art in New York opens on Saturday"
+- extendedWaitUntil:
+    visible: "Send"
+    timeout: 5000
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Working"
+    timeout: 120000
+# The browser is on screen in its small window while the task works.
+- extendedWaitUntil:
+    visible: "Watch Impulse work on .*"
+    timeout: 60000
+- pressKey: Home
+# The shade is pulled down, and the task's end is there under Impulse's name.
+- swipe:
+    start: "50%, 0%"
+    end: "50%, 70%"
+- extendedWaitUntil:
+    visible: ".*is done\\."
+    timeout: 300000
+- tapOn: ".*is done\\."
+- extendedWaitUntil:
+    visible: "Done"
+    timeout: 30000

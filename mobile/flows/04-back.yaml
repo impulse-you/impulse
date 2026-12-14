@@ -15,26 +15,27 @@ appId: you.impulse.app
 - back
 - assertVisible: "Message"
 
-# Trusted Network.
+# Trusted people.
 - tapOn: "Trusted people"
-- assertVisible: "Trusted Network"
+- assertVisible: "Connect with the people you plan with"
 - back
 - assertVisible: "Message"
 
 # Settings, and each page behind it.
 - tapOn: "Settings.*"
-- assertVisible: "Your account"
-- tapOn: "Your account"
-- assertVisible: "Delete account"
+- assertVisible: "About you"
+- tapOn: "About you"
+- assertVisible: "Fill in from my contact card"
 - back
 - tapOn: "Privacy"
-- assertVisible: "Improve Impulse for everyone"
+- assertVisible: "A copy of Impulse"
+- tapOn: "A copy of Impulse"
+- assertVisible: "Restore from a copy"
+- back
+- assertVisible: "Bring over from Instinct"
 - back
 - tapOn: "Connectors"
 - assertVisible: "Connectors"
-- back
-- tapOn: "Vault"
-- assertVisible: "Logins"
 - back
 - scrollUntilVisible:
     element: "Help"
@@ -43,7 +44,7 @@ appId: you.impulse.app
 - assertVisible: "Go to your chat"
 - back
 # Back from a page lands on Settings again, and one more Back on the chat.
-- assertVisible: "Your account"
+- assertVisible: "About you"
 - back
 - assertVisible: "Message"
-- assertNotVisible: "Your account"
+- assertNotVisible: "About you"

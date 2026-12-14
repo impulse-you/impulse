@@ -1,0 +1,20 @@
+# The first open with nothing kept: no sign-in, Impulse's welcome is the first thing in the chat, and it asks what to
+# call the person. Run after 11-erase.yaml, or on a fresh install with the model ready.
+appId: you.impulse.app
+---
+- launchApp
+- extendedWaitUntil:
+    visible: ".*What should I call you\\?"
+    timeout: 60000
+- assertNotVisible: "Sign in"
+- waitForAnimationToEnd
+- tapOn: "Message"
+- inputText: "I am Sam"
+- extendedWaitUntil:
+    visible: "Send"
+    timeout: 5000
+- tapOn: "Send"
+# A message that only gives the name is greeted by it.
+- extendedWaitUntil:
+    visible: ".*Sam.*"
+    timeout: 120000
