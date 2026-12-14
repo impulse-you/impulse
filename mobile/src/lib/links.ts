@@ -34,14 +34,13 @@ export function filePlace(url: string, files: string | undefined | null): string
 
 /** Where one of Impulse's own paths opens inside the app: a screen of the app, or the signed-in web view. */
 /** The web's pages that have a screen of their own in the app, and that screen. */
-const SCREENS: Record<string, '/settings' | '/privacy' | '/export' | '/account' | '/people' | '/vault' | '/connectors' | '/tasks'> = {
+const SCREENS: Record<string, '/settings' | '/privacy' | '/export' | '/account' | '/people' | '/connectors' | '/tasks'> = {
   '/settings': '/settings',
   '/tasks': '/tasks',
   '/settings/privacy': '/privacy',
   '/settings/export': '/export',
   '/settings/account-management': '/account',
   '/connections': '/people',
-  '/vault': '/vault',
 }
 
 export type Route =

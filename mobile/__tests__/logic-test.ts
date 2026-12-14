@@ -424,7 +424,6 @@ describe('a link to one of Impulse’s web pages, tapped in the chat', () => {
     expect(routeFor('/settings/export')).toEqual({ screen: 'app', to: '/export' })
     expect(routeFor('/settings/account-management')).toEqual({ screen: 'app', to: '/account' })
     expect(routeFor('/connections')).toEqual({ screen: 'app', to: '/people' })
-    expect(routeFor('/vault')).toEqual({ screen: 'app', to: '/vault' })
     // One that has none still opens signed in.
     expect(routeFor('/settings/general')).toEqual({ screen: 'web', to: '/settings/general' })
   })

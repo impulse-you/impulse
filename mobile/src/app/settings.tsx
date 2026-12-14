@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { AppState, Linking, Modal, Pressable, ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { Bell, Blocks, Check, ChevronDown, CircleHelp, FileText, KeyRound, ListChecks, LogOut, Mail, MessageCircle, MessageSquare, Palette, Phone, Send, ShieldCheck, Smartphone, UserRound } from 'lucide-react-native'
+import { Bell, Blocks, Check, ChevronDown, CircleHelp, FileText, ListChecks, LogOut, Mail, MessageCircle, MessageSquare, Palette, Phone, Send, ShieldCheck, Smartphone, UserRound } from 'lucide-react-native'
 import { taskGroup, type TaskRow } from '@shared/task'
 import { formatPhone } from '@shared/phone'
 import { api } from '@/lib/api'
@@ -104,7 +104,6 @@ export default function Settings() {
           <Row icon={<UserRound size={20} color={c.ink} />} label="Your account" onPress={() => router.push('/account')} />
           <Row icon={<ShieldCheck size={20} color={c.ink} />} label="Privacy" onPress={() => router.push('/privacy')} />
           <Row icon={<Blocks size={20} color={c.ink} />} label="Connectors" value={connected ? String(connected) : undefined} onPress={() => router.push('/connectors')} />
-          <Row icon={<KeyRound size={20} color={c.ink} />} label="Vault" onPress={() => router.push('/vault')} />
         </Card>
 
         <Card>
