@@ -180,4 +180,16 @@ describe('the morning brief', () => {
     expect(model.asked.at(-1)?.lane).toBe('work')
     expect(await maybeBrief(model, nine)).toBe(false)
   })
+
+  test('is written again at the next open when the model failed, and once when the app opens twice at once', async () => {
+    const { maybeBrief } = require('@/local/brief') as typeof import('@/local/brief')
+    const nine = new Date(2026, 11, 17, 9)
+    model.more(new ModelError('stopped', 'Paused.'))
+    await expect(maybeBrief(model, nine)).rejects.toThrow()
+    model.more('Good morning Asha! Your day is clear.')
+    const [a, b] = await Promise.all([maybeBrief(model, nine), maybeBrief(model, nine)])
+    expect([a, b]).toEqual([true, true])
+    const said = (await messages.page()).items.filter((m) => m.text.startsWith('Good morning'))
+    expect(said).toHaveLength(1)
+  })
 })

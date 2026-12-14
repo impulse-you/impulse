@@ -24,11 +24,23 @@ export function briefDue(now: Date, briefHour: number, lastDay: string | undefin
   return now.getHours() >= briefHour && now.getHours() < 18 && lastDay !== dayOf(now)
 }
 
-/** Gathers the day and writes the brief into the chat, once a day. Answers whether it wrote one. */
-export async function maybeBrief(model: LocalModel, now = new Date()): Promise<boolean> {
+/** The brief being written now: a second open meanwhile waits for it rather than writing another. */
+let writing: Promise<boolean> | undefined
+
+/**
+ * Gathers the day and writes the brief into the chat, once a day. Answers whether it wrote one. The day is marked
+ * only once the brief is in the chat, so a failure or a stopped app leaves it to be written at the next open.
+ */
+export function maybeBrief(model: LocalModel, now = new Date()): Promise<boolean> {
+  writing ??= write(model, now).finally(() => {
+    writing = undefined
+  })
+  return writing
+}
+
+async function write(model: LocalModel, now: Date): Promise<boolean> {
   const p = await profile.get()
   if (!p || !briefDue(now, p.briefHour, await settings.get(DONE))) return false
-  await settings.set(DONE, dayOf(now))
   const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
   const lines: string[] = []
   const events = await eventsBetween(now, end).catch(() => [])
@@ -45,6 +57,7 @@ export async function maybeBrief(model: LocalModel, now = new Date()): Promise<b
   const text = tidy(await model.ask({ system: VOICE, prompt, maxTokens: 350, temperature: 0.5, lane: 'work' }))
   if (!text) return false
   await messages.add({ sender: 'impulse', text })
+  await settings.set(DONE, dayOf(now))
   emitLive({ t: 'thread', id: 'impulse' })
   return true
 }
