@@ -1,0 +1,129 @@
+// Answering the person, one message at a time, in the order they wrote. Each message: shown as read, routed to the one
+// skill it needs (a single short call), answered by that skill, and the answer stored. A message whose answer was cut
+// off (the phone stopped the app) is taken up again at the next start. After the answer, in the work lane where it
+// never holds up the chat: what is worth keeping is noted, the conversation's summary is brought up to date, and a
+// thread that has grown is named.
+import { emitLive } from '@/lib/live'
+import { messages, summary, topics, turns } from '../db/repo'
+import { askJson } from '../model/ask'
+import { theModel } from '../model'
+import { ModelError, type LocalModel } from '../model/types'
+import { cut, fit, roomFor } from './budget'
+import { gather } from './context'
+import { LEARN_RULE, LEARN_SCHEMA, ROUTE_RULE, ROUTE_SCHEMA, SUMMARY_RULE, TOPIC_RULE, type Skill } from './prompts'
+import { skillFor, tidy, type Said } from './skills'
+import { notes } from '../db/repo'
+
+/** Words that say what is happening when there is no model to answer yet, or it failed. */
+export const NOT_READY = "I'm still getting ready on this phone. I'll answer as soon as I can."
+export const TROUBLE = "Sorry, I couldn't answer that just now. Please try again in a moment."
+
+/** Picks the skill a message needs. */
+export async function route(model: LocalModel, text: string, recent: string): Promise<{ kind: Skill; title?: string; goal?: string }> {
+  return askJson(model, { system: ROUTE_RULE, prompt: fit([{ title: 'The last messages', text: recent, max: 1200 }, { title: 'The message to sort', text, max: 2400, keep: true }], roomFor(model.window, 300)), schema: ROUTE_SCHEMA, maxTokens: 300, lane: 'chat' })
+}
+
+/** Messages that need no model: a pasted code from someone's Impulse, and the like, register here. */
+type Before = (text: string, messageId: string) => Promise<Said[] | undefined>
+const before: Before[] = []
+export function beforeRouting(f: Before) {
+  before.push(f)
+}
+
+async function say(said: Said[], topicId: string | null) {
+  for (const s of said) await messages.add({ sender: 'impulse', text: s.text, ...(s.card ? { card: s.card } : {}), topicId })
+  emitLive({ t: 'thread', id: 'impulse' })
+}
+
+/** Answers one message. Safe to call twice: a message already answered is left alone. */
+export async function answer(messageId: string): Promise<void> {
+  if ((await turns.status(messageId)) === 'done') return
+  const m = await messages.row(messageId)
+  if (!m || m.sender !== 'me') return
+  await turns.begin(messageId)
+  await messages.markRead(messageId)
+  emitLive({ t: 'typing', id: 'impulse' })
+  const model = await theModel()
+  if (!model) {
+    // Left running: answered once the model is there (start.ts takes unanswered messages up again).
+    return
+  }
+  try {
+    for (const f of before) {
+      const said = await f(m.text, messageId)
+      if (said) {
+        await say(said, m.topicId)
+        await turns.end(messageId)
+        return
+      }
+    }
+    const recent = (await messages.recent(5, m.topicId)).filter((x) => x.id !== messageId).map((x) => `${x.sender === 'me' ? 'Them' : 'You'}: ${cut(x.text, 300)}`).join('\n')
+    const text = m.text || (m.files.length ? `(they sent ${m.files.map((f) => f.name ?? 'a file').join(', ')})` : '')
+    const r = await withRetry(() => route(model, text, recent))
+    const said = await withRetry(() => skillFor(r.kind)({ model, text, messageId, topicId: m.topicId, route: r }))
+    await say(said, m.topicId)
+    await turns.end(messageId)
+    if (r.kind !== 'remember' && r.kind !== 'forget') void afterTurn(model, text).catch(() => undefined)
+  } catch (e) {
+    if (e instanceof ModelError && e.kind === 'stopped') return
+    await say([{ text: e instanceof ModelError && e.kind === 'unavailable' ? e.message : TROUBLE }], m.topicId)
+    await turns.end(messageId, 'failed')
+  } finally {
+    emitLive({ t: 'thread', id: 'impulse' })
+  }
+}
+
+/** A busy model is tried again a few times, with a growing wait. */
+async function withRetry<T>(f: () => Promise<T>, tries = 3): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await f()
+    } catch (e) {
+      if (!(e instanceof ModelError && e.kind === 'busy') || i >= tries) throw e
+      await new Promise((r) => setTimeout(r, 400 * 2 ** i + Math.random() * 300))
+    }
+  }
+}
+
+/** After an answer, in the work lane: notes, the summary, a thread's name. */
+export async function afterTurn(model: LocalModel, text: string): Promise<void> {
+  if (text.trim().length >= 15) {
+    const r = await askJson<{ notes: Array<{ kind: string; subject?: string; text: string; basis: 'said' | 'inferred' }> }>(model, { system: LEARN_RULE, prompt: `They wrote: ${cut(text, 2000)}`, schema: LEARN_SCHEMA, maxTokens: 300, lane: 'work' })
+    for (const n of r.notes) await notes.keep({ kind: n.kind, subject: n.subject ?? null, text: n.text, basis: n.basis })
+  }
+  await summarise(model)
+  for (const id of await topics.unnamed()) {
+    const said = (await messages.page({ topic: id, limit: 8 })).items.map((x) => `${x.from === 'me' ? 'Them' : 'Impulse'}: ${cut(x.text, 200)}`).join('\n')
+    const name = tidy(await model.ask({ system: TOPIC_RULE, prompt: said, maxTokens: 20, lane: 'work' })).replace(/["“”.]/g, '').slice(0, 40)
+    if (name) await topics.name(id, name)
+  }
+}
+
+/** Every six new messages, the summary is written again from the old one and what was said since. */
+export async function summarise(model: LocalModel, every = 6): Promise<void> {
+  const s = await summary.get()
+  const since = await messages.since(s?.upto ?? null, 60)
+  if (since.length < every) return
+  const said = since.map((x) => `${x.sender === 'me' ? 'Them' : 'Impulse'}: ${cut(x.text, 300)}`).join('\n')
+  const prompt = fit([{ title: 'The old summary', text: s?.text ?? '(none yet)', max: 1500 }, { title: 'New messages', text: said, max: 12000, keep: true }], roomFor(model.window, 400))
+  const text = tidy(await model.ask({ system: SUMMARY_RULE, prompt, maxTokens: 400, lane: 'work' }))
+  if (text) await summary.set(text, since.at(-1)!.at)
+}
+
+// ---- One answer at a time, in order ----------------------------------------------------------------------------
+
+let chain: Promise<void> = Promise.resolve()
+
+/** Answers every message not answered yet, in order. Safe to call as often as wanted. */
+export function kickChat(): Promise<void> {
+  chain = chain.then(async () => {
+    for (const { id } of await messages.unanswered()) await answer(id)
+  }).catch(() => undefined)
+  return chain
+}
+
+/** For the screen: true while an answer is being written. */
+export const busy = () => turns.busy()
+
+/** The context a skill would see, for tests. */
+export { gather }

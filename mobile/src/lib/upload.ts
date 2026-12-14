@@ -1,11 +1,8 @@
-// Putting a file from the phone into Impulse's storage, as the web client does (POST /api/chat/upload): the bytes
-// as the body, with what kind of file it is and its name. The answer is the key a message then names. The server
-// keeps the body exactly as it arrives and asks for its length up front, so the file goes as raw bytes, never as a
-// form. The phone's own upload reads it from disk as it sends, so a long video is never held in memory.
-import { Platform } from 'react-native'
-import { File, UploadType } from 'expo-file-system'
-import { ApiError, headers, OFFLINE } from './api'
-import { API } from './env'
+// Keeping a file the person sends. With no server to put it up to, it is copied into the app's own documents, where
+// it stays until the message is erased; the copy's address is what the message names. The copy is made so a photo
+// or a file picked from elsewhere on the phone is still there when Impulse reads it in a task.
+import { Directory, File, Paths } from 'expo-file-system'
+import { ApiError } from './api'
 
 /** A file's size on the phone, or nothing when it cannot be read. */
 export function sizeOf(uri: string): number | undefined {
@@ -17,33 +14,19 @@ export function sizeOf(uri: string): number | undefined {
   }
 }
 
-export async function upload(uri: string, mime: string, name: string, onProgress?: (done: number) => void): Promise<{ key: string; url: string }> {
-  const file = new File(uri)
-  const head = headers({ 'content-type': mime, 'x-file-name': encodeURIComponent(name) })
-  const to = `${API}/api/chat/upload`
-  let status: number
-  let text: string
+/** Where the files the person sent are kept. */
+export const sentDir = () => new Directory(Paths.document, 'sent')
+
+export async function upload(uri: string, _mime: string, name: string, onProgress?: (done: number) => void): Promise<{ key: string; url: string }> {
   try {
-    if (Platform.OS === 'web') {
-      // A browser, where the app is only run to look at a screen: the bytes are small and go from memory.
-      const r = await fetch(to, { method: 'POST', headers: head, body: new Uint8Array(await file.arrayBuffer()) })
-      status = r.status
-      text = await r.text()
-    } else {
-      const r = await file.upload(to, { httpMethod: 'POST', uploadType: UploadType.BINARY_CONTENT, headers: head, onProgress: (p) => onProgress?.(p.totalBytes > 0 ? Math.min(1, p.bytesSent / p.totalBytes) : 0) })
-      status = r.status
-      text = r.body
-    }
+    const dir = sentDir()
+    if (!dir.exists) dir.create({ intermediates: true })
+    const safe = name.replace(/[^\w.-]+/g, '_').slice(-80) || 'file'
+    const to = new File(dir, `${Date.now()}-${safe}`)
+    new File(uri).copy(to)
+    onProgress?.(1)
+    return { key: to.uri, url: to.uri }
   } catch {
-    throw new ApiError(OFFLINE, 0)
+    throw new ApiError('That file could not be kept on this phone. Please try again.', 500)
   }
-  let data: { key?: string; url?: string; error?: string } = {}
-  try {
-    data = JSON.parse(text) as typeof data
-  } catch {
-    /* an answer that is not ours is a failure below */
-  }
-  if (status < 200 || status >= 300 || !data.key || !data.url) throw new ApiError(String(data.error ?? 'That did not go up. Please try again.'), status)
-  onProgress?.(1)
-  return { key: data.key, url: data.url }
 }

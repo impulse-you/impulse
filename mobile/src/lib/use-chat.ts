@@ -9,8 +9,7 @@ import { AppState } from 'react-native'
 import * as Crypto from 'expo-crypto'
 import { merge, type ChatItem } from '@shared/chat'
 import type { Pending } from '../chat/status'
-import { api, ApiError, headers, OFFLINE } from './api'
-import { API } from './config'
+import { api, ApiError, call, OFFLINE } from './api'
 import { liveLooking, onLive, SLOW_CHAT_MS, startLive, useLiveState } from './live'
 import { kept, PERSON } from './store'
 
@@ -62,11 +61,10 @@ export function useChat(thread: string, topic?: string, onTopic?: (id: string) =
     // A thread not made yet has nothing on the server to ask for.
     if (startOn) return
     try {
-      const r = await fetch(`${API}/api/chat${q ? `?${q}` : ''}`, { headers: headers(etag.current ? { 'if-none-match': etag.current } : {}) })
+      const r = await call(`/chat${q ? `?${q}` : ''}`, undefined, { headers: etag.current ? { 'if-none-match': etag.current } : {} })
       if (r.status === 304) return
-      const data = (await r.json().catch(() => ({}))) as { items?: ChatItem[]; more?: boolean; busy?: boolean; error?: string; info?: ThreadInfo }
-      if (!r.ok) throw new ApiError(String(data.error ?? 'Something went wrong.'), r.status, data)
-      etag.current = r.headers.get('etag') ?? undefined
+      const data = r.data as { items?: ChatItem[]; more?: boolean; busy?: boolean; info?: ThreadInfo }
+      etag.current = r.etag
       const got = data.items ?? []
       setItems((old) => {
         // The newest page replaces what was there from its oldest item on; older pages already loaded stay.
@@ -84,8 +82,6 @@ export function useChat(thread: string, topic?: string, onTopic?: (id: string) =
       setLoaded(true)
       setError(undefined)
     } catch (e) {
-      // "Not signed in" signs the app out through the one place every call does (lib/api.ts).
-      if (e instanceof ApiError && e.status === 401) void api('/me').catch(() => undefined)
       setError(e instanceof ApiError ? e.message : OFFLINE)
     }
   }, [q, key, startOn])

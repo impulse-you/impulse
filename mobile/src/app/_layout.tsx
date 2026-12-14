@@ -1,7 +1,6 @@
-// The app's frame: its fonts, its providers, and which screens exist for whom. The first screen (app/index.tsx)
-// is always there and shows what fits the person: the welcome, the profile form, the waitlist, or their chat.
-// Every other screen is guarded: the sign-in screen only for someone signed out, the rest only for someone whose
-// account is open, so a screen that is not for this person cannot be reached by a link or by Back.
+// The app's frame: its fonts, its providers, and which screens exist when. The first screen (app/index.tsx) is always
+// there and shows the setup until Impulse can think on this phone, then the chat. Every other screen exists only once
+// it can, so none can be reached by a link or by Back before then.
 import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { useEffect, useState } from 'react'
 import { Stack } from 'expo-router'
@@ -10,42 +9,36 @@ import * as SplashScreen from 'expo-splash-screen'
 import { useFonts } from 'expo-font'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Geist_400Regular } from '@expo-google-fonts/geist/400Regular'
 import { Geist_500Medium } from '@expo-google-fonts/geist/500Medium'
 import { Geist_600SemiBold } from '@expo-google-fonts/geist/600SemiBold'
 import { Newsreader_400Regular } from '@expo-google-fonts/newsreader/400Regular'
 import { Newsreader_500Medium } from '@expo-google-fonts/newsreader/500Medium'
 import { ApiError } from '@/lib/api'
-import { SessionProvider, standing, useSession } from '@/lib/session'
-import { loadConfig } from '@/lib/device'
+import { SessionProvider, useSession } from '@/lib/session'
+import { useSetup } from '@/local/setup'
 import { ThemeProvider, useTheme } from '@/theme'
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined)
 
 function Screens({ fonts }: { fonts: boolean }) {
   const { c, dark } = useTheme()
-  const { status, me } = useSession()
-  // What the server says of itself is asked for as the app opens: the sign-in screen's human check is then ready
-  // sooner, and a signed-in person's links to Impulse's files are known for what they are.
-  useQuery({ queryKey: ['config'], queryFn: loadConfig, staleTime: Infinity })
-  const ready = fonts && status !== 'loading'
+  const { status } = useSession()
+  const setup = useSetup()
+  const ready = fonts && status !== 'loading' && setup.at !== 'checking'
   useEffect(() => {
     if (ready) void SplashScreen.hideAsync().catch(() => undefined)
   }, [ready])
   if (!ready) return null
-  const signedIn = status === 'in' && !!me
-  const open = signedIn && standing(me) === 'open'
+  const open = setup.at === 'ready'
   return (
     <>
       <StatusBar style={dark ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.paper }, animation: 'slide_from_right' }}>
         <Stack.Screen name="index" options={{ animation: 'fade' }} />
-        {/* The design system's catalog, in a development build only, signed in or not (docs/design.md). */}
+        {/* The design system's catalog, in a development build only (docs/design.md). */}
         <Stack.Screen name="design" />
-        <Stack.Protected guard={!signedIn}>
-          <Stack.Screen name="signin" />
-        </Stack.Protected>
         <Stack.Protected guard={open}>
           <Stack.Screen name="group/[id]" />
           <Stack.Screen name="topic/[id]" />

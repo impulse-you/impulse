@@ -1,0 +1,56 @@
+// Opening what the app keeps, once, as it starts: the database and its migrations, the person's profile (made with the
+// phone's time zone the first time), what has outlived its keeping (once a day), and the work left from last time (a
+// message not answered yet, a task cut off). Everything else waits on ready().
+import { getCalendars } from 'expo-localization'
+import { applyRetention } from './db/retention'
+import { migrate } from './db/migrations'
+import { profile, settings } from './db/repo'
+import { setDb, type Db } from './db/sql'
+import { kickChat } from './engine/turn'
+import { kickWork } from './work/runner'
+
+let opening: Promise<void> | undefined
+
+/** For tests: a database already open. */
+export function startWith(d: Db): Promise<void> {
+  setDb(d)
+  opening = boot(d)
+  return opening
+}
+
+async function boot(d: Db) {
+  await migrate(d)
+  await profile.ensure(getCalendars()[0]?.timeZone ?? 'UTC')
+  const today = new Date().toISOString().slice(0, 10)
+  if ((await settings.get('retention:day')) !== today) {
+    await applyRetention()
+    await settings.set('retention:day', today)
+  }
+}
+
+/** Resolves once the database is open. Opens it the first time. */
+export function ready(): Promise<void> {
+  opening ??= (async () => {
+    // Loaded here so the tests, which open their own database, never load the phone's SQLite.
+    const { openPhoneDb } = await import('./db/expo')
+    const d = await openPhoneDb()
+    setDb(d)
+    await boot(d)
+  })().catch((e: unknown) => {
+    opening = undefined
+    throw e
+  })
+  return opening
+}
+
+/** Takes up what was left: messages not answered and tasks cut off. Called once the model is there. */
+export function resume() {
+  void kickChat().catch(() => undefined)
+  void kickWork().catch(() => undefined)
+}
+
+/** For erase: the next start opens a fresh database. */
+export function closeLocal() {
+  opening = undefined
+  setDb(undefined)
+}

@@ -1,7 +1,6 @@
 // The app's rules that need no screen: what the line under a message says, how the conversation is cut into rows,
 // how the live stream's bytes become events, what a link opens, and the small helpers of the sign-in screens.
 import type { ChatItem } from '@shared/chat'
-import { birthDate } from '@/lib/birth'
 import { findCountries, flag } from '@/lib/country-find'
 import { exportState } from '@/lib/export-rules'
 import { fileDate, linesOf } from '@/lib/lines'
@@ -9,7 +8,6 @@ import { appPath, ownPath, routeFor } from '@/lib/links'
 import { stateOf } from '@/lib/notify-state'
 import { batches, dueForSync, initials, prepare } from '@/lib/phonebook-rules'
 import { readEvents } from '@/lib/sse'
-import { tooOld } from '@/lib/version'
 import { NO_MICROPHONE, callLine, callStep, closesBySelf, onCall, type CallAt, type CallEvent } from '@/call/steps'
 import { SHORT_LINES, isLong } from '@/chat/transcript'
 import { bars } from '@/chat/bars'
@@ -110,17 +108,7 @@ describe('what a link opens', () => {
   })
 })
 
-describe('the sign-in screens', () => {
-  test('a date of birth is taken only when the three numbers make a real day', () => {
-    expect(birthDate('7', '3', '1990')).toBe('1990-03-07')
-    expect(birthDate('31', '4', '1990')).toBeUndefined()
-    expect(birthDate('29', '2', '2000')).toBe('2000-02-29')
-    expect(birthDate('29', '2', '2001')).toBeUndefined()
-    expect(birthDate('', '3', '1990')).toBeUndefined()
-    expect(birthDate('7', '3', '90')).toBeUndefined()
-    expect(birthDate('7', '13', '1990')).toBeUndefined()
-  })
-
+describe('small helpers of the screens', () => {
   test('a country is found by its name, its code or its dialling code, and shown by its flag', () => {
     expect(findCountries('india').map((c) => c.code)).toContain('IN')
     expect(findCountries('in').some((c) => c.code === 'IN')).toBe(true)
@@ -135,17 +123,6 @@ describe('the sign-in screens', () => {
     expect(bars([0, 100, 50, 50], 2)).toEqual([0.5, 0.5])
     expect(bars([0, 0], 2)).toEqual([0.12, 0.12])
     expect(bars([100, 100, 100], 6)).toHaveLength(6)
-  })
-})
-
-describe('a build the server no longer serves', () => {
-  test('only a numbered build older than the oldest served is too old', () => {
-    expect(tooOld(3, 5)).toBe(true)
-    expect(tooOld(5, 5)).toBe(false)
-    expect(tooOld(9, 5)).toBe(false)
-    // A developer's build has no number, and a server that could not be asked says nothing.
-    expect(tooOld(0, 5)).toBe(false)
-    expect(tooOld(3, undefined)).toBe(false)
   })
 })
 
