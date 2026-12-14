@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
 import { ChevronLeft, IdCard } from 'lucide-react-native'
-import { Contact } from 'expo-contacts'
+import { Contact, requestPermissionsAsync } from 'expo-contacts'
 import { api, reason } from '@/lib/api'
 import { useSession } from '@/lib/session'
 import { Confirm } from '@/ui/Confirm'
@@ -41,6 +41,9 @@ export default function Account() {
   }
   const fromCard = async () => {
     try {
+      // Android hands back the card that was picked, but reading what is on it needs leave to read contacts.
+      const p = await requestPermissionsAsync()
+      if (!p.granted) return setError('Impulse needs to see your contacts to read your card. You can type these instead.')
       const card = await Contact.presentPicker()
       if (!card) return
       const [full, phones, emails] = await Promise.all([card.getFullName(), card.getPhones(), card.getEmails()])

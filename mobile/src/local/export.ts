@@ -63,7 +63,10 @@ export async function restoreCopy(c: unknown): Promise<number> {
 route('POST', /^\/me\/copy$/, async () => {
   const dir = new Directory(Paths.cache, 'copies')
   if (!dir.exists) dir.create({ intermediates: true })
-  const file = new File(dir, `impulse-${new Date().toISOString().slice(0, 10)}.json`)
+  // Named by the person's own date, not the UTC one, so a copy saved late in the evening carries that day.
+  const d = new Date()
+  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const file = new File(dir, `impulse-${day}.json`)
   file.write(JSON.stringify(await makeCopy()))
   if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(file.uri, { mimeType: 'application/json', dialogTitle: 'Save a copy of Impulse' })
   return { status: 200, body: { saved: true } }
