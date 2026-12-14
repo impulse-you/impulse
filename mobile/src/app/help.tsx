@@ -3,7 +3,7 @@
 import { Linking, ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
 import { ChevronLeft, FileText, MessageCircle } from 'lucide-react-native'
-import { SITE } from '@/lib/config'
+import { SITE } from '@/lib/env'
 import { Screen, T } from '@/ui/kit'
 import { Card, Row, SheetTop } from '@/ui/rows'
 import { useTheme } from '@/theme'

@@ -515,25 +515,6 @@ describe('what may be attached to one message', () => {
   })
 })
 
-describe('the human check on the sign-in screen', () => {
-  const { answerFor } = require('../src/lib/check-rules') as typeof import('../src/lib/check-rules')
-
-  test('until the server has said whether a check is set up, there is no answer to send, so Send code waits', () => {
-    expect(answerFor(undefined, undefined)).toBeUndefined()
-    expect(answerFor(undefined, 'tok')).toBeUndefined()
-  })
-
-  test('where a check is set up, the answer is the one it gave, and there is none until it has', () => {
-    expect(answerFor(true, undefined)).toBeUndefined()
-    expect(answerFor(true, 'tok-123')).toBe('tok-123')
-  })
-
-  test("where none is set up (a developer's machine) the empty answer goes at once", () => {
-    expect(answerFor(false, undefined)).toBe('')
-    expect(answerFor(false, 'stale')).toBe('')
-  })
-})
-
 describe('a link to a file Impulse made', () => {
   const { filePlace } = require('../src/lib/links') as typeof import('../src/lib/links')
   const files = 'https://files.example.test'
@@ -574,49 +555,6 @@ describe('the accounts that can be connected', () => {
   test('one still being tried out says so', () => {
     expect(soonLabel({ beta: false })).toBe('Coming soon')
     expect(soonLabel({ beta: true })).toBe('Beta, coming soon')
-  })
-})
-
-describe('a group chat', () => {
-  const { exitWords, groupName, GROUP_NAME_MAX } = require('@shared/groups') as typeof import('@shared/groups')
-
-  test('its name is kept tidy, and a name of spaces is no name', () => {
-    expect(groupName('  Weekend   trip ')).toBe('Weekend trip')
-    expect(groupName('   ')).toBe('')
-    expect(groupName('x'.repeat(GROUP_NAME_MAX + 9))).toHaveLength(GROUP_NAME_MAX)
-  })
-
-  test('exiting one with others in it is an exit, and they are told they can come back', () => {
-    const w = exitWords('Weekend trip', false)
-    expect(w.title).toBe('Exit "Weekend trip"?')
-    expect(w.button).toBe('Exit group')
-    expect(w.text).toMatch(/come back with its invite link/)
-  })
-
-  test('exiting one alone deletes it, and the person is told so before', () => {
-    const w = exitWords('Weekend trip', true)
-    expect(w.title).toBe('Delete "Weekend trip"?')
-    expect(w.button).toBe('Delete group')
-    expect(w.text).toMatch(/deletes the group and everything said in it/)
-  })
-})
-
-describe('a human check that fails or stays silent', () => {
-  const { retryAfter, CHECK_SILENCE_MS } = require('../src/lib/check-rules') as typeof import('../src/lib/check-rules')
-
-  test('is asked again by itself a few times, each wait longer than the last', () => {
-    expect(retryAfter(0)).toBe(2000)
-    expect(retryAfter(1)).toBe(4000)
-    expect(retryAfter(2)).toBe(8000)
-  })
-
-  test('and then the app stops and says so, for the person to try again', () => {
-    expect(retryAfter(3)).toBeUndefined()
-    expect(retryAfter(9)).toBeUndefined()
-  })
-
-  test('silence is given time before it counts as a failure', () => {
-    expect(CHECK_SILENCE_MS).toBeGreaterThanOrEqual(15000)
   })
 })
 

@@ -1,6 +1,5 @@
-// Where the app finds Impulse. One setting: production unless a developer points it at a server on their own
-// machine (EXPO_PUBLIC_API_URL=http://192.168.1.20:3100 npx expo start). Kept apart from anything that needs the
-// phone, so the app's rules can be tested without one.
-export const API = (process.env.EXPO_PUBLIC_API_URL ?? 'https://app.impulse.you').replace(/\/$/, '')
+// Impulse's own addresses. The app talks to no server: the web app's address is kept only to recognise a link to it
+// tapped in the chat, and open the screen it means here (links.ts).
+export const API = 'https://app.impulse.you'
 /** Impulse's site, for the terms and the privacy policy. */
 export const SITE = 'https://impulse.you'
