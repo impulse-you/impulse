@@ -6,14 +6,16 @@
 // until the person unmutes.
 import { useSyncExternalStore } from 'react'
 import * as Speech from 'expo-speech'
-import { getLocales } from 'expo-localization'
 import { onLive } from '@/lib/live'
 import { messages } from '../db/repo'
 import { handle } from '../routes'
-import { recognition } from './recorder'
+import { recognition, speechLang, speechReady } from './recorder'
 
-/** Where a call is. `cannot`: this build has no speech recognition (Expo Go). `denied`: the microphone was refused. */
-export type TalkAt = 'off' | 'listening' | 'thinking' | 'speaking' | 'cannot' | 'denied'
+/**
+ * Where a call is. `cannot`: this build has no speech recognition (Expo Go). `denied`: the microphone was refused.
+ * `fetching` and `none`: the phone is getting its speech pack for the language, or cannot hear speech on the phone.
+ */
+export type TalkAt = 'off' | 'listening' | 'thinking' | 'speaking' | 'cannot' | 'denied' | 'fetching' | 'none'
 export interface Talk { at: TalkAt; heard: string; muted: boolean }
 
 /** How long a call waits for Impulse's answer before it says the answer will be in the chat, and listens again. */
@@ -30,7 +32,7 @@ function set(next: Partial<Talk>) {
 export const talkNow = () => now
 export const useTalkState = () => useSyncExternalStore((f) => (watching.add(f), () => void watching.delete(f)), talkNow, talkNow)
 
-const lang = () => getLocales()[0]?.languageTag ?? 'en-US'
+const lang = speechLang
 let subs: Array<{ remove(): void }> = []
 let stopWaiting: (() => void) | undefined
 
@@ -41,6 +43,8 @@ export async function startTalk(): Promise<void> {
   const m = r.ExpoSpeechRecognitionModule
   const p = await m.requestPermissionsAsync()
   if (!p.granted) return set({ at: 'denied' })
+  const hearing = await speechReady(lang())
+  if (hearing !== 'ready') return set({ at: hearing })
   set({ at: 'listening', heard: '', muted: false })
   subs = [
     m.addListener('result', (e: { isFinal: boolean; results: Array<{ transcript: string }> }) => {
@@ -62,7 +66,7 @@ function listen() {
   if (!m || now.at === 'off') return
   set({ at: 'listening', heard: '' })
   if (now.muted) return
-  m.start({ lang: lang(), interimResults: true, continuous: false, requiresOnDeviceRecognition: m.supportsOnDeviceRecognition(), addsPunctuation: true })
+  m.start({ lang: lang(), interimResults: true, continuous: false, requiresOnDeviceRecognition: true, addsPunctuation: true })
 }
 
 /** Impulse's next answer after `since`, or nothing if none comes within the wait or the call ends. */
@@ -104,7 +108,7 @@ async function send(words: string) {
 
 /** Stops listening, or listens again. An answer on its way is still read out. */
 export function muteTalk(muted: boolean) {
-  if (now.at === 'off' || now.at === 'cannot' || now.at === 'denied') return
+  if (now.at !== 'listening' && now.at !== 'thinking' && now.at !== 'speaking') return
   set({ muted })
   if (muted) {
     recognition()?.ExpoSpeechRecognitionModule.abort()

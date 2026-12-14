@@ -48,8 +48,6 @@ function Screens({ fonts }: { fonts: boolean }) {
           <Stack.Screen name="settings" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="people" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="call" options={{ animation: 'slide_from_bottom' }} />
-          <Stack.Screen name="web" options={{ animation: 'slide_from_bottom' }} />
-          <Stack.Screen name="contacts" />
           <Stack.Screen name="help" />
           <Stack.Screen name="account" />
           <Stack.Screen name="privacy" />

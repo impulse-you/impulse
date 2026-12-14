@@ -25,7 +25,8 @@ jest.mock('@/local/voice/recorder', () => {
     mockHear: (name: string, e: unknown) => mockListeners.get(name)?.(e),
   }
   let mockOn = true
-  return { recognition: () => (mockOn ? { ExpoSpeechRecognitionModule: mockMod } : undefined), mockPresent: (p: boolean) => (mockOn = p) }
+  let mockHearing = 'ready'
+  return { recognition: () => (mockOn ? { ExpoSpeechRecognitionModule: mockMod } : undefined), mockPresent: (p: boolean) => (mockOn = p), speechLang: () => 'en-GB', speechReady: async () => mockHearing, mockHearing: (h: string) => (mockHearing = h) }
 })
 
 type Fake = { start: jest.Mock; abort: jest.Mock; requestPermissionsAsync: jest.Mock; mockHear(name: string, e: unknown): void }
@@ -108,4 +109,16 @@ test('a build without speech recognition, and a refused microphone, each say so'
   expect(talkNow().at).toBe('denied')
   muteTalk(true)
   expect(talkNow().muted).toBe(false)
+})
+
+test('a phone still getting its speech pack says so, and does not listen', async () => {
+  const mocked = jest.requireMock('@/local/voice/recorder') as { mockHearing(h: string): void }
+  mocked.mockHearing('fetching')
+  try {
+    await startTalk()
+    expect(talkNow().at).toBe('fetching')
+    expect(rec().start).not.toHaveBeenCalled()
+  } finally {
+    mocked.mockHearing('ready')
+  }
 })

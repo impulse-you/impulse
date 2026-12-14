@@ -24,7 +24,7 @@ import { T } from '../ui/kit'
 import { AttachMenu, type Attach } from './AttachMenu'
 import { bars } from './bars'
 import { level, MAX_SECONDS, shape, worthKeeping } from './voice-shape'
-import { askToListen, useSpeechRecorder } from '@/local/voice/recorder'
+import { askToListen, HEARING_WORDS, speechReady, useSpeechRecorder } from '@/local/voice/recorder'
 import { voiceStep, type VoiceAt, type VoiceDo, type VoiceEvent } from './voice-steps'
 import { RADIUS } from '@shared/tokens'
 
@@ -120,15 +120,16 @@ export function Composer({ thread, onSend, onVoice, above, focus = 0 }: { /** Ea
     if (starting.current) return void (wanted.current = what)
     const got = await end()
     const enough = !!got && worthKeeping(got.seconds)
+    const short = recorder.failed && !got?.transcript ? HEARING_WORDS.failed : undefined
     if (what === 'end') {
       if (enough) return keep(got)
       rest()
-      return setHint('That voice note was too short to keep.')
+      return setHint(short ?? 'That voice note was too short to keep.')
     }
     keep(undefined)
     if (what === 'send') {
       if (enough) onVoice?.(got)
-      else setHint('That voice note was too short to send.')
+      else setHint(short ?? 'That voice note was too short to send.')
     }
   }
 
@@ -153,6 +154,12 @@ export function Composer({ thread, onSend, onVoice, above, focus = 0 }: { /** Ea
         starting.current = false
         on('refused')
         return setHint(p.canAskAgain ? 'Impulse needs the microphone to record a voice note.' : `The microphone is turned off for Impulse. ${TO_SETTINGS}`)
+      }
+      const hearing = await speechReady()
+      if (hearing !== 'ready') {
+        starting.current = false
+        on('refused')
+        return setHint(HEARING_WORDS[hearing])
       }
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true })
       await recorder.prepareToRecordAsync()
