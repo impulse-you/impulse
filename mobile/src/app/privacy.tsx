@@ -5,8 +5,10 @@ import { REACH } from '@shared/trusted'
 import { useState } from 'react'
 import { ScrollView } from 'react-native'
 import { router } from 'expo-router'
-import { ChevronLeft, Download, Trash2 } from 'lucide-react-native'
+import * as DocumentPicker from 'expo-document-picker'
+import { ChevronLeft, Download, FileUp, Trash2 } from 'lucide-react-native'
 import { api, reason } from '@/lib/api'
+import { upload } from '@/lib/upload'
 import { useSession } from '@/lib/session'
 import { Confirm } from '@/ui/Confirm'
 import { ErrorLine, Screen } from '@/ui/kit'
@@ -21,6 +23,20 @@ export default function Privacy() {
   const [saving, setSaving] = useState(false)
   const [asking, setAsking] = useState(false)
   if (!u) return null
+  // An Instinct export goes into the chat as if sent there: Impulse reads it in the background (local/import.ts).
+  const fromInstinct = async () => {
+    setError(undefined)
+    try {
+      const r = await DocumentPicker.getDocumentAsync({ type: ['application/zip', 'application/x-zip-compressed'], copyToCacheDirectory: true })
+      const f = r.canceled ? undefined : r.assets[0]
+      if (!f) return
+      const up = await upload(f.uri, 'application/zip', f.name)
+      await api('/chat/send', { id: `instinct-${Date.now()}`, text: '', files: [{ key: up.key, name: f.name, mime: 'application/zip', size: f.size }] })
+      router.dismissTo('/')
+    } catch (e) {
+      setError(reason(e))
+    }
+  }
   const change = async (set: Record<string, boolean>) => {
     setSaving(true)
     setError(undefined)
@@ -44,6 +60,7 @@ export default function Privacy() {
         <Heading>Your data</Heading>
         <Card>
           <Row icon={<Download size={20} color={c.ink} />} label="A copy of Impulse" sub="Save everything in one file, or restore one." onPress={() => router.push('/export')} />
+          <Row icon={<FileUp size={20} color={c.ink} />} label="Bring over from Instinct" sub="Choose the zip from Instinct’s Download my data." onPress={() => void fromInstinct()} />
           <Row icon={<Trash2 size={20} color={c.bad} />} label="Delete imported data" sub="What Impulse learned from your connected accounts." danger onPress={() => setAsking(true)} />
         </Card>
       </ScrollView>

@@ -35,7 +35,7 @@ let running: Promise<void> | undefined
 let current: AbortController | undefined
 
 /** Starts a task and the work loop. Answers the task's id. */
-export async function startTask(t: { title: string; goal: string; kind: TaskKind; messageId?: string | null }): Promise<string> {
+export async function startTask(t: { title: string; goal: string; kind: TaskKind; messageId?: string | null; state?: Record<string, unknown> }): Promise<string> {
   const id = await tasks.add({ ...t, status: 'running' })
   kickWork()
   return id

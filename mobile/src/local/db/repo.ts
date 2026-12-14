@@ -231,6 +231,9 @@ type NoteRow = { id: string; kind: string; subject: string | null; text: string;
 const noteOf = (r: NoteRow): StoredNote => ({ id: r.id, kind: r.kind, subject: r.subject, text: r.text, basis: (r.basis as Basis | null) ?? null, source: r.source, createdAt: r.created_at, updatedAt: r.updated_at })
 const sameWords = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 
+/** When imported data was last deleted. */
+export const FORGOT_IMPORTED = 'imported:forgotten'
+
 export const notes = {
   async all(): Promise<StoredNote[]> {
     return (await db().all<NoteRow>('select * from notes order by updated_at desc')).map(noteOf)
@@ -267,8 +270,12 @@ export const notes = {
     if (!ids.length) return 0
     return (await db().run(`delete from notes where id in (${ids.map(() => '?').join(',')})`, ids)).changes
   },
-  /** Deletes everything brought in from accounts and exports ("Delete imported data"). */
+  /**
+   * Deletes everything brought in from accounts and exports ("Delete imported data"), and notes when, so an import
+   * still reading stops and brings none of it back (local/import.ts).
+   */
   async forgetImported(): Promise<number> {
+    await settings.set(FORGOT_IMPORTED, nowIso())
     return (await db().run('delete from notes where source is not null')).changes
   },
 }
@@ -340,7 +347,7 @@ export const questions = {
 
 // ---- Tasks -----------------------------------------------------------------------------------------------------
 
-export type TaskKind = 'browse' | 'research' | 'mail' | 'plan' | 'other'
+export type TaskKind = 'browse' | 'research' | 'mail' | 'plan' | 'import' | 'other'
 export interface Task {
   id: string; title: string; goal: string; kind: TaskKind; status: TaskStatus
   why: string | null; offer: string | null; result: string | null; waitingFor: string | null
@@ -356,10 +363,10 @@ const taskOf = (r: TaskRowDb): Task => ({
 })
 
 export const tasks = {
-  async add(t: { title: string; goal: string; kind: TaskKind; status?: TaskStatus; why?: string | null; offer?: string | null; messageId?: string | null }): Promise<string> {
+  async add(t: { title: string; goal: string; kind: TaskKind; status?: TaskStatus; why?: string | null; offer?: string | null; messageId?: string | null; state?: Record<string, unknown> | null }): Promise<string> {
     const id = newRowId()
     const now = nowIso()
-    await db().run('insert into tasks (id, title, goal, kind, status, why, offer, message_id, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [id, t.title.slice(0, 120), t.goal, t.kind, t.status ?? 'running', t.why ?? null, t.offer ?? null, t.messageId ?? null, now, now])
+    await db().run('insert into tasks (id, title, goal, kind, status, why, offer, message_id, state, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [id, t.title.slice(0, 120), t.goal, t.kind, t.status ?? 'running', t.why ?? null, t.offer ?? null, t.messageId ?? null, t.state ? JSON.stringify(t.state) : null, now, now])
     return id
   },
   async byId(id: string): Promise<Task | undefined> {
