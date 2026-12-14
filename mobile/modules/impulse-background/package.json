@@ -1,0 +1,8 @@
+{
+  "name": "impulse-background",
+  "version": "1.0.0",
+  "description": "Keeps Impulse's work going in the background: a foreground service on Android, a continued processing task on iOS.",
+  "main": "index.ts",
+  "license": "UNLICENSED",
+  "private": true
+}

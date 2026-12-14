@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["ImpulseBackgroundModule"] },
+  "android": { "modules": ["you.impulse.background.ImpulseBackgroundModule"] }
+}

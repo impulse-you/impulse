@@ -152,6 +152,14 @@
           "iosMicrophonePermission": "Impulse uses the microphone when you record a voice note or make a call."
         }
       ],
+      [
+        "llama.rn",
+        {
+          "enableEntitlements": true,
+          "enableOpenCLAndHexagon": true
+        }
+      ],
+      "./plugins/background-work",
       "./plugins/release-signing"
     ],
     "experiments": {
