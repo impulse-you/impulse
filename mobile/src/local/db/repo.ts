@@ -347,7 +347,7 @@ export const questions = {
 
 // ---- Tasks -----------------------------------------------------------------------------------------------------
 
-export type TaskKind = 'browse' | 'research' | 'mail' | 'plan' | 'import' | 'read' | 'other'
+export type TaskKind = 'browse' | 'research' | 'mail' | 'plan' | 'import' | 'read' | 'calculate' | 'other'
 export interface Task {
   id: string; title: string; goal: string; kind: TaskKind; status: TaskStatus
   why: string | null; offer: string | null; result: string | null; waitingFor: string | null

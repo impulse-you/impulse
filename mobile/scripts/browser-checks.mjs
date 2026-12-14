@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { ACT, PAGE_TEXT, READ_PAGE, READ_RESULTS, SETTLE } from '../src/local/browser/scripts.ts'
 import { PDFJS, pdfSteps } from '../src/local/files/pdf.ts'
+import { LOAD_PYTHON, PYODIDE, runPython } from '../src/local/files/python.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const require = createRequire(join(here, '../../package.json'))
@@ -86,6 +87,17 @@ for (const [name, engine, device] of [['iPhone', webkit, devices['iPhone 15']], 
     await p.goto(PDFJS.home)
     const tampered = steps[0].replace(PDFJS.lib.integrity, 'sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')
     say(`${name}: pdf.js that does not match its hash is not run`, await p.evaluate(tampered).then(() => false, () => true))
+
+    // Python for calculations: every file of it pinned and checked, a program run and its print read back, an error
+    // reported, and a file Python asks for that is not pinned refused.
+    await p.goto(PYODIDE.home)
+    await p.evaluate(LOAD_PYTHON)
+    const py = await p.evaluate(runPython('t = 2340 * 0.18\nprint(f"Each of 7 pays {(2340 + t) / 7:.2f}")'))
+    say(`${name}: Python runs a calculation in the page and its print is read`, py.out.trim() === 'Each of 7 pays 394.46' && !py.error)
+    const bad = await p.evaluate(runPython('print(totl)'))
+    say(`${name}: a Python error is reported`, /NameError/.test(bad.error ?? ''))
+    const sneaky = await p.evaluate(`fetch('${PYODIDE.base}numpy-1.26.4-cp312-cp312-pyodide_2024_0_wasm32.whl').then(() => 'fetched', (e) => String(e.message))`)
+    say(`${name}: a file Python was not pinned to is refused`, sneaky.startsWith('Not a file Impulse allows'))
   }
   await browser.close()
 }
