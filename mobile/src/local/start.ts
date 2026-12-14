@@ -7,7 +7,9 @@ import { migrate } from './db/migrations'
 import { profile, settings } from './db/repo'
 import { setDb, type Db } from './db/sql'
 import { kickChat } from './engine/turn'
-import { kickWork } from './work/runner'
+import { kickWork, whenBusy } from './work/runner'
+import { startBackground, stopBackground } from './work/background'
+import './work/workers'
 
 let opening: Promise<void> | undefined
 
@@ -17,6 +19,9 @@ export function startWith(d: Db): Promise<void> {
   opening = boot(d)
   return opening
 }
+
+// Work keeps the app going in the background while it runs, and lets it go when there is none.
+whenBusy((busy, title) => void (busy ? startBackground(title ?? 'A task') : stopBackground()).catch(() => undefined))
 
 async function boot(d: Db) {
   await migrate(d)

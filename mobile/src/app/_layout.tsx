@@ -18,6 +18,7 @@ import { Newsreader_500Medium } from '@expo-google-fonts/newsreader/500Medium'
 import { ApiError } from '@/lib/api'
 import { SessionProvider, useSession } from '@/lib/session'
 import { useSetup } from '@/local/setup'
+import { BrowserWindow } from '@/local/browser/BrowserWindow'
 import { ThemeProvider, useTheme } from '@/theme'
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined)
@@ -60,6 +61,8 @@ function Screens({ fonts }: { fonts: boolean }) {
           <Stack.Screen name="export" />
         </Stack.Protected>
       </Stack>
+      {/* The browser Impulse works in, over every screen while a task uses it, never hidden behind them. */}
+      {open ? <BrowserWindow /> : null}
     </>
   )
 }

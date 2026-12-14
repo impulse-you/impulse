@@ -18,3 +18,12 @@ export const SETUP = {
 
 /** Bytes as gigabytes, one decimal. */
 export const gb = (bytes: number) => (bytes / 1e9).toFixed(1)
+
+/** The browser Impulse works in, over the chat. */
+export const BROWSER_WORDS = {
+  open: (title: string) => `Watch Impulse work on ${title}`,
+  small: 'Make it small again',
+  takeOver: 'Take over',
+  handBack: 'Hand back',
+  yours: 'You have the page. Hand it back when you are done.',
+} as const
