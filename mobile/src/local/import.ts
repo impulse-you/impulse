@@ -21,9 +21,12 @@ import { addWorker, startTask } from './work/runner'
 import { hasGmail } from './connect/google'
 
 const CONNECT_HERE = 'You can connect it in Settings, under Connected accounts.'
-/** Notes asked for from one part: a part is a slice of the export, so fewer than the whole file's 150. */
-const PER_PART = 30
-const ANSWER_TOKENS = 1800
+/**
+ * Notes asked for from one part: a part is a slice of the export, so fewer than the whole file's 150. Each note is up
+ * to 240 characters with its subject and the JSON around it, at most about 120 tokens, so the answer holds them all.
+ */
+export const PER_PART = 15
+export const ANSWER_TOKENS = PER_PART * 120 + 100
 
 /**
  * fflate's inflater, stopped as soon as its output passes the cap: the deflate data is fed a little at a time, so a
@@ -63,15 +66,34 @@ export function fileReader(uri: string): { size: number; readAt: ReadAt; close()
   }
 }
 
+/**
+ * How much room text takes. The window is counted at three characters a token, which holds for English; a letter
+ * outside ASCII (another script, an accent) takes nearer a token of its own, so it is counted three times.
+ */
+export const weightOf = (text: string) => text.length + 2 * (text.match(/[^\x00-\x7f]/g)?.length ?? 0)
+
+/** The longest start of `text` that weighs at most `room`. */
+function startOf(text: string, room: number): string {
+  if (weightOf(text) <= room) return text
+  let lo = 0
+  let hi = Math.min(text.length, room)
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2)
+    if (weightOf(text.slice(0, mid)) <= room) lo = mid
+    else hi = mid - 1
+  }
+  return text.slice(0, Math.max(lo, 1))
+}
+
 /** The export's text cut into parts the model can read with its rule and an answer, at paragraph ends. */
 export function partsOf(x: InstinctExport, room: number): string[] {
   const out: string[] = []
   let cur = ''
   for (const para of distilInput(x).split(/\n{2,}/)) {
     for (let p = para; p; ) {
-      const take = p.slice(0, room)
+      const take = startOf(p, room)
       p = p.slice(take.length)
-      if (cur && cur.length + take.length + 2 > room) {
+      if (cur && weightOf(cur) + weightOf(take) + 2 > room) {
         out.push(cur)
         cur = ''
       }
@@ -138,8 +160,17 @@ export async function importWorker(model: LocalModel, t: { id: string; state: Re
     const forgot = await settings.get(FORGOT_IMPORTED)
     if (forgot && forgot > s.started) return { result: STOPPED }
     await tasks.step(t.id, `Reading part ${i + 1} of ${parts.length}`, false)
-    const got = await askJson<{ notes: Array<Record<string, unknown>> }>(model, { system, prompt: parts[i]!, schema, maxTokens: ANSWER_TOKENS, temperature: 0.2, lane: 'work' })
-    added += await keepAll(got.notes ?? [], MAX_IMPORTED - added)
+    let found: Array<Record<string, unknown>> = []
+    try {
+      found = (await askJson<{ notes: Array<Record<string, unknown>> }>(model, { system, prompt: parts[i]!, schema, maxTokens: ANSWER_TOKENS, temperature: 0.2, lane: 'work' })).notes ?? []
+    } catch (e) {
+      // One part the model could not answer, or that did not fit after all, is passed over: the rest still count.
+      if (!(e instanceof ModelError) || (e.kind !== 'confused' && e.kind !== 'too_long')) throw e
+    }
+    // Deleted while the model read this part: nothing from it is kept.
+    const forgotNow = await settings.get(FORGOT_IMPORTED)
+    if (forgotNow && forgotNow > s.started) return { result: STOPPED }
+    added += await keepAll(found, MAX_IMPORTED - added)
     await tasks.set(t.id, { state: { ...s, part: i + 1, added } })
     await tasks.step(t.id, `Read part ${i + 1} of ${parts.length}`)
   }

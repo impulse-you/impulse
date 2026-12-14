@@ -4,7 +4,8 @@
 import { deflateSync, zipSync, strToU8 } from 'fflate'
 import { BadZip } from '@shared/zip'
 import { notes, settings, tasks } from '@/local/db/repo'
-import { importWorker, partsOf, phoneInflate } from '@/local/import'
+import { ANSWER_TOKENS, importWorker, partsOf, PER_PART, phoneInflate, weightOf } from '@/local/import'
+import { notes as noteStore } from '@/local/db/repo'
 import { scripted } from '@/local/model/scripted'
 import { handle } from '@/local/routes'
 import { setModel } from '@/local/model'
@@ -135,4 +136,36 @@ test('an Instinct export sent in the chat starts the import and is answered with
   const chat = (await handle('GET', '/chat', undefined)).body as { items: Array<{ from: string; text: string; card?: { kind: string; task?: string } }> }
   expect(chat.items.at(-1)).toMatchObject({ from: 'impulse', card: { kind: 'task', task: t!.id } })
   expect(model.asked).toHaveLength(0)
+})
+
+test('a part in another script is cut smaller, since its letters take more of the window', () => {
+  const x = { about: 'नमस्ते '.repeat(2000), memory: '', timeline: '', conversation: '', reminders: [], google: false }
+  const parts = partsOf(x, 5000)
+  for (const p of parts) expect(weightOf(p)).toBeLessThanOrEqual(5000)
+  expect(parts.length).toBeGreaterThan(5)
+})
+
+test('the answer has room for every note a part may give', () => {
+  const note = JSON.stringify({ kind: 'preference', subject: 'A subject of some length', text: 'x'.repeat(240), basis: 'unconfirmed' })
+  expect(Math.ceil((note.length * PER_PART) / 3)).toBeLessThanOrEqual(ANSWER_TOKENS)
+})
+
+test('a part the model cannot answer is passed over, and the rest are still read', async () => {
+  const model = scripted([])
+  model.more('not json', 'still not json')
+  const id = await tasks.add({ title: 'x', goal: 'x', kind: 'import', state: { uri: instinctZip(), started: new Date().toISOString() } })
+  const out = await importWorker(model, (await tasks.byId(id))!, new AbortController().signal)
+  expect(out).toMatchObject({ result: expect.stringMatching(/nothing in it I didn't know/) })
+})
+
+test('deleting imported data while the model reads a part keeps nothing from that part', async () => {
+  const model = scripted([])
+  model.more(() => {
+    void noteStore.forgetImported()
+    return JSON.stringify({ notes: [{ kind: 'fact', subject: 'Home', text: 'Lives in Lisbon', basis: 'inferred' }] })
+  })
+  const id = await tasks.add({ title: 'x', goal: 'x', kind: 'import', state: { uri: instinctZip(), started: new Date(Date.now() - 1000).toISOString() } })
+  const out = await importWorker(model, (await tasks.byId(id))!, new AbortController().signal)
+  expect(out).toMatchObject({ result: expect.stringMatching(/I stopped bringing over/) })
+  expect(await noteStore.all()).toEqual([])
 })
