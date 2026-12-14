@@ -42,6 +42,7 @@ function Screens({ fonts }: { fonts: boolean }) {
         <Stack.Screen name="index" options={{ animation: 'fade' }} />
         {/* The design system's catalog, in a development build only (docs/design.md). */}
         <Stack.Screen name="design" />
+        <Stack.Screen name="probe" />
         <Stack.Protected guard={open}>
           <Stack.Screen name="topic/[id]" />
           <Stack.Screen name="search" options={{ animation: 'slide_from_left' }} />
