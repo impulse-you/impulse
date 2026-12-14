@@ -1,0 +1,12 @@
+<!doctype html><html><head><title>Fresh Mart</title><meta name="viewport" content="width=device-width"></head><body>
+<h1>Fresh Mart</h1>
+<form id="search" onsubmit="event.preventDefault(); document.getElementById('results').hidden = false"><input name="q" placeholder="Search groceries" aria-label="Search groceries"><button>Search</button></form>
+<div id="results" hidden>
+  <div class="p"><h2>Whole Milk 1 L</h2><p>Fresh whole milk from local farms, one litre.</p><span>$2.49</span><button onclick="document.getElementById('cart').textContent='Cart (1)'">Add to cart</button></div>
+  <div class="p"><h2>Free Range Eggs, 12</h2><p>A dozen large free range eggs.</p><span>$4.99</span><button>Add to cart</button></div>
+</div>
+<a href="/checkout" id="cart">Cart (0)</a>
+<select aria-label="Delivery slot"><option>Choose a slot</option><option>Tomorrow 8 to 10 am</option><option>Tomorrow 6 to 8 pm</option></select>
+<label><input type="checkbox" id="sub"> Subscribe to offers</label>
+<div style="display:none"><button>Hidden button</button></div>
+</body></html>

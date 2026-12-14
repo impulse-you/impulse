@@ -1,0 +1,10 @@
+<!doctype html><html><head><title>Checkout · Fresh Mart</title></head><body>
+<h1>Checkout</h1>
+<p>Whole Milk 1 L, $2.49</p><p>Free Range Eggs, 12, $4.99</p>
+<p>Subtotal $7.48</p><p>Delivery $1.00</p><p>Order total $8.48</p>
+<label for="name">Name on card</label><input id="name" autocomplete="cc-name">
+<label for="num">Card number</label><input id="num" name="cardnumber" autocomplete="cc-number" value="4111111111111111">
+<label for="cvv">Security code</label><input id="cvv" name="cvc">
+<button>Place order</button>
+<iframe src="https://js.stripe.com/v3/elements-inner-card.html" width="300" height="60"></iframe>
+</body></html>

@@ -1,0 +1,7 @@
+<!doctype html><html><head><title>Controlled</title></head><body>
+<input id="f" aria-label="City"><p id="echo"></p>
+<script>
+// Like a framework's controlled input: it keeps its own value and only listens to input events.
+let state = ''; const f = document.getElementById('f'); const echo = document.getElementById('echo');
+f.addEventListener('input', (e) => { state = e.target.value; echo.textContent = 'You typed ' + state; });
+</script></body></html>
