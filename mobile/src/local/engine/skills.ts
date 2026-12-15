@@ -4,7 +4,7 @@
 import type { ChatCard } from '@shared/chat'
 import { nextRun } from '@shared/cron'
 import { cancelNotify } from '@/lib/notify'
-import { messages, notes, profile, schedules, type StoredNote } from '../db/repo'
+import { messages, notes, profile, schedules, type StoredNote, type TaskKind } from '../db/repo'
 import { askJson } from '../model/ask'
 import type { LocalModel } from '../model/types'
 import { askYes, onYes } from '../rules/gate'
@@ -136,6 +136,23 @@ export async function nextOf(cron: string, after: Date): Promise<Date | undefine
   return nextRun(cron, (await profile.get())?.timeZone ?? 'UTC', after)
 }
 
+const WRITES = /\b(send|write|reply|respond|draft|compose|forward)\b|^\s*(please\s+)?(e-?mail|text|message)\s+(?!me\b)\w/i
+const ABOUT_MAIL = /\b(e-?mails?|mail|inbox)\b/i
+const READS = /\b(check|read|any|latest|last|new|unread|recent|show|summari[sz]e|look|what('s| is| did| came)|who)\b/i
+
+/**
+ * The kind of work a goal is, in code: the model words the goal, but a small one cannot be trusted to tell "check my
+ * email" from "email Sam". Only writing becomes a draft, and asking about their own mail is read from the account
+ * ('accounts', answered in the chat), never drafted.
+ */
+export function taskKind(goal: string): TaskKind | 'accounts' {
+  if (WRITES.test(goal)) return 'mail'
+  if (ABOUT_MAIL.test(goal) && READS.test(goal)) return 'accounts'
+  if (/\b(order|buy|book|reserve|purchase|sign up|fill|apply|cancel my|website|site|cart|checkout)\b/i.test(goal)) return 'browse'
+  if (/\b(plan|itinerary|trip|schedule)\b/i.test(goal)) return 'plan'
+  return 'research'
+}
+
 /** Real work: a task that runs in the background. The chat answers at once with its card. */
 const task: SkillFn = async (t) => {
   // The model writes the goal in its own words, which may leave out a link they gave: the links go with it.
@@ -143,8 +160,12 @@ const task: SkillFn = async (t) => {
   const lost = (t.text.match(/https?:\/\/\S+/g) ?? []).filter((u) => !said.includes(u))
   const goal = lost.length ? `${said} ${lost.join(' ')}` : said
   const title = t.route.title?.trim() || goal.split(/\s+/).slice(0, 6).join(' ')
-  const kind = /\b(email|mail|message|text|send|reply|write to)\b/i.test(goal) ? 'mail' : /\b(order|buy|book|reserve|purchase|sign up|fill|apply|cancel my|website|site|cart|checkout)\b/i.test(goal) ? 'browse' : /\b(plan|itinerary|trip|schedule)\b/i.test(goal) ? 'plan' : 'research'
-  const id = await startTask({ title, goal, kind, messageId: t.messageId })
+  const kind = taskKind(goal)
+  if (kind === 'accounts') {
+    const read = late.get('accounts')
+    if (read) return read(t)
+  }
+  const id = await startTask({ title, goal, kind: kind === 'accounts' ? 'research' : kind, messageId: t.messageId })
   return [{ text: "On it. I'll work on this in the background and tell you here when it's done.", card: { kind: 'task', task: id } }]
 }
 

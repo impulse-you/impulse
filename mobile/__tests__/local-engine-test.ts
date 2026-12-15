@@ -5,6 +5,7 @@ import { messages, notes, profile, questions, schedules, tasks } from '@/local/d
 import { fit, fits, roomFor } from '@/local/engine/budget'
 import { SPEAKS } from '@/local/engine/prompts'
 import { kickChat } from '@/local/engine/turn'
+import { taskKind } from '@/local/engine/skills'
 import { setModel } from '@/local/model'
 import { scripted, type Scripted } from '@/local/model/scripted'
 import { ModelError } from '@/local/model/types'
@@ -234,4 +235,19 @@ describe('the morning brief', () => {
     const said = (await messages.page()).items.filter((m) => m.text.startsWith('Good morning'))
     expect(said).toHaveLength(1)
   })
+})
+
+test('what kind of work a task is, decided in code: asking about mail reads it, and only writing drafts', () => {
+  // Seen on a phone: "Can you check my latest email?" became a drafted email about a message nobody sent.
+  expect(taskKind('Can you check my latest email?')).toBe('accounts')
+  expect(taskKind("What's my latest email?")).toBe('accounts')
+  expect(taskKind('Any mail from Sam this week?')).toBe('accounts')
+  expect(taskKind('Read my unread emails')).toBe('accounts')
+  expect(taskKind('Email Sam that I will be late')).toBe('mail')
+  expect(taskKind('Send a message to Asha about dinner')).toBe('mail')
+  expect(taskKind('Reply to the landlord about the rent')).toBe('mail')
+  expect(taskKind('Write to the school asking for the form')).toBe('mail')
+  expect(taskKind('Order maggi masala from blinkit')).toBe('browse')
+  expect(taskKind('Find the latest news')).toBe('research')
+  expect(taskKind('Plan a weekend trip to Goa')).toBe('plan')
 })
