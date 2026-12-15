@@ -137,6 +137,15 @@ describe('what goes to the person', () => {
     expect(mockActions).toHaveLength(2)
   })
 
+  test('a click that names nothing on the page is said back plainly, and a third stops the task', async () => {
+    // Seen on a phone: the model answered "click" with no number seven times, and the task went on for minutes.
+    mockPages.push(page({ items: [{ id: 2, kind: 'link', label: 'Maggi Masala' }] }))
+    for (let i = 0; i < 3; i++) model.more('{"thought":"Open the product","action":"click"}')
+    expect((await run() as { waiting: string }).waiting).toMatch(/stuck on this page/)
+    expect(mockActions).toEqual([])
+    expect(model.asked[1]?.prompt).toMatch(/without the number of what to click/)
+  })
+
   test('done says what was found, in the model’s words', async () => {
     mockPages.push(page({ texts: ['Whole milk 1 L $2.49'] }))
     model.more('{"thought":"Found it","action":"done","answer":"Whole milk is $2.49 a litre."}')

@@ -28,9 +28,9 @@ export const MAX_STEPS = 30
 
 export const STEP_RULE = `You use a web browser for a person, one step at a time, toward their goal. Each step you see the page: numbered things you can act on, and what the page says. Pick the one next action that moves toward the goal.
 Actions:
-- click: press a link or button by its number.
-- type: put words into a field by its number. submit true presses Enter after.
-- select: pick an option in a list by its number, giving the option's words.
+- click: press a link or button. id is its number in brackets.
+- type: put words into a field. id is its number in brackets. submit true presses Enter after.
+- select: pick an option in a list. id is its number in brackets, text the option's words.
 - scroll: see more of the page.
 - back: go back a page.
 - open: go to an address you are sure of.
@@ -61,6 +61,8 @@ interface State {
   url?: string
   /** Actions already taken on this page: a third repeat is a loop. */
   seen?: Record<string, number>
+  /** Answers in a row that named nothing on the page. */
+  misses?: number
   /** A payment waiting for, or holding, the person's yes. */
   pay?: { questionId: string; label: string; total: number; currency: string; url: string; approvedAt?: string; pressedAt?: string }
 }
@@ -104,10 +106,16 @@ export async function browse(t: Task, signal: AbortSignal): Promise<WorkerResult
       if (s.action === 'ask') return { waiting: s.answer?.trim() || 'I need you to decide something to go on.' }
       const item = s.id !== undefined ? page.items.find((i) => i.id === s.id) : undefined
       if ((s.action === 'click' || s.action === 'type' || s.action === 'select') && !item) {
-        st.did = [...(st.did ?? []), `Step ${step}: tried ${s.action} on ${s.id}, which is not on the page.`]
+        // A small model can answer "click" with no number, again and again. Each miss is said back to it plainly, and
+        // a third in a row stops the task for the person instead of spending minutes on nothing.
+        st.misses = (st.misses ?? 0) + 1
+        const said = s.id === undefined ? `chose ${s.action} without the number of what to ${s.action}. Give the number in brackets.` : `tried ${s.action} on ${s.id}, which is not on the page.`
+        st.did = [...(st.did ?? []), `Step ${step}: ${said}`]
         await save()
+        if (st.misses >= 3) return { waiting: 'I am stuck on this page and cannot tell what to press. Open the task to see the page, or tell me another way to go about it.' }
         continue
       }
+      st.misses = 0
       if (s.action === 'type' && item?.secret) return { waiting: `The site needs your ${/pass/i.test(item.label) ? 'password' : /card|cvv|cvc|security/i.test(item.label) ? 'card details' : 'details'} in "${item.label}". Open the browser, take over, fill it in, and hand it back.` }
       if (s.action === 'click' && item && PAY_BUTTON.test(item.label.normalize('NFC'))) return await askToPay(t, st, page, item.label, save)
       const key = `${page.url.split('?')[0]}|${s.action}|${s.id ?? ''}|${s.text ?? ''}`
