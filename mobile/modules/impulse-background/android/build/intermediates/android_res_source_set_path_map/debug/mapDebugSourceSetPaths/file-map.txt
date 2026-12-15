@@ -1,9 +1,0 @@
-you.impulse.background.impulse-background-pngs-0 /home/vivek/Documents/Projects/impulse-app-on-device/mobile/modules/impulse-background/android/build/generated/res/pngs/debug
-you.impulse.background.impulse-background-updated_navigation_xml-1 /home/vivek/Documents/Projects/impulse-app-on-device/mobile/modules/impulse-background/android/build/generated/updated_navigation_xml/debug
-you.impulse.background.impulse-background-mergeDebugResources-2 /home/vivek/Documents/Projects/impulse-app-on-device/mobile/modules/impulse-background/android/build/intermediates/incremental/debug/mergeDebugResources/merged.dir
-you.impulse.background.impulse-background-mergeDebugResources-3 /home/vivek/Documents/Projects/impulse-app-on-device/mobile/modules/impulse-background/android/build/intermediates/incremental/debug/mergeDebugResources/stripped.dir
-you.impulse.background.impulse-background-debug-4 /home/vivek/Documents/Projects/impulse-app-on-device/mobile/modules/impulse-background/android/build/intermediates/merged_res/debug/mergeDebugResources
-you.impulse.background.impulse-background-debug-5 /home/vivek/Documents/Projects/impulse-app-on-device/mobile/modules/impulse-background/android/build/intermediates/packaged_res/debug/packageDebugResources
-you.impulse.background.impulse-background-debug-6 /home/vivek/Documents/Projects/impulse-app-on-device/mobile/modules/impulse-background/android/src/debug/res
-you.impulse.background.impulse-background-main-7 /home/vivek/Documents/Projects/impulse-app-on-device/mobile/modules/impulse-background/android/src/main/res
-gradleHome-0 /home/vivek/.gradle
