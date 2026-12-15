@@ -166,9 +166,13 @@ test('until it knows their name, Impulse listens for it before answering, so the
 
 test('a short message that gives the name and asks for something is still routed to what it asks', async () => {
   await profile.set({ name: null })
+  // The browser has no screen in a test: the task it starts is done by a stand-in.
+  addWorker('browse', async () => ({ result: 'Your cab is booked.' }))
   model.more('{"name":"Sam"}', '{"kind":"task","title":"Book a cab","goal":"Book a cab"}')
   await say("I'm Sam, book a cab")
   expect(model.asked[1]?.prompt).toContain('The message to sort')
+  // The task it started is let finish here, so nothing of this test runs on after it.
+  await kickWork()
 })
 
 test('what counts as only giving a name', () => {
