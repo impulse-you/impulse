@@ -191,6 +191,17 @@ test('a longer message that also gives the name is still routed to what it asks'
   expect(model.asked[1]?.prompt).toContain('The message to sort')
 })
 
+test('a reply never asks for the name it knows, nor repeats what Impulse just said', async () => {
+  // What the small model did on the emulator: told "I am Vivek, what can you do?", it copied the welcome, question and all.
+  await messages.add({ sender: 'impulse', text: "Hi, I'm Impulse. I can look things up, keep track of your plans, remind you, and take care of things on the web. What should I call you?" })
+  await profile.set({ name: null })
+  model.more('{"name":"Vivek"}', '{"kind":"talk"}', "Hey Vivek, I can look things up, keep track of your plans, remind you, and take care of things on the web. What should I call you?")
+  await say('I am Vivek, what can you do?')
+  const reply = (await messages.page()).items.at(-1)!.text
+  expect(reply).not.toMatch(/call you/i)
+  expect(reply).toMatch(/Vivek/)
+})
+
 describe('the morning brief', () => {
   test('is due once a day, from the brief hour until the evening', async () => {
     const { briefDue } = require('@/local/brief') as typeof import('@/local/brief')

@@ -4,7 +4,7 @@
 import type { ChatCard } from '@shared/chat'
 import { nextRun } from '@shared/cron'
 import { cancelNotify } from '@/lib/notify'
-import { notes, profile, schedules, type StoredNote } from '../db/repo'
+import { messages, notes, profile, schedules, type StoredNote } from '../db/repo'
 import { askJson } from '../model/ask'
 import type { LocalModel } from '../model/types'
 import { askYes, onYes } from '../rules/gate'
@@ -32,11 +32,28 @@ export function tidy(text: string): string {
 
 const REPLY_TOKENS = 350
 
+/** Asking what to call them, in the ways a reply does. */
+const ASKS_NAME = /\b(what|how) (should|shall|can|do|may) i (call|address) you\b|\bwhat('s| is) your name\b|\byour name\?/i
+const same = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+
+/**
+ * A small model copies from the conversation: told a name, it can repeat the welcome, question and all. Its reply
+ * loses any sentence asking for the name once Impulse knows it, and any sentence Impulse said word for word in the
+ * last few messages. The rule in the prompt asks the same, but only this holds every time.
+ */
+export function unrepeat(text: string, o: { name: string | null; said: string[] }): string {
+  const before = new Set(o.said.flatMap((m) => m.split(/(?<=[.!?])\s+/)).map(same).filter((x) => x.split(' ').length >= 4))
+  const kept = text.split(/(?<=[.!?])\s+/).filter((x) => !(o.name && ASKS_NAME.test(x)) && !before.has(same(x)))
+  return kept.join(' ').trim()
+}
+
 export async function talk(t: Turn, rule = TALK_RULE, extra = ''): Promise<Said[]> {
   const g = await gather(t.text, { topic: t.topicId, skipId: t.messageId })
   const prompt = fit([...g.parts, ...(extra ? [{ title: 'What you found', text: extra, max: 4000 }] : []), { title: 'They just wrote', text: t.text, max: 2000, keep: true }, { text: rule, max: 400, keep: true }], roomFor(t.model.window, REPLY_TOKENS) - VOICE.length)
-  const text = tidy(await t.model.ask({ system: VOICE, prompt, maxTokens: REPLY_TOKENS, temperature: 0.6, lane: 'chat' }))
-  return [{ text: text || 'Sorry, I lost my words there. Could you say that again?' }]
+  const name = (await profile.get())?.name ?? null
+  const said = (await messages.recent(6, t.topicId)).filter((m) => m.sender === 'impulse').map((m) => m.text)
+  const text = unrepeat(tidy(await t.model.ask({ system: VOICE, prompt, maxTokens: REPLY_TOKENS, temperature: 0.6, lane: 'chat' })), { name, said })
+  return [{ text: text || (name ? `Nice to meet you, ${name}. What can I do for you?` : 'Sorry, I lost my words there. Could you say that again?') }]
 }
 
 const remember: SkillFn = async (t) => {
