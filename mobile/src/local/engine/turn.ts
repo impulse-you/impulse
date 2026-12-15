@@ -67,8 +67,8 @@ export async function answer(messageId: string): Promise<void> {
     }
     const named = await listenForName(model, text).catch(() => undefined)
     // A message that only gives their name ("I am Vivek") is answered as conversation: routed, a few words about
-    // themselves read as asking what Impulse knows about them.
-    const r = named && text.trim().split(/\s+/).length <= 6 ? { kind: 'talk' as const } : await withRetry(() => route(model, text, recent))
+    // themselves read as asking what Impulse knows about them. One that also asks for something is routed as usual.
+    const r = named && onlyIntroduces(text, named) ? { kind: 'talk' as const } : await withRetry(() => route(model, text, recent))
     const said = await withRetry(() => skillFor(r.kind)({ model, text, messageId, topicId: m.topicId, route: r }))
     await say(said, m.topicId)
     await turns.end(messageId)
@@ -99,6 +99,14 @@ async function withRetry<T>(f: () => Promise<T>, tries = 3): Promise<T> {
  * Until Impulse knows the person's name (there is no account to read it from), it listens for it, before it answers,
  * so the answer already knows it. Asked only while the name is unknown, so it costs one short call, once.
  */
+/** Words that only introduce a person: a message made of these and their name asks for nothing else. */
+const INTRO = new Set(['i', 'am', 'im', "i'm", 'my', 'name', 'names', "name's", 'is', 'call', 'me', 'you', 'can', 'it', 'its', "it's", 'this', 'here', 'hi', 'hello', 'hey', 'and', 'please', 'just', 'the', 'thanks', 'so', 'yes', 'sure', 'oh'])
+/** True when the message only gives their name ("I am Vivek", "call me Sam please"), and asks for nothing more. */
+export function onlyIntroduces(text: string, name: string): boolean {
+  const rest = text.toLowerCase().split(name.toLowerCase()).join(' ').replace(/[’]/g, "'").replace(/[^a-z' ]+/g, ' ').split(/\s+/).filter(Boolean)
+  return rest.every((w) => INTRO.has(w))
+}
+
 /** Learns their name from what they wrote, until it is known. Answers the name when this message gave it. */
 export async function listenForName(model: LocalModel, text: string): Promise<string | undefined> {
   if ((await profile.get())?.name || text.trim().length > 200) return undefined

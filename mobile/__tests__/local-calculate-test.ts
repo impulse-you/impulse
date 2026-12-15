@@ -55,3 +55,22 @@ test('what counts as asking for a calculation', () => {
   expect(asksToCalculate('convert 100 USD to EUR')).toBe(false)
   expect(asksToCalculate('order 2 litres of milk and 6 eggs')).toBe(false)
 })
+
+test('no ordinary request counts as a calculation: dates, times, numbers, quantities and budgets stay with their skill', () => {
+  const { REQUESTS } = jest.requireActual<typeof import('@/local/probe/requests')>('@/local/probe/requests')
+  for (const [text] of REQUESTS) expect([text, asksToCalculate(text)]).toEqual([text, false])
+  for (const text of [
+    'remind me on 12/20 at 5pm to call the bank',
+    'am I free on 2026-12-20?',
+    'remember my number is 202-555-0142',
+    'order 2 x 1 L milk',
+    'plan a trip for 2, budget 1500 per person',
+    'book a table for 4 at 7:30 pm on 12/24',
+    'remind me every 2 weeks at 9 to pay rent of 1200',
+  ]) expect([text, asksToCalculate(text)]).toEqual([text, false])
+})
+
+test('a message that is a sum is a calculation', () => {
+  expect(asksToCalculate('12.5 * 8 + 3')).toBe(true)
+  expect(asksToCalculate("what's 1234 / 7?")).toBe(true)
+})

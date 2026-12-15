@@ -16,15 +16,26 @@ export const CODE_RULE = 'Write a short Python program that works out exactly wh
 const CODE_SCHEMA = { type: 'object', properties: { code: { type: 'string', maxLength: 3000 } }, required: ['code'], additionalProperties: false } as const
 const SAY_RULE = 'Say the answer to what they asked from what the program printed, in a sentence or two, with the numbers exactly as printed. Do not mention the program.'
 
+/** Dates, times and phone numbers: numbers in a message that are never worked with. */
+const NOT_SUMS = /\b\d{4}-\d{1,2}-\d{1,2}\b|\b\d{1,2}\/\d{1,2}(\/\d{2,4})?\b|\b\d{1,2}(:\d{2})?\s*(am|pm)\b|\b\d{1,2}:\d{2}\b|\+?\d[\d\s-]{7,}\d/gi
+/** What other skills are asked to do: a reminder, a note, a booking or an order keeps its own skill. */
+const OTHER_JOB = /^\s*(please\s+)?(remind|remember|forget|book|order|buy|plan|schedule|add|send|email|text|call|message|set)\b/i
+/** Words that work numbers. "per person" is not one: it is how a budget is said. */
+const WORKING = /(\bcalculate|\bcompute|\bwork out|\bsplit\b|\bpercent|%|\binterest\b|\baverage\b|\bsum of\b|\btotal of\b|\btip\b|\bdivided?\b|\bmultipl|\btimes\b|\bplus\b|\bminus\b|\bhow many (days|weeks|months|hours) (between|until|from)\b|\bmonthly payment\b)/i
+
 /**
- * A message that asks for a calculation: two numbers or more, and a word that works them. A question that only has a
- * number in it ("how much is a flight to Paris in May") is not one.
+ * A message that asks for a calculation: two numbers or more that are not dates, times or phone numbers, and either
+ * a word that works them or nothing but a sum ("12.5 * 8 + 3", "what's 1234 / 7?"). A request for another job, and
+ * a question with only a number in it ("how much is a flight to Paris in May"), are not.
  */
 export function asksToCalculate(text: string): boolean {
-  if ((text.match(/\d[\d,.]*/g) ?? []).length < 2) return false
+  if (OTHER_JOB.test(text)) return false
   // Between currencies the rate is today's, which only the web knows: that is research, not a calculation.
   if (/\b(exchange rate|usd|eur|gbp|inr|jpy|aud|cad|dollars?|euros?|pounds?|rupees?|yen)\b.*\b(to|into|in)\b.*\b(usd|eur|gbp|inr|jpy|aud|cad|dollars?|euros?|pounds?|rupees?|yen)\b/i.test(text)) return false
-  return /(\bcalculate|\bcompute|\bwork out|\bsplit\b|\bconvert\b|\bpercent|%|\binterest\b|\baverage\b|\bsum of\b|\btotal of\b|\btip\b|\bdivide|\bmultipl|\bper (month|year|day|week|hour|person)\b|\bhow many (days|weeks|months|hours)\b|[\d)]\s*[-+*/x×÷^]\s*[\d(])/i.test(text)
+  const plain = text.replace(NOT_SUMS, ' ')
+  if ((plain.match(/\d[\d,.]*/g) ?? []).length < 2) return false
+  const sum = plain.replace(/^\s*(what\s*(is|'s)|calculate|compute|how much is)\s*/i, '').trim()
+  return WORKING.test(plain) || /^[\d\s().,+\-*/×÷^]+\??$/.test(sum)
 }
 
 /** Loads Python if it is not there yet, then runs one program, stopping it if it runs too long. */

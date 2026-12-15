@@ -164,6 +164,22 @@ test('until it knows their name, Impulse listens for it before answering, so the
   expect((await messages.page()).items.at(-1)?.text).toBe('Lovely to meet you, Priya!')
 })
 
+test('a short message that gives the name and asks for something is still routed to what it asks', async () => {
+  await profile.set({ name: null })
+  model.more('{"name":"Sam"}', '{"kind":"task","title":"Book a cab","goal":"Book a cab"}')
+  await say("I'm Sam, book a cab")
+  expect(model.asked[1]?.prompt).toContain('The message to sort')
+})
+
+test('what counts as only giving a name', () => {
+  const { onlyIntroduces } = require('@/local/engine/turn') as typeof import('@/local/engine/turn')
+  expect(onlyIntroduces('I am Vivek', 'Vivek')).toBe(true)
+  expect(onlyIntroduces('Hi, my name is Priya!', 'Priya')).toBe(true)
+  expect(onlyIntroduces('call me Sam please', 'Sam')).toBe(true)
+  expect(onlyIntroduces("I'm Sam, book a cab", 'Sam')).toBe(false)
+  expect(onlyIntroduces('Sam here, what time is it', 'Sam')).toBe(false)
+})
+
 test('a longer message that also gives the name is still routed to what it asks', async () => {
   await profile.set({ name: null })
   model.more('{"name":"Priya"}', '{"kind":"talk"}', 'Hi Priya! Here is a joke.')
