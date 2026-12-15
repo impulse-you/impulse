@@ -87,7 +87,7 @@ export default function Account() {
       <Confirm
         open={erasing}
         title="Erase everything?"
-        text="Your conversations, memory, reminders, tasks, trusted people and connected accounts are erased from this phone. Save a copy first if you want them back later. This cannot be undone."
+        text="Your conversations, memory, reminders, tasks, trusted people and connected accounts are erased from this phone. Save a copy first to keep your conversations, memory, reminders and tasks. This cannot be undone."
         action="Erase everything"
         typed="ERASE"
         danger
