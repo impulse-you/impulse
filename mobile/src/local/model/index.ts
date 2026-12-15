@@ -42,5 +42,5 @@ export async function theModel(): Promise<LocalModel | undefined> {
   if (where === 'none') return undefined
   const choice = await phoneChoice()
   if (!('model' in choice) || !(await ready(choice.model))) return undefined
-  return (current = inLanes(phoneModel(modelPath(choice.model).uri, choice.model.name)))
+  return (current = inLanes(phoneModel(modelPath(choice.model).uri, choice.model.name, { gpu: Platform.OS === 'ios' })))
 }

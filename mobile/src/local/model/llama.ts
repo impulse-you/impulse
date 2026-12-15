@@ -23,9 +23,15 @@ export interface PhoneModel extends LocalModel {
   onCpu(cpu: boolean): Promise<void>
 }
 
-export function phoneModel(path: string, name: string, window = file.window): PhoneModel {
+/**
+ * `gpu` is false on Android: llama.cpp's graphics path there (OpenCL on Snapdragon) aborted the whole app on the
+ * Gemma file's first answer on a Galaxy Z Fold 7, and an abort in native code cannot be caught. The processor runs it
+ * on every Android phone. An iPhone's graphics chip (Metal) is used.
+ */
+export function phoneModel(path: string, name: string, o: { gpu: boolean; window?: number }): PhoneModel {
+  const window = o.window ?? file.window
   let context: Promise<Context> | undefined
-  let cpu = false
+  let cpu = !o.gpu
   const running = new Set<() => Promise<void>>()
 
   const open = (): Promise<Context> => {
@@ -33,7 +39,10 @@ export function phoneModel(path: string, name: string, window = file.window): Ph
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { initLlama } = require('llama.rn') as { initLlama: (p: Record<string, unknown>) => Promise<Context> }
     context = (async () => {
-      const c = await initLlama({ model: path, n_ctx: window * LANES, n_parallel: LANES, n_gpu_layers: cpu ? 0 : 99, use_mlock: false, ctx_shift: false })
+      // Naming the processor as the device is what keeps llama.rn off every graphics device; n_gpu_layers alone does not
+      // on Android.
+      const where = cpu ? { n_gpu_layers: 0, devices: ['CPU'] } : { n_gpu_layers: 99 }
+      const c = await initLlama({ model: path, n_ctx: window * LANES, n_parallel: LANES, ...where, use_mlock: false, ctx_shift: false })
       await c.parallel.enable({ n_parallel: LANES })
       return c
     })().catch((e: unknown) => {
@@ -83,6 +92,7 @@ export function phoneModel(path: string, name: string, window = file.window): Ph
       await close()
     },
     async onCpu(next) {
+      if (!o.gpu) return
       if (next === cpu) return
       cpu = next
       await this.stop!()

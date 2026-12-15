@@ -103,3 +103,35 @@ test('a token is about three characters of Latin script and one of wider scripts
   expect(tokensOf('abcdef')).toBe(2)
   expect(tokensOf('日本語')).toBe(3)
 })
+
+const mockInits: Array<Record<string, unknown>> = []
+jest.mock('llama.rn', () => ({
+  initLlama: async (p: Record<string, unknown>) => {
+    mockInits.push(p)
+    return {
+      parallel: { enable: async () => true, completion: async () => ({ promise: Promise.resolve({ text: 'hi' }), stop: async () => undefined }) },
+      release: async () => undefined,
+    }
+  },
+}))
+
+describe('where the phone runs the model', () => {
+  beforeEach(() => void (mockInits.length = 0))
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { phoneModel } = require('@/local/model/llama') as typeof import('@/local/model/llama')
+
+  test('an Android phone runs it on the processor alone: its graphics path aborted the app on a Snapdragon', async () => {
+    await phoneModel('/m.gguf', 'Gemma 4 E2B', { gpu: false }).ask({ system: 's', prompt: 'p', maxTokens: 8 })
+    expect(mockInits[0]).toMatchObject({ n_gpu_layers: 0, devices: ['CPU'] })
+  })
+
+  test('an iPhone uses its graphics chip, and the processor only when told to', async () => {
+    const m = phoneModel('/m.gguf', 'Gemma 4 E2B', { gpu: true })
+    await m.ask({ system: 's', prompt: 'p', maxTokens: 8 })
+    expect(mockInits[0]).toMatchObject({ n_gpu_layers: 99 })
+    expect(mockInits[0]!.devices).toBeUndefined()
+    await m.onCpu(true)
+    await m.ask({ system: 's', prompt: 'p', maxTokens: 8 })
+    expect(mockInits[1]).toMatchObject({ n_gpu_layers: 0, devices: ['CPU'] })
+  })
+})
