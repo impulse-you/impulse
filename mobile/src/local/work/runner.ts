@@ -10,6 +10,7 @@ import { notifyAt } from '@/lib/notify'
 import { emitLive } from '@/lib/live'
 import { messages, tasks, type Task, type TaskKind } from '../db/repo'
 import { ModelError } from '../model/types'
+import { dbGeneration } from '../db/sql'
 
 export interface WorkerResult {
   /** What it came to, in Impulse's words, for the chat and the task's page. */
@@ -71,8 +72,11 @@ async function runOne(t: Task): Promise<boolean> {
   onBusy?.(true, t.title)
   const mine = new AbortController()
   current = mine
+  const gen = dbGeneration()
   try {
     const out = await worker(t, mine.signal)
+    // Everything was erased while it worked: what it came to belongs to nobody now.
+    if (dbGeneration() !== gen) return false
     if ('waiting' in out) {
       await tasks.set(t.id, { status: 'waiting_on_user', waitingFor: out.waiting })
       emitLive({ t: 'list' })
@@ -81,6 +85,7 @@ async function runOne(t: Task): Promise<boolean> {
     await finish(t, out)
     return true
   } catch (e) {
+    if (dbGeneration() !== gen) return false
     // Paused by the phone, or the model was stopped: the task stays running and is taken up again.
     if (mine.signal.aborted || (e instanceof ModelError && e.kind === 'stopped')) return false
     await finish(t, { result: `I could not finish this. ${e instanceof ModelError ? e.message : 'Something went wrong on the phone.'}`, failed: true })

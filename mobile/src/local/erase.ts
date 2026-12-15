@@ -12,11 +12,17 @@ import { erasers } from './erasers'
 import { releaseModel } from './model'
 import { forgetModels } from './model/download'
 import { closeLocal } from './start'
-import { forgetBrowser } from './work/background'
+import { forgetBrowser, stopBackground } from './work/background'
+import { pauseWork } from './work/runner'
+import { setView } from './browser/driver'
 
 export { onErase } from './erasers'
 
 export async function erase(): Promise<void> {
+  // The work in hand stops first: a task or an answer still going would otherwise write into what is being erased.
+  pauseWork()
+  await stopBackground().catch(() => undefined)
+  setView({ mode: 'off' })
   await cancelAllNotify()
   for (const f of erasers()) await f().catch(() => undefined)
   await forgetBrowser().catch(() => undefined)

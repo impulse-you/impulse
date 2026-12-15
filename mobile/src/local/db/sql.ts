@@ -14,6 +14,8 @@ export interface Db {
 }
 
 let current: Db | undefined
+/** Counts the databases opened: one replaced (Erase everything, a restore of the app) ends what the old one began. */
+let generation = 0
 
 /** The app's database, opened once (local/start.ts sets it). */
 export function db(): Db {
@@ -23,7 +25,14 @@ export function db(): Db {
 
 export function setDb(d: Db | undefined) {
   current = d
+  generation++
 }
+
+/**
+ * Which database is open now. Work that runs a long time notes it when it starts and checks it before it writes,
+ * so a task or an answer still going when everything is erased never writes into the fresh, empty one.
+ */
+export const dbGeneration = () => generation
 
 /** The database if it is open, without opening it. */
 export const openDb = () => current

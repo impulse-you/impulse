@@ -17,3 +17,18 @@ test('a finished task says what it came to in words, with no card hiding them', 
   expect(last).toMatchObject({ text: 'Your week is planned. Monday is the gym.' })
   expect(last.card).toBeUndefined()
 })
+
+test('work still running when everything is erased says nothing in the fresh chat', async () => {
+  await startWith(nodeDb())
+  let finishWork: (v: { result: string }) => void = () => undefined
+  addWorker('research', () => new Promise((resolve) => (finishWork = resolve)))
+  await startTask({ title: 'Look something up', goal: 'x', kind: 'research' })
+  const working = kickWork()
+  await new Promise((r) => setTimeout(r, 0))
+  // Erase everything: the database is replaced by a fresh one while the task is still working.
+  await startWith(nodeDb())
+  finishWork({ result: 'Here is what I found about your old life.' })
+  await working
+  expect((await messages.page()).items).toEqual([])
+  expect(await tasks.list()).toEqual([])
+})

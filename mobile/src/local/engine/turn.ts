@@ -4,6 +4,7 @@
 // never holds up the chat: what is worth keeping is noted, the conversation's summary is brought up to date, and a
 // thread that has grown is named.
 import { emitLive } from '@/lib/live'
+import { dbGeneration } from '../db/sql'
 import { messages, profile, summary, topics, turns } from '../db/repo'
 import { askJson } from '../model/ask'
 import { theModel } from '../model'
@@ -30,13 +31,16 @@ export function beforeRouting(f: Before) {
   before.push(f)
 }
 
-async function say(said: Said[], topicId: string | null) {
+async function say(said: Said[], topicId: string | null, gen = dbGeneration()) {
+  // Everything was erased while the answer was being written: it is not said into the fresh chat.
+  if (dbGeneration() !== gen) return
   for (const s of said) await messages.add({ sender: 'impulse', text: s.text, ...(s.card ? { card: s.card } : {}), topicId })
   emitLive({ t: 'thread', id: 'impulse' })
 }
 
 /** Answers one message. Safe to call twice: a message already answered is left alone. */
 export async function answer(messageId: string): Promise<void> {
+  const gen = dbGeneration()
   if ((await turns.status(messageId)) === 'done') return
   const m = await messages.row(messageId)
   if (!m || m.sender !== 'me') return
@@ -52,7 +56,7 @@ export async function answer(messageId: string): Promise<void> {
     for (const f of before) {
       const said = await f(m.text, messageId)
       if (said) {
-        await say(said, m.topicId)
+        await say(said, m.topicId, gen)
         await turns.end(messageId)
         return
       }
@@ -61,7 +65,7 @@ export async function answer(messageId: string): Promise<void> {
     const text = m.text || (m.files.length ? `(they sent ${m.files.map((f) => f.name ?? 'a file').join(', ')})` : '')
     if (!text) {
       // A voice note with no words: the phone could not make it out, or this build cannot listen (Expo Go).
-      await say([{ text: "I couldn't make out that voice note. Could you say it again, or type it?" }], m.topicId)
+      await say([{ text: "I couldn't make out that voice note. Could you say it again, or type it?" }], m.topicId, gen)
       await turns.end(messageId)
       return
     }
@@ -70,12 +74,12 @@ export async function answer(messageId: string): Promise<void> {
     // themselves read as asking what Impulse knows about them. One that also asks for something is routed as usual.
     const r = named && onlyIntroduces(text, named) ? { kind: 'talk' as const } : await withRetry(() => route(model, text, recent))
     const said = await withRetry(() => skillFor(r.kind)({ model, text, messageId, topicId: m.topicId, route: r }))
-    await say(said, m.topicId)
+    await say(said, m.topicId, gen)
     await turns.end(messageId)
     if (r.kind !== 'forget') void afterTurn(model, text, r.kind !== 'remember').catch(() => undefined)
   } catch (e) {
     if (e instanceof ModelError && e.kind === 'stopped') return
-    await say([{ text: e instanceof ModelError && e.kind === 'unavailable' ? e.message : TROUBLE }], m.topicId)
+    await say([{ text: e instanceof ModelError && e.kind === 'unavailable' ? e.message : TROUBLE }], m.topicId, gen)
     await turns.end(messageId, 'failed')
   } finally {
     emitLive({ t: 'thread', id: 'impulse' })
