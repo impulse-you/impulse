@@ -1,4 +1,7 @@
-// Who gets in. Sign-up is open: anyone who signs up can use Impulse straight
+// Who gets in. New accounts are closed (the owner's decision, 16 Dec 2026): a number with no account is told so
+// and gets no code, and nothing, not even an invite, makes a new account until IMPULSE_NEW_ACCOUNTS=1 opens
+// them again. People who already have an account are not touched by it.
+// When new accounts are open, sign-up is open: anyone who signs up can use Impulse straight
 // away, and an invite is only a way to share it. The waitlist remains for two
 // cases: Impulse is at capacity, or IMPULSE_OPEN_SIGNUP=0 turns it back on.
 // When a waiting person's spot opens, the agent texts them once, in the chat
@@ -8,6 +11,12 @@ import { orm } from '../db/pool.ts'
 import { users as table } from '../db/schema.ts'
 import { events, users } from '../db/repo.ts'
 import { allow, used, windows } from '../safety/limits.ts'
+
+/**
+ * Whether a new account can be made at all. Closed unless IMPULSE_NEW_ACCOUNTS=1, so the closing holds on
+ * every copy without a setting, and opening again is a choice someone makes.
+ */
+export const newAccountsOpen = () => process.env.IMPULSE_NEW_ACCOUNTS === '1'
 
 /** Sign-up is open to everyone unless IMPULSE_OPEN_SIGNUP=0 brings the waitlist back. */
 export const signupOpen = () => process.env.IMPULSE_OPEN_SIGNUP !== '0'

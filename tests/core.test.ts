@@ -63,6 +63,19 @@ test('a stranger gets only the sign-up link (R1.5)', opts, async () => {
   assert.match(wa.transcript('+15550009999').join('\n'), /sign up at https:\/\/.+\/start/)
 })
 
+test('while sign-up is closed, a stranger is told so, with no link to a sign-up that would refuse them', opts, async () => {
+  const was = process.env.IMPULSE_NEW_ACCOUNTS
+  delete process.env.IMPULSE_NEW_ACCOUNTS
+  try {
+    assert.equal((await handleInbound(text('+15550009998', 'hello?'), deps)).action, 'stranger')
+    const said = wa.transcript('+15550009998').join('\n')
+    assert.match(said, /not taking new sign-ups/)
+    assert.doesNotMatch(said, /\/start/)
+  } finally {
+    process.env.IMPULSE_NEW_ACCOUNTS = was
+  }
+})
+
 test('waitlisted users get the fixed three-message reply, then a short one (R1.9)', opts, async () => {
   const u = await activeUser('+919800000002', 'waitlist')
   await handleInbound(text('+919800000002', 'hey'), deps)

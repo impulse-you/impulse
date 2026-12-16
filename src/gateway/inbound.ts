@@ -21,6 +21,7 @@ import type { Attachment, Channel, Inbound } from './types.ts'
 import { channels } from './channels.ts'
 import { deliver } from './deliver.ts'
 import { config } from '../config.ts'
+import { newAccountsOpen } from '../web/admit.ts'
 import { findLink, useLink } from '../agent/links.ts'
 import { fetchWith } from '../http.ts'
 import { instinctsIn } from '../import/chat.ts'
@@ -272,7 +273,8 @@ export async function handleInbound(e: Inbound, deps: InboundDeps = liveDeps): P
     // A stranger gets the pointer to sign-up once a day, however much they write: replies cost money on SMS.
     if (ch && e.kind === 'text' && (await allow(`stranger:${e.channel}:${e.from || e.bsuid}`, 1, windows.DAY)) && (await allow('stranger:all', ceilings.strangerRepliesPerDay(), windows.DAY))) {
       // A stranger: point them to sign-up (R1.5). No other reply.
-      await deliver(ch, e.threadId, { kind: 'text', text: `Hi! I'm Impulse, a personal assistant you text. To get started, sign up at ${config.publicUrl}/start` })
+      const next = newAccountsOpen() ? `To get started, sign up at ${config.publicUrl}/start` : "We're not taking new sign-ups right now. Please check back soon."
+      await deliver(ch, e.threadId, { kind: 'text', text: `Hi! I'm Impulse, a personal assistant you text. ${next}` })
     }
     return { action: 'stranger' }
   }

@@ -391,6 +391,10 @@ test('an invite link says whose it is and whether it has room, before sign-in', 
   delete process.env.IMPULSE_CAPACITY
   process.env.IMPULSE_OPEN_SIGNUP = '0'
   assert.equal((await api(`/api/invites/${code}`)).data.signup, false, 'with the waitlist on, the invite is what gets them in')
+  delete process.env.IMPULSE_OPEN_SIGNUP
+  delete process.env.IMPULSE_NEW_ACCOUNTS
+  assert.deepEqual((await api(`/api/invites/${code}`)).data, { state: 'closed', from: 'Asha', signup: false }, 'with sign-up closed, not even an invite makes an account')
+  process.env.IMPULSE_NEW_ACCOUNTS = '1'
   void u
 })
 

@@ -1,5 +1,5 @@
 // The workspace's account endpoints: settings, invites, deletion.
-import { drainWaitlist, letsInNow, room, signupOpen } from './admit.ts'
+import { drainWaitlist, letsInNow, newAccountsOpen, room, signupOpen } from './admit.ts'
 import { onTick } from '../worker.ts'
 import { route, json, body, type Ctx } from '../server.ts'
 import { AuthError } from './auth.ts'
@@ -70,6 +70,7 @@ route('GET', '/api/invites/:code', async (_req, res, ctx) => {
     .where(eq(invites.code, ctx.params.code!))
   if (!row) return json(res, 404, { error: 'This invite link is not valid.' })
   // A person's own link never runs out; a campaign link stops at its cap.
+  if (!newAccountsOpen()) return json(res, 200, { state: 'closed', from: row.name?.split(' ')[0] ?? null, signup: false })
   const state = row.kind !== 'user' && row.used >= row.capacity ? 'referral_limit' : (await room()) <= 0 ? 'at_capacity' : 'open'
   // signup: whether someone can get in without this invite (sign-up is open and there is room).
   json(res, 200, { state, from: row.name?.split(' ')[0] ?? null, signup: await letsInNow() })

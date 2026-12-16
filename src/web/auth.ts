@@ -6,7 +6,8 @@
 // hashes of codes and session tokens are stored.
 import { isIP } from 'node:net'
 import { allow, ceilings, clientAddress, codeEntered, fromEdge, uncount, windows } from '../safety/limits.ts'
-import { admit, countAdmission, letsInNow } from './admit.ts'
+import { admit, countAdmission, letsInNow, newAccountsOpen } from './admit.ts'
+import { SIGNUP_CLOSED } from '../../shared/signin.ts'
 import { and, eq, gt, lt, sql, or } from 'drizzle-orm'
 import { orm, q } from '../db/pool.ts'
 import { changed } from '../db/changes.ts'
@@ -92,6 +93,8 @@ export const liveSender: Sender = async (phone, code, how = {}) => {
 }
 
 export async function sendCode(phone: string, send: Sender = liveSender): Promise<{ via: string }> {
+  // A number with no account is told before any code is sent, so a closed sign-up costs no texts.
+  if (!newAccountsOpen() && !(await users.byPhone(phone))) throw new AuthError(SIGNUP_CLOSED, 403)
   const [prev] = await orm().select({ sentAt: signInCodes.sentAt, expiresAt: signInCodes.expiresAt }).from(signInCodes).where(eq(signInCodes.phone, phone))
   if (prev && Date.now() - prev.sentAt.getTime() < RESEND_AFTER_MS) throw new AuthError('Please wait a few seconds before asking for another code.', 429)
   const code = newCode()
@@ -291,6 +294,8 @@ export async function verifyCode(phone: string, code: string, o: { country?: str
   let user = await users.byPhone(phone)
   let isNew = false
   if (!user) {
+    // A code sent before sign-up closed makes no account either.
+    if (!newAccountsOpen()) throw new AuthError(SIGNUP_CLOSED, 403)
     const invited = o.invite ? await useInvite(o.invite) : undefined
     // Anyone may sign up and use Impulse. An invite is optional; it only matters when Impulse is at capacity or the waitlist is switched on.
     const open = await letsInNow()

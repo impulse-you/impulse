@@ -7,11 +7,12 @@ import assert from 'node:assert/strict'
 import { closeDb, q } from '../src/db/pool.ts'
 import { events, users } from '../src/db/repo.ts'
 import { sendCode, verifyCode } from '../src/web/auth.ts'
-import { drainWaitlist, letsInNow, room, roomToday, signupOpen } from '../src/web/admit.ts'
+import { drainWaitlist, letsInNow, newAccountsOpen, room, roomToday, signupOpen } from '../src/web/admit.ts'
+import { SIGNUP_CLOSED } from '../shared/signin.ts'
 import { inviteFor } from '../src/web/api.ts'
 
 const opts = { skip: hasDb ? false : 'TEST_DATABASE_URL not set' }
-const saved = { open: process.env.IMPULSE_OPEN_SIGNUP, cap: process.env.IMPULSE_CAPACITY }
+const saved = { open: process.env.IMPULSE_OPEN_SIGNUP, cap: process.env.IMPULSE_CAPACITY, accounts: process.env.IMPULSE_NEW_ACCOUNTS }
 const set = (k: string, v: string | undefined) => (v === undefined ? delete process.env[k] : (process.env[k] = v))
 
 beforeEach(async () => {
@@ -23,6 +24,7 @@ beforeEach(async () => {
 afterEach(() => {
   set('IMPULSE_OPEN_SIGNUP', saved.open)
   set('IMPULSE_CAPACITY', saved.cap)
+  set('IMPULSE_NEW_ACCOUNTS', saved.accounts)
 })
 after(async () => {
   if (hasDb) await closeDb()
@@ -36,6 +38,33 @@ async function signIn(phone: string, invite?: string) {
   return verifyCode(phone, code, { country: 'US', timeZone: 'America/New_York', ...(invite ? { invite } : {}) })
 }
 const inviteCode = async (ownerId: string) => (await inviteFor(ownerId)).link.split('/').pop()!
+
+test('new accounts are closed unless IMPULSE_NEW_ACCOUNTS=1 opens them (the owner closed sign-up, 16 Dec 2026)', opts, async () => {
+  const known = (await signIn('+12025550140')).user
+  process.env.IMPULSE_OPEN_SIGNUP = '0'
+  const waiting = (await signIn('+12025550141')).user
+  set('IMPULSE_OPEN_SIGNUP', undefined)
+  const owner = await inviteCode(known.id)
+  set('IMPULSE_NEW_ACCOUNTS', undefined)
+  assert.equal(newAccountsOpen(), false, 'closed by default')
+  // A new number is told at once, before any code is sent, so no text is paid for.
+  let sent = 0
+  await assert.rejects(sendCode('+12025550142', async () => (sent++, 'sms' as const)), (e: Error & { status?: number }) => e.message === SIGNUP_CLOSED && e.status === 403)
+  assert.equal(sent, 0, 'no code went to a new number')
+  // A code that went out before sign-up closed makes no account either, invite or not.
+  process.env.IMPULSE_NEW_ACCOUNTS = '1'
+  let code = ''
+  await sendCode('+12025550143', async (_p, c) => ((code = c), 'sms' as const))
+  set('IMPULSE_NEW_ACCOUNTS', undefined)
+  await assert.rejects(verifyCode('+12025550143', code, { invite: owner }), (e: Error) => e.message === SIGNUP_CLOSED)
+  assert.equal(await users.byPhone('+12025550143'), undefined, 'no account was made')
+  // People who already have an account sign in as before, whether using Impulse or waiting.
+  assert.equal((await signIn('+12025550140')).user.id, known.id)
+  assert.equal((await signIn('+12025550141')).user.id, waiting.id)
+  process.env.IMPULSE_NEW_ACCOUNTS = '1'
+  assert.equal(newAccountsOpen(), true)
+  assert.equal((await signIn('+12025550144')).isNew, true, 'reopened, a new number signs up again')
+})
 
 test('anyone who signs up can use Impulse at once, with no invite', opts, async () => {
   assert.equal(signupOpen(), true, 'open unless switched off')
