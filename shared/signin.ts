@@ -2,6 +2,9 @@
 // the Android app (mobile/) both show. The line about texts is the consent a phone carrier asks to see, so it
 // must read the same wherever a person gives their number.
 
+/** What a number with no account is told while Impulse takes no new sign-ups (src/web/admit.ts newAccountsOpen). */
+export const SIGNUP_CLOSED = "Impulse isn't taking new sign-ups right now. Please check back soon."
+
 export const PHONE_HINT = "Enter your phone number and we'll send you a code."
 export const BAD_PHONE = 'Enter a valid phone number.'
 

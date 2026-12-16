@@ -44,6 +44,8 @@ Everything is built in one PR (impulse-you/impulse-app#10, plan in #2).
 | R1.14 | Within a person's first week, their invite link is offered once, in the same message as the first real help they are pleased with (a task done, a booking made), never with the intro or a greeting. Ignored or declined, it is never raised again unasked; asked for, it is always given (as Instinct does it) | built | `tests/know-onboarding.test.ts` |
 | R1.15 | Each sign-in is kept with how it was made (a code or a passkey), the network it came from, the browser's user agent, and the city and country the edge places it in (only when the request came through Impulse's own edge, so the place cannot be forged); it is also kept as a record that outlives signing out. Where an account was made is kept once, at sign-up, and never moved by later sign-ins. These feed the export's sign-ins and devices (R14.23) | built | `tests/export-record.test.ts` |
 
+**New sign-ups are closed (the owner's decision, 16 Dec 2026).** A number with no account is told so and gets no code, and nothing, an invite included, makes a new account until `IMPULSE_NEW_ACCOUNTS=1` opens them again. People who already have an account sign in as before. Proof: `tests/signup.test.ts`. When new accounts are open, the rule below holds.
+
 **Sign-up is open (the owner's decision, 27 Nov 2026).** Unlike the product being matched, Impulse does not need an invite: anyone who signs up can use it at once. Invites are a way to share it, not a gate. The waitlist rows above still describe what happens when Impulse is at capacity (`IMPULSE_CAPACITY`) or when `IMPULSE_OPEN_SIGNUP=0` switches the waitlist back on. Proof: `tests/signup.test.ts`.
 
 
