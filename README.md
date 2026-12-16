@@ -72,3 +72,7 @@ Schema changes: edit `src/db/schema.ts`, `npm run db:generate`, review the SQL i
 `drizzle/`, then `npm run db:migrate`.
 
 Let someone in from the waitlist: `node --env-file=.env scripts/admit.ts +15551234567`.
+
+## License
+
+Impulse is free software under the GNU Affero General Public License, version 3 only. See [LICENSE](LICENSE). If you run a changed copy for other people, the license asks you to offer them its source.
